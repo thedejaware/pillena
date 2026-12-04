@@ -129,8 +129,6 @@ export class MemoryRepo implements Repo {
       id: randomUUID(),
       personId: input.personId,
       nickname: input.nickname,
-      note: input.note ?? null,
-      voiceFileId: null,
       active: input.active ?? true,
     };
     this.medicines.set(m.id, m);

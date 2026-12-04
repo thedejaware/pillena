@@ -67,13 +67,11 @@ export function medicineFromRow(r: Row): Medicine {
     id: r.id,
     personId: r.person_id,
     nickname: r.nickname,
-    note: r.note ?? null,
-    voiceFileId: r.voice_file_id ?? null,
     active: r.active,
   };
 }
 export function medicinePatchToRow(p: MedicinePatch): Row {
-  return pick(p, { nickname: 'nickname', note: 'note', voiceFileId: 'voice_file_id', active: 'active' });
+  return pick(p, { nickname: 'nickname', active: 'active' });
 }
 
 // ---------- schedules ----------

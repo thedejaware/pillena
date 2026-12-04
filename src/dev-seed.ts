@@ -5,7 +5,7 @@ import type { Repo } from './types.js';
 export async function seedDemo(repo: Repo): Promise<void> {
   const wife = await repo.createPerson({ name: 'Demo wife', phone: '+971500000000', timezone: 'Asia/Dubai' });
   const morning = await repo.createMedicine({ personId: wife.id, nickname: 'morning pill' });
-  const evening = await repo.createMedicine({ personId: wife.id, nickname: 'evening pill', note: 'after dinner' });
+  const evening = await repo.createMedicine({ personId: wife.id, nickname: 'evening pill' });
   const vitamin = await repo.createMedicine({ personId: wife.id, nickname: 'vitamin' });
 
   await repo.createSchedule({ medicineId: morning.id, schedule: { kind: 'fixed', times: ['09:00'] }, ladder: DEFAULT_LADDER });

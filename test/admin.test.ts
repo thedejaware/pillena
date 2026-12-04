@@ -120,16 +120,15 @@ describe('linking', () => {
 });
 
 describe('medicines', () => {
-  it('creates, lists, patches; nickname change clears voiceFileId', async () => {
+  it('creates, lists, renames; a medicine has no note or voice file any more', async () => {
     const { person, med } = await seed();
-    const m = await json(await call('POST', `/people/${person.id}/medicines`, { nickname: 'night pill', note: 'with food' }));
-    expect(m).toMatchObject({ nickname: 'night pill', note: 'with food' });
+    const m = await json(await call('POST', `/people/${person.id}/medicines`, { nickname: 'night pill' }));
+    expect(m).toMatchObject({ nickname: 'night pill' });
+    expect(m).not.toHaveProperty('note');
+    expect(m).not.toHaveProperty('voiceFileId');
     expect((await json(await call('GET', `/people/${person.id}/medicines`))).length).toBe(2);
-    await repo.updateMedicine(med.id, { voiceFileId: 'f1' });
-    const same = await json(await call('PATCH', `/medicines/${med.id}`, { nickname: 'morning pill', note: 'x' }));
-    expect(same.voiceFileId).toBe('f1');
     const u = await json(await call('PATCH', `/medicines/${med.id}`, { nickname: 'blue pill' }));
-    expect(u).toMatchObject({ nickname: 'blue pill', voiceFileId: null });
+    expect(u).toMatchObject({ nickname: 'blue pill' });
   });
   it('active change calls the hook for each schedule', async () => {
     const { med, sch } = await seed();
@@ -137,12 +136,12 @@ describe('medicines', () => {
     await call('PATCH', `/medicines/${med.id}`, { active: false });
     expect(changed.sort()).toEqual([sch.id, s2.id].sort());
     changed.length = 0;
-    await call('PATCH', `/medicines/${med.id}`, { note: 'x' });
+    await call('PATCH', `/medicines/${med.id}`, { nickname: 'renamed' });
     expect(changed).toEqual([]);
   });
   it('404s', async () => {
     expect((await call('GET', '/people/nope/medicines')).status).toBe(404);
-    expect((await call('PATCH', '/medicines/nope', { note: 'x' })).status).toBe(404);
+    expect((await call('PATCH', '/medicines/nope', { nickname: 'x' })).status).toBe(404);
   });
 });
 

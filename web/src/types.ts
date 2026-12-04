@@ -28,8 +28,6 @@ export interface Medicine {
   id: string;
   personId: string;
   nickname: string;
-  note: string | null;
-  voiceFileId: string | null;
   active: boolean;
 }
 

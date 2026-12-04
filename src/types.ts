@@ -25,9 +25,6 @@ export interface Medicine {
   personId: string;
   /** "morning pill". Never the real drug name (Telegram is not end-to-end encrypted). */
   nickname: string;
-  note: string | null;
-  /** Telegram file_id of the generated voice note, saved after the first send. */
-  voiceFileId: string | null;
   active: boolean;
 }
 
@@ -104,7 +101,7 @@ export type NewPerson = Pick<Person, 'name' | 'phone'> &
   Partial<Pick<Person, 'timezone' | 'active'>>;
 export type PersonPatch = Partial<Omit<Person, 'id'>>;
 
-export type NewMedicine = Pick<Medicine, 'personId' | 'nickname'> & Partial<Pick<Medicine, 'note' | 'active'>>;
+export type NewMedicine = Pick<Medicine, 'personId' | 'nickname'> & Partial<Pick<Medicine, 'active'>>;
 export type MedicinePatch = Partial<Omit<Medicine, 'id' | 'personId'>>;
 
 export type NewSchedule = Pick<ScheduleRow, 'medicineId' | 'schedule' | 'ladder'> & Partial<Pick<ScheduleRow, 'active'>>;

@@ -156,7 +156,6 @@ export class SupabaseRepo implements Repo {
   }
   async createMedicine(input: NewMedicine): Promise<Medicine> {
     const row: Row = { person_id: input.personId, nickname: input.nickname };
-    if (input.note !== undefined) row.note = input.note;
     if (input.active !== undefined) row.active = input.active;
     const r = await this.one(this.db.from('medicines').insert(row).select().single(), 'createMedicine');
     return medicineFromRow(r!);

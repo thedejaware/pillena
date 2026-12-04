@@ -39,15 +39,13 @@ describe('mappers', () => {
 
   it('alert contact and medicine', () => {
     expect(alertContactFromRow({ id: 'a', name: 'M', telegram_chat_id: null })).toEqual({ id: 'a', name: 'M', telegramChatId: null });
-    expect(medicineFromRow({ id: 'm', person_id: 'p', nickname: 'n', note: null, voice_file_id: 'f', active: true })).toEqual({
+    expect(medicineFromRow({ id: 'm', person_id: 'p', nickname: 'n', active: true })).toEqual({
       id: 'm',
       personId: 'p',
       nickname: 'n',
-      note: null,
-      voiceFileId: 'f',
       active: true,
     });
-    expect(medicinePatchToRow({ voiceFileId: 'x', note: null })).toEqual({ voice_file_id: 'x', note: null });
+    expect(medicinePatchToRow({ nickname: 'x', active: undefined })).toEqual({ nickname: 'x' });
   });
 
   it('fixed schedule row: times as time[] with seconds', () => {

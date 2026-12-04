@@ -152,13 +152,11 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
       it('creates with defaults, updates, and reads back', async () => {
         const p = await repo.createPerson({ name: 'Contract J', phone: '+971500000011' });
         const m = await repo.createMedicine({ personId: p.id, nickname: 'evening pill' });
-        expect(m).toMatchObject({ personId: p.id, nickname: 'evening pill', note: null, voiceFileId: null, active: true });
-        const u = await repo.updateMedicine(m.id, { voiceFileId: 'AgAD123', note: 'with food' });
-        expect(u).toMatchObject({ voiceFileId: 'AgAD123', note: 'with food', nickname: 'evening pill' });
+        expect(m).toMatchObject({ personId: p.id, nickname: 'evening pill', active: true });
+        const u = await repo.updateMedicine(m.id, { nickname: 'night pill', active: false });
+        expect(u).toMatchObject({ nickname: 'night pill', active: false });
         expect(await repo.getMedicine(m.id)).toEqual(u);
         expect(await repo.getMedicine('00000000-0000-4000-8000-000000000000')).toBeNull();
-        const cleared = await repo.updateMedicine(m.id, { voiceFileId: null });
-        expect(cleared.voiceFileId).toBeNull();
       });
 
       it('lists the medicines of one person only', async () => {

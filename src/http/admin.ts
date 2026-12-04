@@ -36,10 +36,9 @@ const personPatch = z.object({
   timezone: timezone.optional(),
   active: z.boolean().optional(),
 });
-const newMedicine = z.object({ nickname: name, note: z.string().max(500).nullable().optional() });
+const newMedicine = z.object({ nickname: name });
 const medicinePatch = z.object({
   nickname: name.optional(),
-  note: z.string().max(500).nullable().optional(),
   active: z.boolean().optional(),
 });
 const scheduleSchema = z.discriminatedUnion('kind', [
@@ -174,15 +173,13 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
     const id = c.req.param('id');
     found(await repo.getPerson(id), 'Person');
     const input = await body(c, newMedicine);
-    return c.json(await repo.createMedicine({ personId: id, nickname: input.nickname, note: input.note ?? null }), 201);
+    return c.json(await repo.createMedicine({ personId: id, nickname: input.nickname }), 201);
   });
   app.patch('/medicines/:id', async (c) => {
     const id = c.req.param('id');
     const med = found(await repo.getMedicine(id), 'Medicine');
     const input = await body(c, medicinePatch);
-    const patch: Parameters<typeof repo.updateMedicine>[1] = { ...input };
-    if (input.nickname !== undefined && input.nickname !== med.nickname) patch.voiceFileId = null;
-    const updated = await repo.updateMedicine(id, patch);
+    const updated = await repo.updateMedicine(id, input);
     if (input.active !== undefined && input.active !== med.active) {
       for (const s of await repo.listSchedules(id)) await hooks.onScheduleChanged(s.id);
     }
