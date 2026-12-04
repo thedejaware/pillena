@@ -1,0 +1,57 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest';
+import { ApiError, createApi } from './api';
+
+function fakeFetch(status: number, data: unknown) {
+  return vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } }));
+}
+
+describe('api client', () => {
+  it('sends the bearer token and JSON body', async () => {
+    const f = fakeFetch(200, { ok: true });
+    const api = createApi({ getToken: () => 'tok', fetchImpl: f as never });
+    await api.post('/people', { name: 'Sara' });
+    const [url, init] = f.mock.calls[0]!;
+    expect(url).toBe('/api/people');
+    expect(init?.method).toBe('POST');
+    expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer tok');
+    expect(init?.body).toBe(JSON.stringify({ name: 'Sara' }));
+  });
+  it('sends no Authorization header without a token', async () => {
+    const f = fakeFetch(200, {});
+    await createApi({ getToken: () => null, fetchImpl: f as never }).get('/public-config');
+    expect((f.mock.calls[0]![1]?.headers as Record<string, string>).Authorization).toBeUndefined();
+  });
+  it('returns parsed JSON', async () => {
+    const api = createApi({ getToken: () => 't', fetchImpl: fakeFetch(200, [1, 2]) as never });
+    expect(await api.get('/x')).toEqual([1, 2]);
+  });
+  it('throws ApiError with the server message and errors list', async () => {
+    const api = createApi({ getToken: () => 't', fetchImpl: fakeFetch(400, { error: 'Add at least one time.', errors: ['Add at least one time.', 'Another.'] }) as never });
+    const err = (await api.post('/x', {}).catch((e) => e)) as ApiError;
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.status).toBe(400);
+    expect(err.message).toBe('Add at least one time.');
+    expect(err.errors).toEqual(['Add at least one time.', 'Another.']);
+  });
+  it('calls onUnauthorized on 401', async () => {
+    const onUnauthorized = vi.fn();
+    const api = createApi({ getToken: () => 't', fetchImpl: fakeFetch(401, { error: 'Please sign in.' }) as never, onUnauthorized });
+    await expect(api.get('/people')).rejects.toBeInstanceOf(ApiError);
+    expect(onUnauthorized).toHaveBeenCalled();
+  });
+  it('gives a plain message when the network fails', async () => {
+    const api = createApi({
+      getToken: () => 't',
+      fetchImpl: (async () => {
+        throw new TypeError('fetch failed');
+      }) as never,
+    });
+    await expect(api.get('/x')).rejects.toThrow('Cannot reach the server.');
+  });
+  it('postBlob returns a blob', async () => {
+    const f = vi.fn(async () => new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'audio/mpeg' } }));
+    const blob = await createApi({ getToken: () => 't', fetchImpl: f as never }).postBlob('/medicines/1/voice-preview');
+    expect(blob.size).toBe(3);
+  });
+});

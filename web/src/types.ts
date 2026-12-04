@@ -1,0 +1,76 @@
+export type Schedule =
+  | { kind: 'fixed'; times: string[] }
+  | { kind: 'interval'; everyHours: number; windowStart: string; windowEnd: string };
+
+export interface Ladder {
+  telegramCount: number;
+  stepWaitMinutes: number;
+  callEnabled: boolean;
+}
+
+export interface PublicConfig {
+  devMode: boolean;
+  supabaseUrl: string;
+  supabaseAnonKey: string;
+  botUsername: string;
+}
+
+export interface Person {
+  id: string;
+  name: string;
+  phone: string;
+  telegramChatId: number | null;
+  timezone: string;
+  quietStart: string | null;
+  quietEnd: string | null;
+  active: boolean;
+}
+
+export interface Medicine {
+  id: string;
+  personId: string;
+  nickname: string;
+  note: string | null;
+  voiceFileId: string | null;
+  active: boolean;
+}
+
+export interface ScheduleRow {
+  id: string;
+  medicineId: string;
+  schedule: Schedule;
+  ladder: Ladder;
+  active: boolean;
+}
+
+export interface AlertContact {
+  id: string;
+  name: string;
+  telegramChatId: number | null;
+}
+
+export interface DoseItem {
+  id: string;
+  personName: string;
+  medicineNickname: string;
+  localDue: string;
+  status: 'pending' | 'taken' | 'missed';
+  stepIndex: number;
+  totalSteps: number;
+  missedReason: string | null;
+  confirmedVia: string | null;
+  confirmedLocal: string | null;
+  late: boolean;
+}
+
+export interface EventItem {
+  id: number;
+  type: string;
+  payload: unknown;
+  createdAt: string;
+}
+
+export interface LinkInfo {
+  url: string;
+  expiresAt: string;
+}

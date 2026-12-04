@@ -1,0 +1,281 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { adminRoutes } from '../src/http/admin.js';
+import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, silentLog, testConfig } from '../src/fakes.js';
+import { MemoryRepo } from '../src/repo/memory.js';
+import type { AppConfig, Deps } from '../src/types.js';
+
+const NOW = new Date('2026-12-04T08:00:00Z'); // 12:00 in Dubai
+
+let repo: MemoryRepo;
+let telegram: FakeTelegram;
+let caller: FakeCaller;
+let tts: FakeTts;
+let changed: string[];
+let app: ReturnType<typeof adminRoutes>;
+
+function setup(cfg: Partial<AppConfig> = {}) {
+  repo = new MemoryRepo();
+  telegram = new FakeTelegram();
+  caller = new FakeCaller();
+  tts = new FakeTts();
+  changed = [];
+  const deps: Deps = {
+    repo,
+    telegram,
+    caller,
+    tts,
+    auth: new FakeAuth('Admin@Example.com'),
+    config: testConfig({ adminEmail: 'admin@example.com', ...cfg }),
+    log: silentLog,
+    now: () => NOW,
+  };
+  app = adminRoutes(deps, { onScheduleChanged: async (id) => void changed.push(id) });
+}
+beforeEach(() => setup());
+
+const call = (method: string, path: string, body?: unknown, token: string | null = 'dev') =>
+  app.request(path, {
+    method,
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+const json = async (r: Response) => (await r.json()) as any;
+
+async function seed() {
+  const person = await repo.createPerson({ name: 'Sara', phone: '+971501234567' });
+  const med = await repo.createMedicine({ personId: person.id, nickname: 'morning pill' });
+  const sch = await repo.createSchedule({
+    medicineId: med.id,
+    schedule: { kind: 'fixed', times: ['09:00'] },
+    ladder: { telegramCount: 3, stepWaitMinutes: 20, callEnabled: true },
+  });
+  return { person, med, sch };
+}
+
+describe('auth', () => {
+  it('public-config needs no token', async () => {
+    setup({ supabaseUrl: 'https://x.supabase.co', supabaseAnonKey: 'anon' });
+    const r = await call('GET', '/public-config', undefined, null);
+    expect(await json(r)).toEqual({ devMode: true, supabaseUrl: 'https://x.supabase.co', supabaseAnonKey: 'anon', botUsername: 'pillena_bot' });
+  });
+  it('401 without or with a bad token, 403 for another email', async () => {
+    expect((await call('GET', '/people', undefined, null)).status).toBe(401);
+    expect((await call('GET', '/people', undefined, 'nope')).status).toBe(401);
+    setup({ adminEmail: 'someone@else.com' });
+    expect((await call('GET', '/people')).status).toBe(403);
+  });
+  it('email match is case-insensitive', async () => {
+    expect((await call('GET', '/people')).status).toBe(200);
+  });
+});
+
+describe('people', () => {
+  it('creates with default timezone, lists, patches', async () => {
+    setup({ defaultTimezone: 'Europe/London' });
+    const r = await call('POST', '/people', { name: 'Sara', phone: '+971501234567' });
+    expect(r.status).toBe(201);
+    const p = await json(r);
+    expect(p.timezone).toBe('Europe/London');
+    expect((await json(await call('GET', '/people'))).length).toBe(1);
+    const u = await json(await call('PATCH', `/people/${p.id}`, { active: false, quietStart: '22:00', quietEnd: '07:00' }));
+    expect(u).toMatchObject({ active: false, quietStart: '22:00' });
+  });
+  it('rejects a bad phone with 400 and error', async () => {
+    const r = await call('POST', '/people', { name: 'Sara', phone: '0501234567' });
+    expect(r.status).toBe(400);
+    expect((await json(r)).error).toBeTruthy();
+  });
+  it('404 for unknown person', async () => {
+    expect((await call('PATCH', '/people/nope', { name: 'x' })).status).toBe(404);
+  });
+});
+
+describe('linking', () => {
+  it('makes a person link valid for 24 hours', async () => {
+    const { person } = await seed();
+    const r = await json(await call('POST', `/people/${person.id}/link`));
+    const token = r.url.split('?start=')[1];
+    expect(r.url).toBe(`https://t.me/pillena_bot?start=${token}`);
+    expect(token).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(r.expiresAt).toBe(new Date(NOW.getTime() + 24 * 3600_000).toISOString());
+    const target = await repo.consumeLinkToken(token, 42, NOW);
+    expect(target).toMatchObject({ kind: 'person', id: person.id });
+  });
+  it('works for alert contacts, 404 for unknown', async () => {
+    const a = await json(await call('POST', '/alert-contacts', { name: 'Mehmet' }));
+    const r = await json(await call('POST', `/alert-contacts/${a.id}/link`));
+    expect((await repo.consumeLinkToken(r.url.split('?start=')[1]!, 7, NOW))?.kind).toBe('alert_contact');
+    expect((await call('POST', '/alert-contacts/nope/link')).status).toBe(404);
+    expect((await call('POST', '/people/nope/link')).status).toBe(404);
+  });
+  it('deletes alert contacts', async () => {
+    const a = await json(await call('POST', '/alert-contacts', { name: 'Mehmet' }));
+    expect((await call('DELETE', `/alert-contacts/${a.id}`)).status).toBe(200);
+    expect(await json(await call('GET', '/alert-contacts'))).toEqual([]);
+  });
+});
+
+describe('medicines', () => {
+  it('creates, lists, patches; nickname change clears voiceFileId', async () => {
+    const { person, med } = await seed();
+    const m = await json(await call('POST', `/people/${person.id}/medicines`, { nickname: 'night pill', note: 'with food' }));
+    expect(m).toMatchObject({ nickname: 'night pill', note: 'with food' });
+    expect((await json(await call('GET', `/people/${person.id}/medicines`))).length).toBe(2);
+    await repo.updateMedicine(med.id, { voiceFileId: 'f1' });
+    const same = await json(await call('PATCH', `/medicines/${med.id}`, { nickname: 'morning pill', note: 'x' }));
+    expect(same.voiceFileId).toBe('f1');
+    const u = await json(await call('PATCH', `/medicines/${med.id}`, { nickname: 'blue pill' }));
+    expect(u).toMatchObject({ nickname: 'blue pill', voiceFileId: null });
+  });
+  it('active change calls the hook for each schedule', async () => {
+    const { med, sch } = await seed();
+    const s2 = await repo.createSchedule({ medicineId: med.id, schedule: { kind: 'fixed', times: ['21:00'] }, ladder: sch.ladder });
+    await call('PATCH', `/medicines/${med.id}`, { active: false });
+    expect(changed.sort()).toEqual([sch.id, s2.id].sort());
+    changed.length = 0;
+    await call('PATCH', `/medicines/${med.id}`, { note: 'x' });
+    expect(changed).toEqual([]);
+  });
+  it('404s', async () => {
+    expect((await call('GET', '/people/nope/medicines')).status).toBe(404);
+    expect((await call('PATCH', '/medicines/nope', { note: 'x' })).status).toBe(404);
+  });
+});
+
+describe('schedules', () => {
+  it('creates with default ladder and calls the hook', async () => {
+    const { med } = await seed();
+    const r = await call('POST', `/medicines/${med.id}/schedules`, { schedule: { kind: 'fixed', times: ['08:00', '20:00'] } });
+    expect(r.status).toBe(201);
+    const s = await json(r);
+    expect(s.ladder).toEqual({ telegramCount: 3, stepWaitMinutes: 20, callEnabled: true });
+    expect(changed).toEqual([s.id]);
+    expect((await json(await call('GET', `/medicines/${med.id}/schedules`))).length).toBe(2);
+  });
+  it('returns plain-sentence errors', async () => {
+    const { med } = await seed();
+    const r = await call('POST', `/medicines/${med.id}/schedules`, {
+      schedule: { kind: 'fixed', times: [] },
+      ladder: { telegramCount: 2, stepWaitMinutes: 20, callEnabled: true },
+    });
+    expect(r.status).toBe(400);
+    const e = (await json(r)).errors as string[];
+    expect(e).toContain('Add at least one time.');
+    expect(e.some((x) => x.includes('at least 3'))).toBe(true);
+    expect(changed).toEqual([]);
+  });
+  it('patches and validates', async () => {
+    const { sch } = await seed();
+    const ok = await call('PATCH', `/schedules/${sch.id}`, {
+      schedule: { kind: 'interval', everyHours: 4, windowStart: '08:00', windowEnd: '20:00' },
+      active: false,
+    });
+    expect(ok.status).toBe(200);
+    expect(changed).toEqual([sch.id]);
+    const bad = await call('PATCH', `/schedules/${sch.id}`, { ladder: { telegramCount: 1, stepWaitMinutes: 20, callEnabled: false } });
+    expect(bad.status).toBe(400);
+    expect((await call('PATCH', '/schedules/nope', { active: true })).status).toBe(404);
+  });
+  it('rejects a malformed body with 400 errors', async () => {
+    const { med } = await seed();
+    const r = await call('POST', `/medicines/${med.id}/schedules`, { schedule: { kind: 'weird' } });
+    expect(r.status).toBe(400);
+    expect((await json(r)).errors.length).toBeGreaterThan(0);
+  });
+});
+
+describe('doses', () => {
+  it('lists doses of a local day with details', async () => {
+    const { person, med, sch } = await seed();
+    const inDay = new Date('2026-12-04T05:00:00Z'); // 09:00 Dubai
+    await repo.insertDoses([{ scheduleId: sch.id, medicineId: med.id, personId: person.id, dueAt: inDay }]);
+    await repo.insertDoses([{ scheduleId: sch.id, medicineId: med.id, personId: person.id, dueAt: new Date('2026-12-05T05:00:00Z') }]);
+    const dose = (await repo.listDosesBetween(inDay, new Date(inDay.getTime() + 1)))[0]!;
+    await repo.updateDose(dose.id, {
+      status: 'taken',
+      stepIndex: 2,
+      confirmedVia: 'telegram',
+      confirmedAt: new Date('2026-12-04T05:04:00Z'),
+      late: true,
+    });
+    const list = await json(await call('GET', '/doses?date=2026-12-04'));
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({
+      id: dose.id,
+      personName: 'Sara',
+      medicineNickname: 'morning pill',
+      localDue: '09:00',
+      status: 'taken',
+      stepIndex: 2,
+      totalSteps: 4,
+      confirmedVia: 'telegram',
+      late: true,
+      missedReason: null,
+    });
+    expect(list[0].confirmedAt).toBe('2026-12-04T05:04:00.000Z');
+    expect(list[0].confirmedLocal).toBe('09:04');
+    expect(await json(await call('GET', '/doses'))).toHaveLength(1);
+    expect((await call('GET', '/doses?date=bad')).status).toBe(400);
+  });
+  it('lists events of a dose', async () => {
+    const { person, med, sch } = await seed();
+    await repo.insertDoses([{ scheduleId: sch.id, medicineId: med.id, personId: person.id, dueAt: NOW }]);
+    const dose = (await repo.listDosesBetween(NOW, new Date(NOW.getTime() + 1)))[0]!;
+    await repo.addEvent({ doseId: dose.id, type: 'tg_sent', payload: { n: 1 } });
+    const ev = await json(await call('GET', `/doses/${dose.id}/events`));
+    expect(ev).toHaveLength(1);
+    expect(ev[0]).toMatchObject({ type: 'tg_sent', payload: { n: 1 } });
+  });
+});
+
+describe('usage', () => {
+  it('sums call seconds since the start of the month in the default timezone', async () => {
+    const { person } = await seed();
+    repo.now = () => new Date('2026-12-02T10:00:00Z');
+    const r1 = await repo.createReminder({ personId: person.id, doseIds: [], channel: 'call' });
+    await repo.updateReminder(r1.id, { callSeconds: 270 });
+    repo.now = () => new Date('2026-11-20T10:00:00Z');
+    const r2 = await repo.createReminder({ personId: person.id, doseIds: [], channel: 'call' });
+    await repo.updateReminder(r2.id, { callSeconds: 600 });
+    expect(await json(await call('GET', '/usage'))).toEqual({ callMinutesUsed: 4.5, callMinutesLimit: 15 });
+  });
+});
+
+describe('tests and voice preview', () => {
+  it('sends a Telegram test to linked alert contacts only', async () => {
+    const a = await repo.createAlertContact({ name: 'A' });
+    await repo.createAlertContact({ name: 'B' });
+    await repo.setLinkToken({ kind: 'alert_contact', id: a.id }, 'tok', new Date(NOW.getTime() + 1000));
+    await repo.consumeLinkToken('tok', 99, NOW);
+    const r = await json(await call('POST', '/test/telegram'));
+    expect(r).toEqual({ sent: 1 });
+    expect(telegram.sent).toEqual([expect.objectContaining({ kind: 'message', chatId: 99, text: 'Pillena test ✅ Telegram works.' })]);
+  });
+  it('starts a test call', async () => {
+    const r = await json(await call('POST', '/test/call', { toNumber: '+971501234567' }));
+    expect(r.conversationId).toBe('fake-conv-1');
+    expect(caller.calls[0]).toMatchObject({
+      toNumber: '+971501234567',
+      dynamicVariables: { person_name: 'there', medicines: 'test pill', due_time: 'now' },
+    });
+    expect((await call('POST', '/test/call', { toNumber: '0501' })).status).toBe(400);
+  });
+  it('returns a clear error when the call fails', async () => {
+    caller.failNext = new Error('boom');
+    const r = await call('POST', '/test/call', { toNumber: '+971501234567' });
+    expect(r.status).toBe(502);
+    expect((await json(r)).error).toContain('boom');
+  });
+  it('returns the voice note audio', async () => {
+    const { med } = await seed();
+    const r = await call('POST', `/medicines/${med.id}/voice-preview`);
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-type')).toBe('audio/mpeg');
+    expect(new TextDecoder().decode(await r.arrayBuffer())).toContain('Time for your morning pill');
+    expect(tts.texts[0]).toContain('Sara');
+    expect((await call('POST', '/medicines/nope/voice-preview')).status).toBe(404);
+  });
+});
