@@ -1,0 +1,56 @@
+/** Telegram webhook: link codes (/start <token>) and the Taken / Later buttons. */
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { Hono } from 'hono';
+import { handleCallback } from './callbacks.js';
+import { LINKED_ALERT, LINKED_PERSON, LINK_INVALID } from '../domain/messages.js';
+import type { Deps } from '../types.js';
+
+/** Constant-time string compare (hash first so lengths do not leak). */
+export function safeEqual(a: string, b: string): boolean {
+  const ha = createHash('sha256').update(a).digest();
+  const hb = createHash('sha256').update(b).digest();
+  return timingSafeEqual(ha, hb);
+}
+
+interface TgUpdate {
+  message?: { text?: string; chat?: { id: number; type?: string } };
+  callback_query?: { id: string; data?: string; message?: { message_id: number; chat: { id: number } } };
+}
+
+export function telegramRoutes(deps: Deps): Hono {
+  const app = new Hono();
+
+  app.post('/telegram/webhook', async (c) => {
+    const secret = c.req.header('x-telegram-bot-api-secret-token') ?? '';
+    if (!deps.config.telegramWebhookSecret || !safeEqual(secret, deps.config.telegramWebhookSecret)) {
+      return c.json({ ok: false }, 401);
+    }
+    try {
+      const update = (await c.req.json()) as TgUpdate;
+      if (update.callback_query) await handleCallback(update.callback_query, deps);
+      else if (update.message) await handleMessage(update.message, deps);
+    } catch (e) {
+      // Always answer 200, or Telegram retries the same update.
+      deps.log.error('telegram webhook failed', { error: e instanceof Error ? e.message : String(e) });
+    }
+    return c.json({ ok: true });
+  });
+
+  return app;
+}
+
+async function handleMessage(msg: NonNullable<TgUpdate['message']>, deps: Deps): Promise<void> {
+  const chat = msg.chat;
+  const text = msg.text?.trim();
+  if (!chat || chat.type !== 'private' || !text) return;
+  const m = /^\/start(?:@\w+)?\s+(\S+)$/.exec(text);
+  if (!m) return; // The bot only answers link codes.
+
+  const target = await deps.repo.consumeLinkToken(m[1]!, chat.id, deps.now());
+  if (!target) {
+    await deps.telegram.sendMessage(chat.id, LINK_INVALID);
+    return;
+  }
+  await deps.repo.addEvent({ type: 'tg_linked', payload: { kind: target.kind, id: target.id } });
+  await deps.telegram.sendMessage(chat.id, target.kind === 'person' ? LINKED_PERSON : LINKED_ALERT);
+}
