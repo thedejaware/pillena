@@ -1,0 +1,158 @@
+import { createHmac } from 'node:crypto';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { elevenLabsRoutes, verifySignature } from '../src/elevenlabs/webhook.js';
+import { MemoryRepo } from '../src/repo/memory.js';
+import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, testConfig } from '../src/fakes.js';
+import { DEFAULT_LADDER } from '../src/domain/ladder.js';
+import type { Deps, Dose, Reminder } from '../src/types.js';
+
+const NOW = new Date('2026-12-04T10:00:00Z');
+const SECRET = 'el-secret';
+const nowSec = Math.floor(NOW.getTime() / 1000);
+
+let repo: MemoryRepo;
+let deps: Deps;
+let app: ReturnType<typeof elevenLabsRoutes>;
+let dose: Dose;
+let reminder: Reminder;
+const warnings: string[] = [];
+const logged: string[] = [];
+
+function sign(body: string, t = nowSec, secret = SECRET) {
+  return `t=${t},v0=${createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`;
+}
+function post(payload: unknown, header?: string | null) {
+  const body = JSON.stringify(payload);
+  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  const sig = header === undefined ? sign(body) : header;
+  if (sig !== null) headers['elevenlabs-signature'] = sig;
+  return app.request('/elevenlabs/webhook', { method: 'POST', headers, body });
+}
+const transcription = (value: unknown, secs = 22, convo = 'conv_1') => ({
+  type: 'post_call_transcription',
+  event_timestamp: nowSec,
+  data: {
+    conversation_id: convo,
+    transcript: [{ role: 'user', message: 'PRIVATE WORDS' }],
+    metadata: { call_duration_secs: secs },
+    analysis: { data_collection_results: { medicine_taken: { value } } },
+  },
+});
+
+beforeEach(async () => {
+  warnings.length = 0;
+  logged.length = 0;
+  repo = new MemoryRepo();
+  deps = {
+    repo,
+    telegram: new FakeTelegram(),
+    caller: new FakeCaller(),
+    tts: new FakeTts(),
+    auth: new FakeAuth('a@b.c'),
+    config: testConfig({ elevenLabsWebhookSecret: SECRET }),
+    log: {
+      info: (m) => logged.push(m),
+      warn: (m, d) => {
+        warnings.push(m);
+        logged.push(JSON.stringify(d ?? {}));
+      },
+      error: (m) => logged.push(m),
+    },
+    now: () => NOW,
+  };
+  app = elevenLabsRoutes(deps);
+  const person = await repo.createPerson({ name: 'Ayla', phone: '+971500000000' });
+  const med = await repo.createMedicine({ personId: person.id, nickname: 'pill' });
+  const sched = await repo.createSchedule({ medicineId: med.id, schedule: { kind: 'fixed', times: ['12:00'] }, ladder: DEFAULT_LADDER });
+  await repo.insertDoses([{ scheduleId: sched.id, medicineId: med.id, personId: person.id, dueAt: new Date('2026-12-04T08:00:00Z') }]);
+  dose = (await repo.listDosesBetween(new Date('2026-12-04T00:00:00Z'), new Date('2026-12-05T00:00:00Z')))[0]!;
+  reminder = await repo.createReminder({ personId: person.id, doseIds: [dose.id], channel: 'call', conversationId: 'conv_1' });
+});
+
+describe('verifySignature', () => {
+  const body = '{"a":1}';
+  it('accepts a good signature', () => {
+    expect(verifySignature(body, sign(body), SECRET, NOW.getTime())).toBe(true);
+  });
+  it('rejects wrong secret, tampered body, missing parts, old timestamp', () => {
+    expect(verifySignature(body, sign(body, nowSec, 'other'), SECRET, NOW.getTime())).toBe(false);
+    expect(verifySignature('{"a":2}', sign(body), SECRET, NOW.getTime())).toBe(false);
+    expect(verifySignature(body, undefined, SECRET, NOW.getTime())).toBe(false);
+    expect(verifySignature(body, 'garbage', SECRET, NOW.getTime())).toBe(false);
+    expect(verifySignature(body, sign(body, nowSec - 31 * 60), SECRET, NOW.getTime())).toBe(false);
+    expect(verifySignature(body, sign(body, nowSec - 29 * 60), SECRET, NOW.getTime())).toBe(true);
+  });
+  it('rejects when no secret is configured', () => {
+    expect(verifySignature(body, sign(body, nowSec, ''), '', NOW.getTime())).toBe(false);
+  });
+});
+
+describe('POST /elevenlabs/webhook', () => {
+  it('401 on bad or missing signature, nothing changes', async () => {
+    expect((await post(transcription('yes'), 'v0=bad')).status).toBe(401);
+    expect((await post(transcription('yes'), null)).status).toBe(401);
+    expect((await repo.getDoses([dose.id]))[0]!.status).toBe('pending');
+  });
+
+  it('"yes" confirms the doses via call, saves seconds, logs an event', async () => {
+    const res = await post(transcription('Yes', 41));
+    expect(res.status).toBe(200);
+    const d = (await repo.getDoses([dose.id]))[0]!;
+    expect(d.status).toBe('taken');
+    expect(d.confirmedVia).toBe('call');
+    expect((await repo.getReminder(reminder.id))!.callSeconds).toBe(41);
+    const ev = (await repo.listEvents(dose.id)).find((e) => e.type === 'call_webhook')!;
+    expect(ev.payload).toEqual({ result: 'yes', seconds: 41 });
+  });
+
+  it('boolean true also counts as yes', async () => {
+    await post(transcription(true));
+    expect((await repo.getDoses([dose.id]))[0]!.status).toBe('taken');
+  });
+
+  it('"no" and "unclear" keep the dose pending but record seconds', async () => {
+    await post(transcription('no', 10));
+    await post(transcription('unclear', 12));
+    expect((await repo.getDoses([dose.id]))[0]!.status).toBe('pending');
+    const events = (await repo.listEvents(dose.id)).filter((e) => e.type === 'call_webhook');
+    expect(events.map((e) => (e.payload as { result: string }).result)).toEqual(['no', 'unclear']);
+    expect((await repo.getReminder(reminder.id))!.callSeconds).toBe(12);
+  });
+
+  it('missing data_collection result counts as unclear', async () => {
+    await post({ type: 'post_call_transcription', data: { conversation_id: 'conv_1', metadata: { call_duration_secs: 5 }, analysis: {} } });
+    expect((await repo.getDoses([dose.id]))[0]!.status).toBe('pending');
+  });
+
+  it('retry of the same webhook is harmless', async () => {
+    await post(transcription('yes'));
+    const res = await post(transcription('yes'));
+    expect(res.status).toBe(200);
+    expect((await repo.getDoses([dose.id]))[0]!.confirmedVia).toBe('call');
+  });
+
+  it('call_initiation_failure logs call_failed', async () => {
+    await post({ type: 'call_initiation_failure', data: { conversation_id: 'conv_1', failure_reason: 'no-answer' } });
+    const ev = (await repo.listEvents(dose.id)).find((e) => e.type === 'call_failed');
+    expect(ev).toBeDefined();
+    expect((await repo.getDoses([dose.id]))[0]!.status).toBe('pending');
+  });
+
+  it('unknown conversation: warn and 200', async () => {
+    const res = await post(transcription('yes', 5, 'nope'));
+    expect(res.status).toBe(200);
+    expect(warnings).toContain('elevenlabs webhook for unknown conversation');
+  });
+
+  it('ignores audio webhooks and never logs transcript text', async () => {
+    expect((await post({ type: 'post_call_audio', data: { conversation_id: 'conv_1', full_audio: 'AAAA' } })).status).toBe(200);
+    await post(transcription('yes'));
+    expect(logged.join(' ')).not.toContain('PRIVATE WORDS');
+  });
+
+  it('bad JSON with a valid signature still gives 200', async () => {
+    const raw = 'not json';
+    const res = await app.request('/elevenlabs/webhook', { method: 'POST', headers: { 'elevenlabs-signature': sign(raw) }, body: raw });
+    expect(res.status).toBe(200);
+  });
+});

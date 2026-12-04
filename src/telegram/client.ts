@@ -1,0 +1,95 @@
+/** Telegram Bot API client. Only the calls Pillena uses. Never logs or throws the bot token. */
+import type { InlineButton, TelegramClient, VoiceSource } from '../types.js';
+
+type FetchFn = typeof fetch;
+
+interface TgResponse<T> {
+  ok: boolean;
+  result?: T;
+  description?: string;
+}
+
+function keyboard(buttons?: InlineButton[][]) {
+  if (!buttons || buttons.length === 0) return undefined;
+  return { inline_keyboard: buttons.map((row) => row.map((b) => ({ text: b.text, callback_data: b.callbackData }))) };
+}
+
+async function call<T>(fetchFn: FetchFn, token: string, method: string, body: Record<string, unknown> | FormData): Promise<T> {
+  const init: RequestInit =
+    body instanceof FormData
+      ? { method: 'POST', body }
+      : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
+  let res: Response;
+  try {
+    res = await fetchFn(`https://api.telegram.org/bot${token}/${method}`, init);
+  } catch {
+    // The original error text may contain the URL (and so the token). Do not pass it on.
+    throw new Error(`Telegram ${method} request failed (network error)`);
+  }
+  let data: TgResponse<T>;
+  try {
+    data = (await res.json()) as TgResponse<T>;
+  } catch {
+    throw new Error(`Telegram ${method} returned an unreadable answer (HTTP ${res.status})`);
+  }
+  if (!data.ok) throw new Error(`Telegram ${method} failed: ${data.description ?? `HTTP ${res.status}`}`);
+  return data.result as T;
+}
+
+export class HttpTelegramClient implements TelegramClient {
+  private token: string;
+  private fetchFn: FetchFn;
+
+  constructor(opts: { token: string; fetch?: FetchFn }) {
+    this.token = opts.token;
+    this.fetchFn = opts.fetch ?? globalThis.fetch;
+  }
+
+  async sendVoice(chatId: number, voice: VoiceSource, opts?: { caption?: string; buttons?: InlineButton[][] }) {
+    const markup = keyboard(opts?.buttons);
+    let body: Record<string, unknown> | FormData;
+    if ('fileId' in voice) {
+      body = { chat_id: chatId, voice: voice.fileId };
+      if (opts?.caption !== undefined) body.caption = opts.caption;
+      if (markup) body.reply_markup = markup;
+    } else {
+      const form = new FormData();
+      form.set('chat_id', String(chatId));
+      form.set('voice', new Blob([voice.audio as BlobPart], { type: voice.mimeType }), voice.filename);
+      if (opts?.caption !== undefined) form.set('caption', opts.caption);
+      if (markup) form.set('reply_markup', JSON.stringify(markup));
+      body = form;
+    }
+    const msg = await call<{ message_id: number; voice?: { file_id?: string } }>(this.fetchFn, this.token, 'sendVoice', body);
+    return { messageId: msg.message_id, fileId: msg.voice?.file_id ?? null };
+  }
+
+  async sendMessage(chatId: number, text: string, opts?: { buttons?: InlineButton[][] }) {
+    const body: Record<string, unknown> = { chat_id: chatId, text };
+    const markup = keyboard(opts?.buttons);
+    if (markup) body.reply_markup = markup;
+    const msg = await call<{ message_id: number }>(this.fetchFn, this.token, 'sendMessage', body);
+    return { messageId: msg.message_id };
+  }
+
+  async editMessage(chatId: number, messageId: number, text: string, isCaption: boolean) {
+    const body: Record<string, unknown> = { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } };
+    body[isCaption ? 'caption' : 'text'] = text;
+    await call<unknown>(this.fetchFn, this.token, isCaption ? 'editMessageCaption' : 'editMessageText', body);
+  }
+
+  async answerCallbackQuery(callbackQueryId: string, text?: string) {
+    const body: Record<string, unknown> = { callback_query_id: callbackQueryId };
+    if (text !== undefined) body.text = text;
+    await call<unknown>(this.fetchFn, this.token, 'answerCallbackQuery', body);
+  }
+}
+
+/** Tells Telegram where to send updates. Run once after each deploy URL change. */
+export async function setWebhook(opts: { token: string; url: string; secret: string; fetch?: FetchFn }): Promise<void> {
+  await call<unknown>(opts.fetch ?? globalThis.fetch, opts.token, 'setWebhook', {
+    url: opts.url,
+    secret_token: opts.secret,
+    allowed_updates: ['message', 'callback_query'],
+  });
+}

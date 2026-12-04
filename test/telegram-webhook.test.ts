@@ -1,0 +1,160 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { telegramRoutes } from '../src/telegram/webhook.js';
+import { MemoryRepo } from '../src/repo/memory.js';
+import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, silentLog, testConfig } from '../src/fakes.js';
+import { DEFAULT_LADDER } from '../src/domain/ladder.js';
+import { LINKED_ALERT, LINKED_PERSON, LINK_INVALID } from '../src/domain/messages.js';
+import type { Deps, Dose, Person, Reminder } from '../src/types.js';
+
+const NOW = new Date('2026-12-04T10:00:00Z');
+const DUE = new Date('2026-12-04T08:00:00Z');
+const SECRET = 'tg-secret';
+
+let repo: MemoryRepo;
+let tg: FakeTelegram;
+let deps: Deps;
+let app: ReturnType<typeof telegramRoutes>;
+let person: Person;
+let dose: Dose;
+let reminder: Reminder;
+
+function post(body: unknown, secret: string | null = SECRET) {
+  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  if (secret !== null) headers['x-telegram-bot-api-secret-token'] = secret;
+  return app.request('/telegram/webhook', { method: 'POST', headers, body: JSON.stringify(body) });
+}
+const press = (data: string, chatId = 555, messageId = 42) =>
+  post({ callback_query: { id: 'cq1', data, message: { message_id: messageId, chat: { id: chatId } } } });
+
+beforeEach(async () => {
+  repo = new MemoryRepo();
+  tg = new FakeTelegram();
+  deps = {
+    repo,
+    telegram: tg,
+    caller: new FakeCaller(),
+    tts: new FakeTts(),
+    auth: new FakeAuth('a@b.c'),
+    config: testConfig({ telegramWebhookSecret: SECRET }),
+    log: silentLog,
+    now: () => NOW,
+  };
+  app = telegramRoutes(deps);
+  person = await repo.createPerson({ name: 'Ayla', phone: '+971500000000', timezone: 'Asia/Dubai' });
+  await repo.updatePerson(person.id, { telegramChatId: 555 });
+  const med = await repo.createMedicine({ personId: person.id, nickname: 'morning pill' });
+  const sched = await repo.createSchedule({
+    medicineId: med.id,
+    schedule: { kind: 'fixed', times: ['12:00'] },
+    ladder: { ...DEFAULT_LADDER, stepWaitMinutes: 30 },
+  });
+  await repo.insertDoses([{ scheduleId: sched.id, medicineId: med.id, personId: person.id, dueAt: DUE }]);
+  dose = (await repo.listDosesBetween(new Date('2026-12-04T00:00:00Z'), new Date('2026-12-05T00:00:00Z')))[0]!;
+  reminder = await repo.createReminder({ personId: person.id, doseIds: [dose.id], channel: 'telegram', telegramChatId: 555, telegramMessageId: 42 });
+});
+
+describe('secret header', () => {
+  it('401 without header or with a wrong one, does nothing', async () => {
+    expect((await post({ callback_query: {} }, null)).status).toBe(401);
+    expect((await post({ callback_query: {} }, 'wrong')).status).toBe(401);
+    expect(tg.sent).toHaveLength(0);
+  });
+});
+
+describe('linking', () => {
+  it('links a person and replies', async () => {
+    await repo.setLinkToken({ kind: 'person', id: person.id }, 'tok1', new Date('2027-01-01'));
+    const res = await post({ message: { text: '/start tok1', chat: { id: 999, type: 'private' } } });
+    expect(res.status).toBe(200);
+    expect(tg.sent).toEqual([{ kind: 'message', chatId: 999, messageId: 1000, text: LINKED_PERSON, buttons: undefined }]);
+    expect((await repo.getPerson(person.id))!.telegramChatId).toBe(999);
+  });
+
+  it('links an alert contact', async () => {
+    const a = await repo.createAlertContact({ name: 'Mehmet' });
+    await repo.setLinkToken({ kind: 'alert_contact', id: a.id }, 'tok2', new Date('2027-01-01'));
+    await post({ message: { text: '/start tok2', chat: { id: 777, type: 'private' } } });
+    expect(tg.sent[0]!.text).toBe(LINKED_ALERT);
+    expect((await repo.listAlertContacts())[0]!.telegramChatId).toBe(777);
+  });
+
+  it('bad or reused code gets LINK_INVALID', async () => {
+    await post({ message: { text: '/start nope', chat: { id: 1, type: 'private' } } });
+    expect(tg.sent[0]!.text).toBe(LINK_INVALID);
+  });
+
+  it('ignores other messages, bare /start and group chats', async () => {
+    await repo.setLinkToken({ kind: 'person', id: person.id }, 'tok1', new Date('2027-01-01'));
+    await post({ message: { text: 'hello', chat: { id: 1, type: 'private' } } });
+    await post({ message: { text: '/start', chat: { id: 1, type: 'private' } } });
+    await post({ message: { text: '/start tok1', chat: { id: 1, type: 'group' } } });
+    expect(tg.sent).toHaveLength(0);
+    expect((await repo.getPerson(person.id))!.telegramChatId).toBe(555);
+  });
+});
+
+describe('Taken button', () => {
+  it('confirms doses, edits caption, answers, logs event', async () => {
+    const res = await press(`tk:${reminder.id}`);
+    expect(res.status).toBe(200);
+    const d = (await repo.getDoses([dose.id]))[0]!;
+    expect(d.status).toBe('taken');
+    expect(d.confirmedVia).toBe('telegram');
+    const edit = tg.sent.find((s) => s.kind === 'edit')!;
+    expect(edit).toMatchObject({ chatId: 555, messageId: 42, text: '✅ Taken at 14:00: morning pill.' });
+    const answer = tg.sent.find((s) => s.kind === 'answer')!;
+    expect(answer).toMatchObject({ callbackQueryId: 'cq1', text: 'Thanks! ✅' });
+    const events = await repo.listEvents(dose.id);
+    expect(events.filter((e) => e.type === 'tg_button')).toHaveLength(1);
+  });
+
+  it('pressing twice is harmless', async () => {
+    await press(`tk:${reminder.id}`);
+    const res = await press(`tk:${reminder.id}`);
+    expect(res.status).toBe(200);
+    expect(tg.sent.filter((s) => s.kind === 'edit')).toHaveLength(1);
+    expect(tg.sent.filter((s) => s.kind === 'answer')).toHaveLength(2);
+    expect((await repo.getDoses([dose.id]))[0]!.confirmedAt).toEqual(NOW);
+  });
+
+  it('a failing edit still confirms and answers', async () => {
+    tg.failNext = new Error('message is not modified');
+    const res = await press(`tk:${reminder.id}`);
+    expect(res.status).toBe(200);
+    expect((await repo.getDoses([dose.id]))[0]!.status).toBe('taken');
+  });
+});
+
+describe('Later button', () => {
+  it('answers with the ladder wait and changes nothing', async () => {
+    await press(`lt:${reminder.id}`);
+    expect(tg.sent).toEqual([{ kind: 'answer', callbackQueryId: 'cq1', text: "OK. I'll remind you again in 30 minutes." }]);
+    expect((await repo.getDoses([dose.id]))[0]!.status).toBe('pending');
+    const events = await repo.listEvents(dose.id);
+    expect(events.find((e) => e.type === 'tg_button')!.payload).toEqual({ kind: 'later' });
+  });
+});
+
+describe('callback guards', () => {
+  it('wrong chat: silent answer, nothing changes', async () => {
+    await press(`tk:${reminder.id}`, 111);
+    expect(tg.sent).toEqual([{ kind: 'answer', callbackQueryId: 'cq1', text: undefined }]);
+    expect((await repo.getDoses([dose.id]))[0]!.status).toBe('pending');
+  });
+
+  it('unknown reminder, bad data, or call reminder: silent answer', async () => {
+    const call = await repo.createReminder({ personId: person.id, doseIds: [dose.id], channel: 'call', conversationId: 'c1' });
+    await press('tk:9999');
+    await press('garbage');
+    await press(`tk:${call.id}`);
+    expect(tg.sent.every((s) => s.kind === 'answer' && s.text === undefined)).toBe(true);
+    expect((await repo.getDoses([dose.id]))[0]!.status).toBe('pending');
+  });
+
+  it('handler errors still give 200', async () => {
+    deps.repo.getReminder = async () => {
+      throw new Error('db down');
+    };
+    expect((await press(`tk:${reminder.id}`)).status).toBe(200);
+  });
+});
