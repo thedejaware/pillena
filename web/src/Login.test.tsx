@@ -34,9 +34,22 @@ describe('Login', () => {
     await user.type(screen.getByLabelText('Email'), 'me@example.com');
     await user.click(screen.getByRole('button', { name: 'Send code' }));
     expect(sb.auth.signInWithOtp).toHaveBeenCalledWith({ email: 'me@example.com', options: { shouldCreateUser: false } });
-    await user.type(await screen.findByLabelText('6-digit code'), '123456');
+    await user.type(await screen.findByLabelText('Code from the email'), '123456');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(sb.auth.verifyOtp).toHaveBeenCalledWith({ email: 'me@example.com', token: '123456', type: 'email' });
+    await waitFor(() => expect(onToken).toHaveBeenCalledWith('jwt-123'));
+  });
+
+  it('accepts the 8-digit code Supabase sends, even pasted with spaces', async () => {
+    const sb = fakeSupabase();
+    const onToken = vi.fn();
+    const user = userEvent.setup();
+    render(<Login config={cfg} onToken={onToken} supabase={sb as never} />);
+    await user.type(screen.getByLabelText('Email'), 'me@example.com');
+    await user.click(screen.getByRole('button', { name: 'Send code' }));
+    await user.type(await screen.findByLabelText('Code from the email'), '2573 8109');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(sb.auth.verifyOtp).toHaveBeenCalledWith({ email: 'me@example.com', token: '25738109', type: 'email' });
     await waitFor(() => expect(onToken).toHaveBeenCalledWith('jwt-123'));
   });
 
@@ -47,7 +60,7 @@ describe('Login', () => {
     render(<Login config={cfg} onToken={onToken} supabase={sb as never} />);
     await user.type(screen.getByLabelText('Email'), 'me@example.com');
     await user.click(screen.getByRole('button', { name: 'Send code' }));
-    await user.type(await screen.findByLabelText('6-digit code'), '000000');
+    await user.type(await screen.findByLabelText('Code from the email'), '000000');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('That code did not work');
     expect(onToken).not.toHaveBeenCalled();

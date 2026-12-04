@@ -62,8 +62,14 @@ export function Login({ config, onToken, supabase }: Props) {
         </label>
         {sent && (
           <label>
-            6-digit code
-            <input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.trim())} required />
+            Code from the email
+            <input
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 10))}
+              required
+            />
           </label>
         )}
         {error && (
