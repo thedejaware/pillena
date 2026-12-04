@@ -98,7 +98,6 @@ export function testConfig(over: Partial<AppConfig> = {}): AppConfig {
     telegramBotUsername: 'pillena_bot',
     telegramWebhookSecret: 'tg-secret',
     elevenLabsWebhookSecret: 'el-secret',
-    quietHours: null,
     callMinutesPerMonth: 15,
     defaultTimezone: 'Asia/Dubai',
     supabaseUrl: '',

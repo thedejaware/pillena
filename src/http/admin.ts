@@ -22,7 +22,6 @@ class HttpError extends Error {
 }
 
 const e164 = z.string().regex(/^\+[1-9]\d{7,14}$/, 'Phone must be in international format, like +971501234567.');
-const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Time must look like 09:30.');
 const timezone = z.string().refine((z) => DateTime.local().setZone(z).isValid, 'Unknown time zone.');
 const name = z.string().trim().min(1, 'Name is required.').max(100);
 
@@ -30,15 +29,11 @@ const newPerson = z.object({
   name,
   phone: e164,
   timezone: timezone.optional(),
-  quietStart: hhmm.nullable().optional(),
-  quietEnd: hhmm.nullable().optional(),
 });
 const personPatch = z.object({
   name: name.optional(),
   phone: e164.optional(),
   timezone: timezone.optional(),
-  quietStart: hhmm.nullable().optional(),
-  quietEnd: hhmm.nullable().optional(),
   active: z.boolean().optional(),
 });
 const newMedicine = z.object({ nickname: name, note: z.string().max(500).nullable().optional() });
@@ -123,8 +118,6 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
       name: input.name,
       phone: input.phone,
       timezone: input.timezone ?? config.defaultTimezone,
-      quietStart: input.quietStart ?? null,
-      quietEnd: input.quietEnd ?? null,
     });
     return c.json(person, 201);
   });

@@ -6,10 +6,8 @@ import type { Person } from './types';
 interface Form {
   name: string;
   phone: string;
-  quietStart: string;
-  quietEnd: string;
 }
-const EMPTY: Form = { name: '', phone: '', quietStart: '', quietEnd: '' };
+const EMPTY: Form = { name: '', phone: '' };
 
 function PersonForm({ initial, onSave, onCancel }: { initial: Form; onSave(f: Form): Promise<void>; onCancel(): void }) {
   const [f, setF] = useState(initial);
@@ -36,17 +34,6 @@ function PersonForm({ initial, onSave, onCancel }: { initial: Form; onSave(f: Fo
         Phone
         <input type="tel" placeholder="+971501234567" value={f.phone} onChange={set('phone')} required />
       </label>
-      <div className="row">
-        <label className="grow">
-          Quiet from
-          <input type="time" value={f.quietStart} onChange={set('quietStart')} />
-        </label>
-        <label className="grow">
-          Quiet until
-          <input type="time" value={f.quietEnd} onChange={set('quietEnd')} />
-        </label>
-      </div>
-      <p className="hint">empty = use the QUIET_HOURS default</p>
       {error && (
         <p role="alert" className="error">
           {error}
@@ -77,7 +64,7 @@ export function People({ api }: { api: Api }) {
   useEffect(() => void load(), [load]);
 
   async function save(id: string | 'new', f: Form) {
-    const body = { name: f.name, phone: f.phone, quietStart: f.quietStart || null, quietEnd: f.quietEnd || null };
+    const body = { name: f.name, phone: f.phone };
     if (id === 'new') await api.post('/people', body);
     else await api.patch(`/people/${id}`, body);
     setEditing(null);
@@ -94,7 +81,7 @@ export function People({ api }: { api: Api }) {
       )}
       {people?.map((p) =>
         editing === p.id ? (
-          <PersonForm key={p.id} initial={{ name: p.name, phone: p.phone, quietStart: p.quietStart ?? '', quietEnd: p.quietEnd ?? '' }} onSave={(f) => save(p.id, f)} onCancel={() => setEditing(null)} />
+          <PersonForm key={p.id} initial={{ name: p.name, phone: p.phone }} onSave={(f) => save(p.id, f)} onCancel={() => setEditing(null)} />
         ) : (
           <div className="card stack" key={p.id}>
             <div className="row">
@@ -103,7 +90,6 @@ export function People({ api }: { api: Api }) {
             </div>
             <div className="muted">
               {p.phone}
-              {p.quietStart && p.quietEnd ? ` · quiet ${p.quietStart}–${p.quietEnd}` : ''}
               {p.active ? '' : ' · paused'}
             </div>
             <div className="row wrap">

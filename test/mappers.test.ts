@@ -24,20 +24,16 @@ describe('mappers', () => {
         phone: '+9715',
         telegram_chat_id: '123456789012',
         timezone: 'Asia/Dubai',
-        quiet_start: '22:00:00',
-        quiet_end: '08:00:00',
         active: true,
       }),
-    ).toEqual({ id: 'p1', name: 'Mum', phone: '+9715', telegramChatId: 123456789012, timezone: 'Asia/Dubai', quietStart: '22:00', quietEnd: '08:00', active: true });
-    expect(personFromRow({ id: 'p', name: 'x', phone: '1', telegram_chat_id: null, timezone: 'UTC', quiet_start: null, quiet_end: null, active: false })).toMatchObject({
+    ).toEqual({ id: 'p1', name: 'Mum', phone: '+9715', telegramChatId: 123456789012, timezone: 'Asia/Dubai', active: true });
+    expect(personFromRow({ id: 'p', name: 'x', phone: '1', telegram_chat_id: null, timezone: 'UTC', active: false })).toMatchObject({
       telegramChatId: null,
-      quietStart: null,
-      quietEnd: null,
     });
   });
 
   it('person patch: only the given keys, snake_case, null kept, undefined dropped', () => {
-    expect(personPatchToRow({ telegramChatId: 5, quietStart: null, name: undefined })).toEqual({ telegram_chat_id: 5, quiet_start: null });
+    expect(personPatchToRow({ telegramChatId: 5, timezone: undefined, name: undefined })).toEqual({ telegram_chat_id: 5 });
     expect(personPatchToRow({})).toEqual({});
   });
 
@@ -155,11 +151,11 @@ describe('mappers', () => {
     expect(dose.dueAt).toEqual(new Date('2026-12-05T05:00:00Z'));
     expect(dose.lastStepAt).toEqual(new Date('2026-12-05T05:00:30.123Z'));
     expect(dose).toMatchObject({ stepIndex: 1, confirmedVia: null, confirmedAt: null, missedReason: null });
-    expect(dosePatchToRow({ stepIndex: 2, lastStepAt: new Date('2026-12-05T05:20:00Z'), confirmedAt: null, missedReason: 'quiet_hours' })).toEqual({
+    expect(dosePatchToRow({ stepIndex: 2, lastStepAt: new Date('2026-12-05T05:20:00Z'), confirmedAt: null, missedReason: 'no_call_minutes' })).toEqual({
       step_index: 2,
       last_step_at: '2026-12-05T05:20:00.000Z',
       confirmed_at: null,
-      missed_reason: 'quiet_hours',
+      missed_reason: 'no_call_minutes',
     });
   });
 

@@ -47,23 +47,19 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
           phone: '+971500000002',
           telegramChatId: null,
           timezone: 'Asia/Dubai',
-          quietStart: null,
-          quietEnd: null,
           active: true,
         });
         expect(await repo.getPerson(p.id)).toEqual(p);
       });
 
-      it('creates with all options; quiet hours come back as HH:MM', async () => {
+      it('creates with all options', async () => {
         const p = await repo.createPerson({
           name: 'Contract B',
           phone: '+971500000003',
           timezone: 'Europe/London',
-          quietStart: '22:00',
-          quietEnd: '08:00',
           active: false,
         });
-        expect(p).toMatchObject({ timezone: 'Europe/London', quietStart: '22:00', quietEnd: '08:00', active: false });
+        expect(p).toMatchObject({ timezone: 'Europe/London', active: false });
         expect(await repo.getPerson(p.id)).toEqual(p);
       });
 
@@ -73,10 +69,10 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
 
       it('updates only the given fields', async () => {
         const p = await repo.createPerson({ name: 'Contract C', phone: '+971500000004' });
-        const u = await repo.updatePerson(p.id, { name: 'Contract C2', telegramChatId: 4242, quietStart: '23:00', quietEnd: '07:00' });
-        expect(u).toMatchObject({ name: 'Contract C2', phone: '+971500000004', telegramChatId: 4242, quietStart: '23:00', quietEnd: '07:00' });
-        const cleared = await repo.updatePerson(p.id, { quietStart: null, quietEnd: null, telegramChatId: null });
-        expect(cleared).toMatchObject({ quietStart: null, quietEnd: null, telegramChatId: null, name: 'Contract C2' });
+        const u = await repo.updatePerson(p.id, { name: 'Contract C2', telegramChatId: 4242 });
+        expect(u).toMatchObject({ name: 'Contract C2', phone: '+971500000004', telegramChatId: 4242 });
+        const cleared = await repo.updatePerson(p.id, { telegramChatId: null });
+        expect(cleared).toMatchObject({ telegramChatId: null, name: 'Contract C2' });
       });
 
       it('update with an empty patch returns the person unchanged', async () => {

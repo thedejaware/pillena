@@ -17,7 +17,6 @@ export function scheduleSummary(s: Schedule): string {
 export const MISSED_REASON: Record<string, string> = {
   no_answer: 'no answer to the messages and the call',
   no_call_minutes: 'no call minutes left this month',
-  quiet_hours: 'no call during quiet hours',
 };
 
 export const EVENT_LABEL: Record<string, string> = {

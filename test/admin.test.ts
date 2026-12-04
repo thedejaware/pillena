@@ -81,7 +81,8 @@ describe('people', () => {
     expect(p.timezone).toBe('Europe/London');
     expect((await json(await call('GET', '/people'))).length).toBe(1);
     const u = await json(await call('PATCH', `/people/${p.id}`, { active: false, quietStart: '22:00', quietEnd: '07:00' }));
-    expect(u).toMatchObject({ active: false, quietStart: '22:00' });
+    expect(u).toMatchObject({ active: false });
+    expect(u).not.toHaveProperty('quietStart');
   });
   it('rejects a bad phone with 400 and error', async () => {
     const r = await call('POST', '/people', { name: 'Sara', phone: '0501234567' });

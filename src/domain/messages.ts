@@ -53,7 +53,6 @@ export const LINK_INVALID = `This link has expired or was already used. Ask for 
 const REASON_TEXT: Record<string, string> = {
   no_answer: 'no answer to the messages and the call',
   no_call_minutes: 'no answer to the messages; no call minutes left this month',
-  quiet_hours: 'no answer to the messages; no call during quiet hours',
 };
 
 export function missedAlertText(personName: string, nicknames: string[], dueAt: Date, timezone: string, reason: string): string {

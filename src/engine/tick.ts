@@ -5,7 +5,6 @@
  * An error never blocks the ladder: the step still counts as sent, so the next step comes on time.
  */
 import { DateTime } from 'luxon';
-import { resolveQuietHours } from '../config.js';
 import { groupDueWork, type DueWork, type WorkGroup } from '../domain/group.js';
 import { markStepSent, nextAction, type Action, type DoseState } from '../domain/ladder.js';
 import {
@@ -17,7 +16,6 @@ import {
   reminderText,
   takenCallback,
 } from '../domain/messages.js';
-import { isInQuietHours } from '../domain/schedule.js';
 import type { Deps, Dose, Medicine, Person, ScheduleRow } from '../types.js';
 import { generateDoses } from './generate.js';
 
@@ -76,11 +74,7 @@ export async function runTick(deps: Deps): Promise<TickResult> {
       log.warn('Skipping dose: schedule, medicine or person is gone or inactive', { doseId: dose.id });
       continue;
     }
-    const quiet = resolveQuietHours(person, config.quietHours);
-    const action = nextAction(toState(dose), schedule.ladder, now, {
-      callMinutesLeft,
-      inQuietHours: isInQuietHours(now, person.timezone, quiet),
-    });
+    const action = nextAction(toState(dose), schedule.ladder, now, { callMinutesLeft });
     ctxs.set(dose.id, { dose, schedule, medicine, person, action });
     work.push({ doseId: dose.id, personId: person.id, action });
   }

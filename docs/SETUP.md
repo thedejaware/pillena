@@ -17,11 +17,10 @@
 2. Region: near Dubai (for example Mumbai). Save the database password.
 3. Copy: **Project URL** → `SUPABASE_URL`, **secret / service_role key** → `SUPABASE_SERVICE_KEY`, **anon / publishable key** → `SUPABASE_ANON_KEY`.
 4. Authentication → Users → **Add user** → your email. This is the only login for the admin page (`ADMIN_EMAIL`).
-5. Authentication → Email Templates → Magic Link: add the line `Your code: {{ .Token }}`. You log in with this 6-digit code.
+5. Authentication → Email Templates → Magic Link: add the line `Your code: {{ .Token }}`. You log in with this code (Supabase sends 8 digits).
 
-### 3. Quiet hours (no account needed)
-- In `.env` (and later in Railway), set `QUIET_HOURS=22:00-08:00`. Use `off` for none.
-- No phone calls in this window. Telegram messages still go.
+### 3. (Removed) Quiet hours
+- Removed on 2026-12-05. Reminders and calls follow the times you set, at any hour. There is no `QUIET_HOURS` variable.
 
 ## Do later (needed on evening 2)
 

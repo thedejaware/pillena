@@ -1,6 +1,5 @@
 /** Reads settings from environment variables (Railway variables or .env). */
 import { DateTime } from 'luxon';
-import { parseQuietHours } from './config.js';
 import type { AppConfig } from './types.js';
 
 export interface Secrets {
@@ -40,7 +39,7 @@ function common(env: Env) {
   if (!DateTime.now().setZone(defaultTimezone).isValid) {
     throw new Error(`DEFAULT_TIMEZONE is not a valid timezone: "${defaultTimezone}"`);
   }
-  return { callMinutesPerMonth, defaultTimezone, quietHours: parseQuietHours(env.QUIET_HOURS) };
+  return { callMinutesPerMonth, defaultTimezone };
 }
 
 /**

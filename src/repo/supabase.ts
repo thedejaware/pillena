@@ -86,8 +86,6 @@ export class SupabaseRepo implements Repo {
   async createPerson(input: NewPerson): Promise<Person> {
     const row: Row = { name: input.name, phone: input.phone };
     if (input.timezone !== undefined) row.timezone = input.timezone;
-    if (input.quietStart !== undefined) row.quiet_start = input.quietStart;
-    if (input.quietEnd !== undefined) row.quiet_end = input.quietEnd;
     if (input.active !== undefined) row.active = input.active;
     const r = await this.one(this.db.from('people').insert(row).select().single(), 'createPerson');
     return personFromRow(r!);

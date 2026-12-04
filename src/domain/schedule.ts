@@ -7,11 +7,6 @@ export type Schedule =
   | { kind: 'fixed'; times: LocalTime[] }
   | { kind: 'interval'; everyHours: number; windowStart: LocalTime; windowEnd: LocalTime };
 
-export interface QuietHours {
-  start: LocalTime;
-  end: LocalTime;
-}
-
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 function toMinutes(t: LocalTime): number {
@@ -64,15 +59,4 @@ export function dueTimesForDay(s: Schedule, date: string, timezone: string): Dat
   return localMinutes(s).map((m) =>
     day.set({ hour: Math.floor(m / 60), minute: m % 60 }).toUTC().toJSDate(),
   );
-}
-
-/** True when `instant` falls inside the quiet window, in the person's local time. End minute is not quiet. */
-export function isInQuietHours(instant: Date, timezone: string, quiet: QuietHours | null): boolean {
-  if (!quiet) return false;
-  const local = DateTime.fromJSDate(instant, { zone: timezone });
-  const now = local.hour * 60 + local.minute;
-  const start = toMinutes(quiet.start);
-  const end = toMinutes(quiet.end);
-  if (start === end) return false;
-  return start < end ? now >= start && now < end : now >= start || now < end;
 }

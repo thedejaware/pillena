@@ -28,7 +28,7 @@ describe('groupDueWork', () => {
   it('keeps missed doses as one alert per person', () => {
     const groups = groupDueWork([
       { doseId: 'd1', personId: 'wife', action: { type: 'mark_missed', reason: 'no_answer' } },
-      { doseId: 'd2', personId: 'wife', action: { type: 'mark_missed', reason: 'quiet_hours' } },
+      { doseId: 'd2', personId: 'wife', action: { type: 'mark_missed', reason: 'no_call_minutes' } },
     ]);
     expect(groups).toEqual([{ personId: 'wife', kind: 'mark_missed', doseIds: ['d1', 'd2'] }]);
   });

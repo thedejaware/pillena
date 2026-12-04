@@ -13,7 +13,7 @@ import {
 
 const due = new Date('2026-12-05T05:00:00Z');
 const min = (n: number) => new Date(due.getTime() + n * 60_000);
-const ctx = { callMinutesLeft: 15, inQuietHours: false };
+const ctx = { callMinutesLeft: 15 };
 
 const fresh = (): DoseState => ({ status: 'pending', dueAt: due, stepIndex: 0, lastStepAt: null });
 
@@ -81,14 +81,8 @@ describe('nextAction', () => {
   });
 
   it('skips the call when no call minutes are left, and marks missed at once', () => {
-    const log = simulate(DEFAULT_LADDER, 120, { callMinutesLeft: 0, inQuietHours: false });
+    const log = simulate(DEFAULT_LADDER, 120, { callMinutesLeft: 0 });
     expect(log).toEqual(['0:send_telegram', '20:send_telegram', '40:send_telegram', '60:mark_missed']);
-  });
-
-  it('skips the call during quiet hours', () => {
-    const dose: DoseState = { status: 'pending', dueAt: due, stepIndex: 3, lastStepAt: min(40) };
-    const a = nextAction(dose, DEFAULT_LADDER, min(60), { callMinutesLeft: 15, inQuietHours: true });
-    expect(a).toEqual({ type: 'mark_missed', reason: 'quiet_hours' });
   });
 
   it('gives the reason for a missed dose', () => {
@@ -98,7 +92,7 @@ describe('nextAction', () => {
       reason: 'no_answer',
     });
     const noMinutes: DoseState = { status: 'pending', dueAt: due, stepIndex: 3, lastStepAt: min(40) };
-    expect(nextAction(noMinutes, DEFAULT_LADDER, min(60), { callMinutesLeft: 0, inQuietHours: false })).toEqual({
+    expect(nextAction(noMinutes, DEFAULT_LADDER, min(60), { callMinutesLeft: 0 })).toEqual({
       type: 'mark_missed',
       reason: 'no_call_minutes',
     });

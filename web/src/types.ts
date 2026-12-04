@@ -21,8 +21,6 @@ export interface Person {
   phone: string;
   telegramChatId: number | null;
   timezone: string;
-  quietStart: string | null;
-  quietEnd: string | null;
   active: boolean;
 }
 

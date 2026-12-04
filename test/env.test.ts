@@ -19,20 +19,20 @@ const full = {
 
 describe('loadEnv: production', () => {
   it('reads every setting', () => {
-    const { config, secrets } = loadEnv({ ...full, QUIET_HOURS: '22:00-08:00', CALL_MINUTES_PER_MONTH: '75' });
+    const { config, secrets } = loadEnv({ ...full, CALL_MINUTES_PER_MONTH: '75' });
     expect(config.devMode).toBe(false);
     expect(config.publicBaseUrl).toBe('https://pillena.example.com'); // trailing slash removed
     expect(config.adminEmail).toBe('me@example.com');
-    expect(config.quietHours).toEqual({ start: '22:00', end: '08:00' });
     expect(config.callMinutesPerMonth).toBe(75);
     expect(config.defaultTimezone).toBe('Asia/Dubai');
     expect(secrets?.telegramBotToken).toBe('123:abc');
   });
 
-  it('defaults: 15 call minutes, no quiet hours', () => {
+  it('defaults: 15 call minutes; QUIET_HOURS is no longer read', () => {
     const { config } = loadEnv(full);
     expect(config.callMinutesPerMonth).toBe(15);
-    expect(config.quietHours).toBeNull();
+    expect(config).not.toHaveProperty('quietHours');
+    expect(() => loadEnv({ ...full, QUIET_HOURS: 'garbage' })).not.toThrow();
   });
 
   it('names every missing variable, never their values', () => {

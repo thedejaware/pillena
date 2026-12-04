@@ -20,7 +20,6 @@ export type Row = Record<string, any>;
 
 /** Postgres `time` comes back as "HH:MM:SS". We use "HH:MM". */
 export const hhmm = (t: string): string => t.slice(0, 5);
-const hhmmOrNull = (t: string | null | undefined): string | null => (t == null ? null : hhmm(t));
 const dateOrNull = (v: string | null | undefined): Date | null => (v == null ? null : new Date(v));
 const isoOrNull = (d: Date | null): string | null => (d == null ? null : d.toISOString());
 
@@ -44,8 +43,6 @@ export function personFromRow(r: Row): Person {
     phone: r.phone,
     telegramChatId: r.telegram_chat_id == null ? null : Number(r.telegram_chat_id),
     timezone: r.timezone,
-    quietStart: hhmmOrNull(r.quiet_start),
-    quietEnd: hhmmOrNull(r.quiet_end),
     active: r.active,
   };
 }
@@ -55,8 +52,6 @@ export function personPatchToRow(p: PersonPatch): Row {
     phone: 'phone',
     telegramChatId: 'telegram_chat_id',
     timezone: 'timezone',
-    quietStart: 'quiet_start',
-    quietEnd: 'quiet_end',
     active: 'active',
   });
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dueTimesForDay, isInQuietHours, validateSchedule } from '../src/domain/schedule.js';
+import { dueTimesForDay, validateSchedule } from '../src/domain/schedule.js';
 
 const DUBAI = 'Asia/Dubai'; // UTC+4, no daylight saving
 
@@ -83,26 +83,3 @@ describe('validateSchedule', () => {
   });
 });
 
-describe('isInQuietHours', () => {
-  const quiet = { start: '22:00', end: '08:00' }; // crosses midnight
-
-  it('is true late at night and early morning (local time)', () => {
-    expect(isInQuietHours(new Date('2026-12-05T19:30:00Z'), DUBAI, quiet)).toBe(true); // 23:30
-    expect(isInQuietHours(new Date('2026-12-05T02:00:00Z'), DUBAI, quiet)).toBe(true); // 06:00
-  });
-
-  it('is false during the day, and the end minute is not quiet', () => {
-    expect(isInQuietHours(new Date('2026-12-05T08:00:00Z'), DUBAI, quiet)).toBe(false); // 12:00
-    expect(isInQuietHours(new Date('2026-12-05T04:00:00Z'), DUBAI, quiet)).toBe(false); // 08:00
-  });
-
-  it('works for a window that does not cross midnight', () => {
-    const nap = { start: '13:00', end: '15:00' };
-    expect(isInQuietHours(new Date('2026-12-05T10:00:00Z'), DUBAI, nap)).toBe(true); // 14:00
-    expect(isInQuietHours(new Date('2026-12-05T12:00:00Z'), DUBAI, nap)).toBe(false); // 16:00
-  });
-
-  it('is never quiet when no window is set', () => {
-    expect(isInQuietHours(new Date('2026-12-05T19:30:00Z'), DUBAI, null)).toBe(false);
-  });
-});

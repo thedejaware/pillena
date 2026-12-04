@@ -2,10 +2,10 @@
  * Shared contracts. Every part of Pillena (engine, Telegram, ElevenLabs, admin API)
  * builds against these types. Change them only on purpose.
  */
-import type { QuietHours, Schedule } from './domain/schedule.js';
+import type { Schedule } from './domain/schedule.js';
 import type { ConfirmChannel, LadderConfig, MissedReason } from './domain/ladder.js';
 
-export type { QuietHours, Schedule, LadderConfig, ConfirmChannel, MissedReason };
+export type { Schedule, LadderConfig, ConfirmChannel, MissedReason };
 
 // ---------- Entities ----------
 
@@ -17,9 +17,6 @@ export interface Person {
   telegramChatId: number | null;
   /** IANA zone, e.g. Asia/Dubai */
   timezone: string;
-  /** "HH:MM" or null → use config.quietHours */
-  quietStart: string | null;
-  quietEnd: string | null;
   active: boolean;
 }
 
@@ -104,7 +101,7 @@ export interface EventRow {
 // ---------- Inputs ----------
 
 export type NewPerson = Pick<Person, 'name' | 'phone'> &
-  Partial<Pick<Person, 'timezone' | 'quietStart' | 'quietEnd' | 'active'>>;
+  Partial<Pick<Person, 'timezone' | 'active'>>;
 export type PersonPatch = Partial<Omit<Person, 'id'>>;
 
 export type NewMedicine = Pick<Medicine, 'personId' | 'nickname'> & Partial<Pick<Medicine, 'note' | 'active'>>;
@@ -237,8 +234,6 @@ export interface AppConfig {
   telegramBotUsername: string;
   telegramWebhookSecret: string;
   elevenLabsWebhookSecret: string;
-  /** Default quiet hours (QUIET_HOURS). A person's own setting wins. */
-  quietHours: QuietHours | null;
   /** Free ElevenLabs call minutes per month (CALL_MINUTES_PER_MONTH, default 15). */
   callMinutesPerMonth: number;
   /** Default timezone for new people (DEFAULT_TIMEZONE, default Asia/Dubai). */

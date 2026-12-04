@@ -18,7 +18,7 @@ export const DEFAULT_LADDER: LadderConfig = { telegramCount: 3, stepWaitMinutes:
 
 export type StepKind = 'telegram' | 'call';
 export type ConfirmChannel = 'telegram' | 'call';
-export type MissedReason = 'no_answer' | 'no_call_minutes' | 'quiet_hours';
+export type MissedReason = 'no_answer' | 'no_call_minutes';
 
 export interface DoseState {
   status: 'pending' | 'taken' | 'missed';
@@ -34,7 +34,6 @@ export interface DoseState {
 
 export interface LadderContext {
   callMinutesLeft: number;
-  inQuietHours: boolean;
 }
 
 export type Action =
@@ -77,7 +76,6 @@ export function nextAction(dose: DoseState, cfg: LadderConfig, now: Date, ctx: L
 
   // Call step. Skip it (and alert at once) when we cannot call.
   if (ctx.callMinutesLeft <= 0) return { type: 'mark_missed', reason: 'no_call_minutes' };
-  if (ctx.inQuietHours) return { type: 'mark_missed', reason: 'quiet_hours' };
   return { type: 'call' };
 }
 

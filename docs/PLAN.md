@@ -41,7 +41,7 @@ Changes from v5 (v6):
 - The steps and the wait time are set per schedule on the admin page. Default: 3 Telegram messages, then the call, 20 minutes between steps.
 - **Rule:** at least 3 Telegram messages before the call. The admin page does not allow fewer.
 - **Each dose is separate.** A "yes" for the 12:00 dose does not cancel the 15:00 dose.
-- **Quiet hours**: a default from the `QUIET_HOURS` variable in Railway (for example `22:00-08:00`, or `off`). A person's own quiet hours on the admin page win over it. They block only the **phone call**: if the call step falls in quiet hours, it is skipped and you get the alert. Telegram messages still go, because you set the dose times yourself (a night pill at 23:00 still needs its reminders).
+- **No quiet hours** (removed 2026-12-05): people set their own dose times, and the messages and the call follow them at any hour. A 23:30 dose gets its call at 00:30.
 - Doses at the same time for the same person go into one message or one call.
 
 **Not in v1:** sign-up for other users, subscriptions, a living-room device, SMS, Telegram calls (bots cannot call, and the UAE blocks Telegram calls), medical advice.

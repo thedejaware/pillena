@@ -66,8 +66,6 @@ export class MemoryRepo implements Repo {
       phone: input.phone,
       telegramChatId: null,
       timezone: input.timezone ?? 'Asia/Dubai',
-      quietStart: input.quietStart ?? null,
-      quietEnd: input.quietEnd ?? null,
       active: input.active ?? true,
     };
     this.people.set(p.id, p);

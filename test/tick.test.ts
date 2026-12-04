@@ -259,25 +259,18 @@ describe('runTick: special cases', () => {
     expect(ctx.caller.calls.length).toBe(1);
   });
 
-  it('quiet hours skip the call and alert', async () => {
-    // Call time is 10:00 Dubai. Quiet 09:30-11:00.
-    const ctx = setup({ quietHours: { start: '09:30', end: '11:00' } });
-    await seedPerson(ctx);
-    await linkedAlertContact(ctx, 999);
+  it('calls at any hour: a 23:30 dose is called at 00:30 (no quiet hours)', async () => {
+    const ctx = setup();
+    const { meds } = await seedPerson(ctx);
+    await ctx.repo.updateSchedule(meds[0]!.schedule.id, { schedule: { kind: 'fixed', times: ['23:30'] } });
+    ctx.setNow(new Date('2026-12-05T19:00:00Z')); // 23:00 Dubai
     await generateDoses(ctx.deps);
-    await run(ctx, 0, 61);
+    const due = new Date('2026-12-05T19:30:00Z'); // 23:30 Dubai
+    for (let m = 0; m <= 61; m++) {
+      ctx.setNow(new Date(due.getTime() + m * 60_000));
+      await runTick(ctx.deps);
+    }
     expect(voices(ctx).length).toBe(3);
-    expect(ctx.caller.calls.length).toBe(0);
-    expect(onlyDose(ctx).missedReason).toBe('quiet_hours');
-    expect(alerts(ctx).length).toBe(1);
-  });
-
-  it("a person's own quiet hours win over the default", async () => {
-    const ctx = setup({ quietHours: { start: '09:30', end: '11:00' } });
-    const { person } = await seedPerson(ctx);
-    await ctx.repo.updatePerson(person.id, { quietStart: '23:00', quietEnd: '23:30' });
-    await generateDoses(ctx.deps);
-    await run(ctx, 0, 61);
     expect(ctx.caller.calls.length).toBe(1);
   });
 
