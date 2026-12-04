@@ -13,6 +13,7 @@ import {
   callVariables,
   laterCallback,
   missedAlertText,
+  type CallOutcome,
   reminderText,
   takenCallback,
 } from '../domain/messages.js';
@@ -179,6 +180,17 @@ async function startCall(members: DoseCtx[], deps: Deps): Promise<void> {
   await advanceLadder(members, deps);
 }
 
+/** Reads the dose's events: was there a call, and what did the person say? */
+async function callOutcome(doseId: string, deps: Deps): Promise<CallOutcome> {
+  const events = await deps.repo.listEvents(doseId);
+  if (!events.some((e) => e.type === 'call_started')) return 'not_called';
+  const last = [...events].reverse().find((e) => e.type === 'call_webhook');
+  const result = (last?.payload as { result?: string } | null)?.result;
+  if (result === 'no') return 'no';
+  if (result === 'unclear') return 'unclear';
+  return 'not_answered';
+}
+
 async function markMissed(members: DoseCtx[], deps: Deps): Promise<void> {
   const { repo, telegram, log } = deps;
   const person = members[0]!.person;
@@ -194,7 +206,8 @@ async function markMissed(members: DoseCtx[], deps: Deps): Promise<void> {
   }
 
   const earliest = new Date(Math.min(...members.map((m) => m.dose.dueAt.getTime())));
-  const text = missedAlertText(person.name, distinctMedicines(members).map((m) => m.nickname), earliest, person.timezone, reason);
+  const call = await callOutcome(first.dose.id, deps);
+  const text = missedAlertText(person.name, distinctMedicines(members).map((m) => m.nickname), earliest, person.timezone, reason, call);
   const contacts = (await repo.listAlertContacts()).filter((c) => c.telegramChatId !== null);
   if (contacts.length === 0) {
     log.warn('Dose missed but no alert contact is linked to Telegram', { personId: person.id });

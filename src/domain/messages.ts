@@ -52,13 +52,31 @@ export const LINKED_PERSON = `You're linked ✅ ${BOT_NAME} will send your medic
 export const LINKED_ALERT = `You're linked ✅ You'll get an alert here when a dose is missed.`;
 export const LINK_INVALID = `This link has expired or was already used. Ask for a new one.`;
 
+/** What happened in the call step, for the missed alert. `not_called`: the call was off or never started. */
+export type CallOutcome = 'no' | 'unclear' | 'not_answered' | 'not_called';
+
 const REASON_TEXT: Record<string, string> = {
   no_answer: 'no answer to the messages and the call',
   no_call_minutes: 'no answer to the messages; no call minutes left this month',
 };
 
-export function missedAlertText(personName: string, nicknames: string[], dueAt: Date, timezone: string, reason: string): string {
-  return `⚠️ ${personName} has not confirmed ${joinNicknames(nicknames)} (due ${localTime(dueAt, timezone)}). Reason: ${REASON_TEXT[reason] ?? reason}.`;
+const CALL_TEXT: Record<CallOutcome, string> = {
+  no: 'said no in the call',
+  unclear: 'the answer in the call was not clear',
+  not_answered: 'no answer to the messages and the call',
+  not_called: 'no answer to the messages',
+};
+
+export function missedAlertText(
+  personName: string,
+  nicknames: string[],
+  dueAt: Date,
+  timezone: string,
+  reason: string,
+  call: CallOutcome = 'not_answered',
+): string {
+  const why = reason === 'no_answer' ? CALL_TEXT[call] : (REASON_TEXT[reason] ?? reason);
+  return `⚠️ ${personName} has not confirmed ${joinNicknames(nicknames)} (due ${localTime(dueAt, timezone)}). Reason: ${why}.`;
 }
 
 export function lateTakenAlertText(personName: string, nicknames: string[], dueAt: Date, timezone: string): string {

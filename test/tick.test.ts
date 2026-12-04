@@ -298,6 +298,37 @@ describe('runTick: special cases', () => {
     expect(ctx.caller.calls.length).toBe(1);
   });
 
+  describe('the alert says what happened in the call', () => {
+    async function missedWithCall(result: string | null) {
+      const ctx = setup();
+      await seedPerson(ctx);
+      await linkedAlertContact(ctx, 999);
+      await generateDoses(ctx.deps);
+      await run(ctx, 0, 61);
+      if (result) await ctx.repo.addEvent({ doseId: onlyDose(ctx).id, type: 'call_webhook', payload: { result, seconds: 9 } });
+      await run(ctx, 62, 85);
+      return alerts(ctx)[0]!.text!;
+    }
+    it('said no', async () => {
+      expect(await missedWithCall('no')).toBe('⚠️ Mum has not confirmed morning pill (due 09:00). Reason: said no in the call.');
+    });
+    it('answer not clear', async () => {
+      expect(await missedWithCall('unclear')).toContain('Reason: the answer in the call was not clear.');
+    });
+    it('no answer to the call', async () => {
+      expect(await missedWithCall(null)).toContain('Reason: no answer to the messages and the call.');
+    });
+    it('call turned off: no mention of a call', async () => {
+      const ctx = setup();
+      const { meds } = await seedPerson(ctx);
+      await ctx.repo.updateSchedule(meds[0]!.schedule.id, { ladder: { telegramCount: 3, stepWaitMinutes: 20, callEnabled: false } });
+      await linkedAlertContact(ctx, 999);
+      await generateDoses(ctx.deps);
+      await run(ctx, 0, 90);
+      expect(alerts(ctx)[0]!.text).toContain('Reason: no answer to the messages.');
+    });
+  });
+
   it('alert goes to linked contacts only', async () => {
     const ctx = setup();
     await seedPerson(ctx);
