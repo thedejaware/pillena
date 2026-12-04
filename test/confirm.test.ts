@@ -80,7 +80,7 @@ describe('confirmDoses', () => {
 
     const messages = tg.sent.filter((s) => s.kind === 'message');
     expect(messages.map((m) => m.chatId).sort()).toEqual([111, 222]);
-    expect(messages[0]!.text).toBe('✅ Ayla confirmed morning pill and vitamin late (due 12:00).');
+    expect(messages[0]!.text).toBe('✅ Good news: Ayla took morning pill and vitamin after all (due 12:00, confirmed at 14:00).');
   });
 
   it('a failing alert does not break confirmation', async () => {

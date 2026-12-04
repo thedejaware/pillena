@@ -79,8 +79,9 @@ export function missedAlertText(
   return `⚠️ ${personName} has not confirmed ${joinNicknames(nicknames)} (due ${localTime(dueAt, timezone)}). Reason: ${why}.`;
 }
 
-export function lateTakenAlertText(personName: string, nicknames: string[], dueAt: Date, timezone: string): string {
-  return `✅ ${personName} confirmed ${joinNicknames(nicknames)} late (due ${localTime(dueAt, timezone)}).`;
+/** Sent after a missed alert when the person still taps Taken (or says yes). No he/she: gender is unknown. */
+export function lateTakenAlertText(personName: string, nicknames: string[], dueAt: Date, confirmedAt: Date, timezone: string): string {
+  return `✅ Good news: ${personName} took ${joinNicknames(nicknames)} after all (due ${localTime(dueAt, timezone)}, confirmed at ${localTime(confirmedAt, timezone)}).`;
 }
 
 /** Dynamic variables for the ElevenLabs agent prompt. */

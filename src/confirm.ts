@@ -58,7 +58,7 @@ async function alertLate(late: Dose[], deps: Deps): Promise<void> {
       if (m) nicknames.push(m.nickname);
     }
     const dueAt = group.reduce((a, d) => (d.dueAt < a ? d.dueAt : a), group[0]!.dueAt);
-    const text = lateTakenAlertText(person.name, nicknames, dueAt, person.timezone);
+    const text = lateTakenAlertText(person.name, nicknames, dueAt, deps.now(), person.timezone);
     for (const c of contacts) {
       try {
         await telegram.sendMessage(c.telegramChatId!, text);
