@@ -130,9 +130,16 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
   });
   app.patch('/people/:id', async (c) => {
     const id = c.req.param('id');
-    found(await repo.getPerson(id), 'Person');
+    const before = found(await repo.getPerson(id), 'Person');
     const patch = await body(c, personPatch);
-    return c.json(await repo.updatePerson(id, patch));
+    const updated = await repo.updatePerson(id, patch);
+    // Pausing or moving to another timezone changes which doses exist.
+    if (updated.active !== before.active || updated.timezone !== before.timezone) {
+      for (const m of await repo.listMedicines(id)) {
+        for (const s of await repo.listSchedules(m.id)) await hooks.onScheduleChanged(s.id);
+      }
+    }
+    return c.json(updated);
   });
 
   // ----- linking -----

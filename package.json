@@ -13,7 +13,11 @@
     "typecheck": "tsc --noEmit",
     "dev:web": "vite --config web/vite.config.ts",
     "build:web": "vite build --config web/vite.config.ts",
-    "typecheck:web": "tsc --noEmit -p web/tsconfig.json"
+    "typecheck:web": "tsc --noEmit -p web/tsconfig.json",
+    "build": "tsc -p tsconfig.build.json && npm run build:web",
+    "start": "node dist/server/main.js",
+    "dev": "npm run build:web && DEV_MODE=1 tsx src/main.ts",
+    "set-webhook": "tsx --env-file=.env scripts/set-telegram-webhook.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

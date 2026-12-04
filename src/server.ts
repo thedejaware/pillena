@@ -1,0 +1,38 @@
+/** Puts all routes together: webhooks, admin API, health check and the built admin page. */
+import { Hono } from 'hono';
+import { serveStatic } from '@hono/node-server/serve-static';
+import { secureHeaders } from 'hono/secure-headers';
+import { adminRoutes } from './http/admin.js';
+import { telegramRoutes } from './telegram/webhook.js';
+import { elevenLabsRoutes } from './elevenlabs/webhook.js';
+import type { Deps } from './types.js';
+
+export interface AppHooks {
+  onScheduleChanged(scheduleId: string): Promise<void>;
+}
+
+export function buildApp(deps: Deps, hooks: AppHooks, opts: { webRoot?: string } = {}): Hono {
+  const webRoot = opts.webRoot ?? './dist/web';
+  const app = new Hono();
+
+  app.use('*', secureHeaders());
+
+  app.get('/health', (c) =>
+    c.json({
+      ok: true,
+      devMode: deps.config.devMode,
+      commit: process.env.RAILWAY_GIT_COMMIT_SHA?.slice(0, 7) ?? 'local',
+    }),
+  );
+
+  app.route('/', telegramRoutes(deps));
+  app.route('/', elevenLabsRoutes(deps));
+  app.route('/api', adminRoutes(deps, hooks));
+  app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));
+
+  // Admin page (built by `npm run build:web`). Hash routing, so only index.html is needed for pages.
+  app.use('/*', serveStatic({ root: webRoot }));
+  app.get('*', serveStatic({ path: `${webRoot}/index.html` }));
+
+  return app;
+}

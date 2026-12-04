@@ -56,14 +56,20 @@ header {
 }
 nav {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  min-width: 0;
+}
+header .link {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 nav a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  padding: 0 10px 0 0;
-  margin-right: 6px;
+  padding: 0 12px 0 0;
+  white-space: nowrap;
   color: var(--muted);
   text-decoration: none;
 }

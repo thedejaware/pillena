@@ -279,3 +279,26 @@ describe('tests and voice preview', () => {
     expect((await call('POST', '/medicines/nope/voice-preview')).status).toBe(404);
   });
 });
+
+describe('person changes update future doses', () => {
+  beforeEach(() => setup());
+
+  it('pausing a person regenerates all their schedules', async () => {
+    const { person, sch } = await seed();
+    const r = await call('PATCH', `/people/${person.id}`, { active: false });
+    expect(r.status).toBe(200);
+    expect(changed).toContain(sch.id);
+  });
+
+  it('changing the timezone regenerates all their schedules', async () => {
+    const { person, sch } = await seed();
+    await call('PATCH', `/people/${person.id}`, { timezone: 'Europe/Istanbul' });
+    expect(changed).toContain(sch.id);
+  });
+
+  it('renaming a person does not regenerate', async () => {
+    const { person } = await seed();
+    await call('PATCH', `/people/${person.id}`, { name: 'Sara A.' });
+    expect(changed).toEqual([]);
+  });
+});

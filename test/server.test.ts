@@ -1,0 +1,90 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { buildApp } from '../src/server.js';
+import { MemoryRepo } from '../src/repo/memory.js';
+import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, silentLog, testConfig } from '../src/fakes.js';
+import { seedDemo } from '../src/dev-seed.js';
+import type { Deps } from '../src/types.js';
+
+function setup() {
+  const webRoot = mkdtempSync(join(tmpdir(), 'pillena-web-'));
+  writeFileSync(join(webRoot, 'index.html'), '<!doctype html><title>Pillena</title>');
+  const config = testConfig();
+  const deps: Deps = {
+    repo: new MemoryRepo(),
+    telegram: new FakeTelegram(),
+    caller: new FakeCaller(),
+    tts: new FakeTts(),
+    auth: new FakeAuth(config.adminEmail),
+    config,
+    log: silentLog,
+    now: () => new Date('2026-12-05T05:00:00Z'),
+  };
+  const changed: string[] = [];
+  const app = buildApp(deps, { onScheduleChanged: async (id) => void changed.push(id) }, { webRoot });
+  return { app, deps, changed };
+}
+
+describe('buildApp', () => {
+  it('health check', async () => {
+    const res = await setup().app.request('/health');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true });
+  });
+
+  it('serves the admin page', async () => {
+    const res = await setup().app.request('/');
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('Pillena');
+  });
+
+  it('mounts the admin API under /api with auth', async () => {
+    const { app } = setup();
+    expect((await app.request('/api/people')).status).toBe(401);
+    const ok = await app.request('/api/people', { headers: { Authorization: 'Bearer dev' } });
+    expect(ok.status).toBe(200);
+    expect((await app.request('/api/public-config')).status).toBe(200);
+  });
+
+  it('unknown API paths are JSON 404, not the page', async () => {
+    const res = await setup().app.request('/api/nope', { headers: { Authorization: 'Bearer dev' } });
+    expect(res.status).toBe(404);
+  });
+
+  it('mounts both webhooks and they check their secrets', async () => {
+    const { app } = setup();
+    const tg = await app.request('/telegram/webhook', { method: 'POST', body: '{}' });
+    expect(tg.status).toBe(401);
+    const el = await app.request('/elevenlabs/webhook', { method: 'POST', body: '{}' });
+    expect(el.status).toBe(401);
+  });
+
+  it('calls the hook when a schedule is created through the API', async () => {
+    const { app, deps, changed } = setup();
+    await seedDemo(deps.repo);
+    const [person] = await deps.repo.listPeople();
+    const [med] = await deps.repo.listMedicines(person!.id);
+    const res = await app.request(`/api/medicines/${med!.id}/schedules`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer dev', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ schedule: { kind: 'fixed', times: ['10:00'] } }),
+    });
+    expect(res.status).toBeLessThan(300);
+    expect(changed).toHaveLength(1);
+  });
+});
+
+describe('seedDemo', () => {
+  it('creates a linked demo person with 3 medicines and a linked alert contact', async () => {
+    const repo = new MemoryRepo();
+    await seedDemo(repo);
+    const [p] = await repo.listPeople();
+    expect(p!.telegramChatId).not.toBeNull();
+    expect(await repo.listMedicines(p!.id)).toHaveLength(3);
+    const [a] = await repo.listAlertContacts();
+    expect(a!.telegramChatId).not.toBeNull();
+    expect(await repo.listActiveScheduleContexts()).toHaveLength(3);
+  });
+});
