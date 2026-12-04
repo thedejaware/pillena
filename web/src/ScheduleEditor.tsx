@@ -12,21 +12,29 @@ export function ScheduleEditor({ initial, onSave, onCancel }: Props) {
   const s = initial?.schedule;
   const [kind, setKind] = useState<'fixed' | 'interval'>(s?.kind ?? 'fixed');
   const [times, setTimes] = useState<string[]>(s?.kind === 'fixed' ? s.times : ['09:00']);
-  const [everyHours, setEveryHours] = useState(s?.kind === 'interval' ? s.everyHours : 4);
+  // Number boxes keep the typed text, so clearing a box does not turn it into 0 ("010" bug).
+  const [everyText, setEveryText] = useState(String(s?.kind === 'interval' ? s.everyHours : 4));
   const [windowStart, setWindowStart] = useState(s?.kind === 'interval' ? s.windowStart : '08:00');
   const [windowEnd, setWindowEnd] = useState(s?.kind === 'interval' ? s.windowEnd : '20:00');
   const [ladder, setLadder] = useState<Ladder>(initial?.ladder ?? DEFAULT_LADDER);
+  const [waitText, setWaitText] = useState(String((initial?.ladder ?? DEFAULT_LADDER).stepWaitMinutes));
+  const waitMinutes = waitText.trim() === '' ? NaN : Number(waitText);
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
 
   const setCount = (n: number) => setLadder((l) => ({ ...l, telegramCount: Math.min(MAX_TELEGRAM, Math.max(MIN_TELEGRAM, n)) }));
 
   async function save() {
+    const everyHours = everyText.trim() === '' ? NaN : Number(everyText);
+    const missing: string[] = [];
+    if (!Number.isFinite(waitMinutes)) missing.push('Enter the wait between steps in minutes.');
+    if (kind === 'interval' && !Number.isFinite(everyHours)) missing.push('Enter how many hours between doses.');
+    if (missing.length > 0) return setErrors(missing);
     setBusy(true);
     setErrors([]);
     const schedule: Schedule = kind === 'fixed' ? { kind, times } : { kind, everyHours, windowStart, windowEnd };
     try {
-      await onSave(schedule, ladder);
+      await onSave(schedule, { ...ladder, stepWaitMinutes: waitMinutes });
     } catch (e) {
       const err = e as Error & { errors?: string[] };
       setErrors(err.errors?.length ? err.errors : [err.message]);
@@ -83,7 +91,7 @@ export function ScheduleEditor({ initial, onSave, onCancel }: Props) {
           <div className="stack">
             <label>
               Every (hours)
-              <input type="number" min={1} max={24} value={everyHours} onChange={(e) => setEveryHours(Number(e.target.value))} />
+              <input type="number" min={1} max={24} value={everyText} onChange={(e) => setEveryText(e.target.value)} />
             </label>
             <div className="row">
               <label className="grow">
@@ -118,15 +126,15 @@ export function ScheduleEditor({ initial, onSave, onCancel }: Props) {
             type="number"
             min={5}
             max={180}
-            value={ladder.stepWaitMinutes}
-            onChange={(e) => setLadder({ ...ladder, stepWaitMinutes: Number(e.target.value) })}
+            value={waitText}
+            onChange={(e) => setWaitText(e.target.value)}
           />
         </label>
         <label className="choice">
           <input type="checkbox" checked={ladder.callEnabled} onChange={(e) => setLadder({ ...ladder, callEnabled: e.target.checked })} />
           Phone call at the end
         </label>
-        <p className="plan">{planSummary(ladder)}</p>
+        {Number.isFinite(waitMinutes) && <p className="plan">{planSummary({ ...ladder, stepWaitMinutes: waitMinutes })}</p>}
       </fieldset>
 
       {errors.length > 0 && (

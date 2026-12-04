@@ -94,6 +94,44 @@ describe('ScheduleEditor', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Add at least one time.'));
   });
 
+  it('lets you clear the wait and type 10 (no leading 0)', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(async () => {});
+    render(<ScheduleEditor onSave={onSave} onCancel={vi.fn()} />);
+    const wait = screen.getByLabelText('Wait between steps (minutes)') as HTMLInputElement;
+    await user.clear(wait);
+    expect(wait.value).toBe('');
+    await user.type(wait, '10');
+    expect(wait.value).toBe('10');
+    expect(screen.getByText('3 Telegram messages, 10 min apart, then a call at +30 min')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+    expect(onSave).toHaveBeenCalledWith({ kind: 'fixed', times: ['09:00'] }, { telegramCount: 3, stepWaitMinutes: 10, callEnabled: true });
+  });
+
+  it('an empty wait gives a clear message and does not save', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(async () => {});
+    render(<ScheduleEditor onSave={onSave} onCancel={vi.fn()} />);
+    await user.clear(screen.getByLabelText('Wait between steps (minutes)'));
+    await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter the wait between steps in minutes.');
+  });
+
+  it('lets you clear "Every (hours)" and type 6', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(async (_s: Schedule, _l: Ladder) => {});
+    render(<ScheduleEditor onSave={onSave} onCancel={vi.fn()} />);
+    await user.click(screen.getByRole('radio', { name: 'Every N hours' }));
+    const every = screen.getByLabelText('Every (hours)') as HTMLInputElement;
+    await user.clear(every);
+    expect(every.value).toBe('');
+    await user.type(every, '6');
+    expect(every.value).toBe('6');
+    await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+    expect(onSave.mock.calls[0]![0]).toMatchObject({ kind: 'interval', everyHours: 6 });
+  });
+
   it('loads an existing schedule', () => {
     render(
       <ScheduleEditor
