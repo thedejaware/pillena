@@ -12,6 +12,8 @@ export interface ApiOptions {
   getToken: () => string | null;
   fetchImpl?: typeof fetch;
   onUnauthorized?: () => void;
+  /** Called with the number of running requests each time it changes (for a loading indicator). */
+  onBusyChange?: (running: number) => void;
 }
 
 export interface Api {
@@ -23,6 +25,15 @@ export interface Api {
 }
 
 export function createApi(opts: ApiOptions): Api {
+  let running = 0;
+  async function track<T>(work: () => Promise<T>): Promise<T> {
+    opts.onBusyChange?.(++running);
+    try {
+      return await work();
+    } finally {
+      opts.onBusyChange?.(--running);
+    }
+  }
   async function send(method: string, path: string, body?: unknown): Promise<Response> {
     const headers: Record<string, string> = {};
     const token = opts.getToken();
@@ -50,13 +61,13 @@ export function createApi(opts: ApiOptions): Api {
     }
     return res;
   }
-  const json = async <T,>(method: string, path: string, body?: unknown) => (await (await send(method, path, body)).json()) as T;
+  const json = <T,>(method: string, path: string, body?: unknown) => track(async () => (await (await send(method, path, body)).json()) as T);
   return {
     get: (p) => json('GET', p),
     post: (p, b) => json('POST', p, b),
     patch: (p, b) => json('PATCH', p, b),
     del: (p) => json('DELETE', p),
-    postBlob: async (p) => (await send('POST', p)).blob(),
+    postBlob: (p) => track(async () => (await send('POST', p)).blob()),
   };
 }
 

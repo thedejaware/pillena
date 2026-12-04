@@ -7,6 +7,23 @@ function fakeFetch(status: number, data: unknown) {
 }
 
 describe('api client', () => {
+  it('reports how many requests are running, also when one fails', async () => {
+    const seen: number[] = [];
+    let release!: () => void;
+    const f = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          release = () => resolve(new Response(JSON.stringify({ error: 'nope' }), { status: 500 }));
+        }),
+    );
+    const api = createApi({ getToken: () => 't', fetchImpl: f as never, onBusyChange: (n) => seen.push(n) });
+    const p = api.get('/x').catch(() => 'failed');
+    expect(seen).toEqual([1]);
+    release();
+    expect(await p).toBe('failed');
+    expect(seen).toEqual([1, 0]);
+  });
+
   it('sends the bearer token and JSON body', async () => {
     const f = fakeFetch(200, { ok: true });
     const api = createApi({ getToken: () => 'tok', fetchImpl: f as never });

@@ -46,4 +46,22 @@ describe('login in dev mode', () => {
     expect(screen.getByRole('button', { name: 'Send code' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Sign in (dev mode)' })).not.toBeInTheDocument();
   });
+  it('shows a loading bar and blocks buttons while a request runs', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const f = vi.fn(async (url: string) => {
+      if (url === '/api/public-config') return new Response(JSON.stringify({ devMode: true, supabaseUrl: '', supabaseAnonKey: '', botUsername: 'b' }));
+      await gate;
+      return new Response(JSON.stringify([]));
+    });
+    vi.stubGlobal('fetch', f);
+    render(<App />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Sign in (dev mode)' }));
+    expect(await screen.findByRole('progressbar', { name: 'Working' })).toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveAttribute('aria-busy', 'true');
+    release();
+    expect(await screen.findByText('No doses on this day.')).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveAttribute('aria-busy', 'false');
+  });
 });

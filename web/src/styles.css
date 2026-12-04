@@ -280,3 +280,40 @@ audio {
   overflow: hidden;
   clip: rect(0 0 0 0);
 }
+
+/* Loading: a thin moving bar at the top, and buttons wait until the server answers. */
+.busy-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 10;
+  overflow: hidden;
+  background: var(--line);
+}
+.busy-bar::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 40%;
+  background: var(--accent, #3f7d55);
+  animation: busy-slide 1s ease-in-out infinite;
+}
+@keyframes busy-slide {
+  from {
+    left: -40%;
+  }
+  to {
+    left: 100%;
+  }
+}
+main[aria-busy='true'] {
+  cursor: progress;
+}
+main[aria-busy='true'] button,
+main[aria-busy='true'] .button {
+  pointer-events: none;
+  opacity: 0.6;
+}

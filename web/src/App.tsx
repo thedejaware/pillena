@@ -32,6 +32,7 @@ export function App() {
   const [token, setTokenState] = useState<string | null>(null);
   const tokenRef = useRef<string | null>(null);
   const supabase = useRef<SupabaseClient | null>(null);
+  const [running, setRunning] = useState(0);
   const hash = useHash();
 
   const setToken = useCallback((t: string | null) => {
@@ -44,7 +45,7 @@ export function App() {
     setToken(null);
   }, [setToken]);
 
-  const api = useMemo(() => createApi({ getToken: () => tokenRef.current, onUnauthorized: signOut }), [signOut]);
+  const api = useMemo(() => createApi({ getToken: () => tokenRef.current, onUnauthorized: signOut, onBusyChange: setRunning }), [signOut]);
 
   useEffect(() => {
     api
@@ -79,6 +80,7 @@ export function App() {
 
   return (
     <div className="app">
+      {running > 0 && <div className="busy-bar" role="progressbar" aria-label="Working" />}
       <header>
         <nav aria-label="Main">
           {NAV.map(([href, label]) => (
@@ -91,7 +93,7 @@ export function App() {
           Sign out
         </button>
       </header>
-      <main>{screen}</main>
+      <main aria-busy={running > 0}>{screen}</main>
     </div>
   );
 }
