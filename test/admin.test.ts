@@ -216,6 +216,7 @@ describe('doses', () => {
       missedReason: null,
     });
     expect(list[0].confirmedAt).toBe('2026-12-04T05:04:00.000Z');
+    expect(list[0].confirmedLocal).toBe('09:04');
     expect(await json(await call('GET', '/doses'))).toHaveLength(1);
     expect((await call('GET', '/doses?date=bad')).status).toBe(400);
   });

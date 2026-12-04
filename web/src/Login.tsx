@@ -1,0 +1,80 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { useMemo, useState } from 'react';
+import type { PublicConfig } from './types';
+
+interface Props {
+  config: PublicConfig;
+  onToken(token: string): void;
+  supabase?: Pick<SupabaseClient, 'auth'>;
+}
+
+export function Login({ config, onToken, supabase }: Props) {
+  const [email, setEmail] = useState('');
+  const [code, setCode] = useState('');
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const client = useMemo(() => supabase ?? (config.devMode ? null : createClient(config.supabaseUrl, config.supabaseAnonKey)), [supabase, config]);
+
+  if (config.devMode) {
+    return (
+      <main className="login stack">
+        <h1>Pillena</h1>
+        <button type="button" onClick={() => onToken('dev')}>
+          Sign in (dev mode)
+        </button>
+      </main>
+    );
+  }
+
+  async function sendCode() {
+    setBusy(true);
+    setError('');
+    const { error: err } = await client!.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
+    setBusy(false);
+    if (err) return setError('Could not send a code. Check the email address.');
+    setSent(true);
+  }
+
+  async function verify() {
+    setBusy(true);
+    setError('');
+    const { data, error: err } = await client!.auth.verifyOtp({ email, token: code, type: 'email' });
+    setBusy(false);
+    const token = data?.session?.access_token;
+    if (err || !token) return setError('That code did not work. Try again or ask for a new code.');
+    onToken(token);
+  }
+
+  return (
+    <main className="login stack">
+      <h1>Pillena</h1>
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void (sent ? verify() : sendCode());
+        }}
+      >
+        <label>
+          Email
+          <input type="email" autoComplete="email" value={email} disabled={sent} onChange={(e) => setEmail(e.target.value)} required />
+        </label>
+        {sent && (
+          <label>
+            6-digit code
+            <input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.trim())} required />
+          </label>
+        )}
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+        <button type="submit" disabled={busy}>
+          {sent ? 'Sign in' : 'Send code'}
+        </button>
+      </form>
+    </main>
+  );
+}

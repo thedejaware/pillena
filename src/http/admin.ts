@@ -248,6 +248,7 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
         missedReason: d.missedReason,
         confirmedVia: d.confirmedVia,
         confirmedAt: d.confirmedAt ? d.confirmedAt.toISOString() : null,
+        confirmedLocal: d.confirmedAt ? localTime(d.confirmedAt, tz) : null,
         late: d.late,
       });
     }
