@@ -13,6 +13,28 @@ function eventTime(iso: string): string {
   return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
+interface DoseGroup {
+  key: string;
+  personName: string;
+  medicineNickname: string;
+  doses: DoseItem[];
+}
+
+/** One group per person + medicine, in the order of their first dose of the day. */
+export function groupDoses(doses: DoseItem[]): DoseGroup[] {
+  const groups = new Map<string, DoseGroup>();
+  for (const d of doses) {
+    const key = `${d.personName}\u0000${d.medicineNickname}`;
+    let g = groups.get(key);
+    if (!g) {
+      g = { key, personName: d.personName, medicineNickname: d.medicineNickname, doses: [] };
+      groups.set(key, g);
+    }
+    g.doses.push(d);
+  }
+  return [...groups.values()];
+}
+
 export function Today({ api }: { api: Api }) {
   const [date, setDate] = useState(todayLocal());
   const [doses, setDoses] = useState<DoseItem[] | null>(null);
@@ -57,44 +79,47 @@ export function Today({ api }: { api: Api }) {
         </p>
       )}
       {doses && doses.length === 0 && <p className="hint">No doses on this day.</p>}
-      {doses?.map((d) => (
-        <div className="card" key={d.id}>
-          <button type="button" className="dose" aria-expanded={open === d.id} onClick={() => void toggle(d.id)}>
-            <span className="time">{d.localDue}</span>
-            <span className="grow">
-              <strong>{d.personName}</strong>
-              <br />
-              {d.medicineNickname}
-            </span>
-            <span className="status" data-testid={`status-${d.id}`} data-status={d.status}>
-              <span className={`dot ${d.status}`} aria-hidden="true" />
-              {STATUS_TEXT[d.status]}
-            </span>
-          </button>
-          <div className="detail">
-            {d.stepIndex > 0 && d.totalSteps > 0 && <p>{`step ${Math.min(d.stepIndex, d.totalSteps)} of ${d.totalSteps}`}</p>}
-            {d.status === 'missed' && d.missedReason && <p>Missed: {MISSED_REASON[d.missedReason] ?? d.missedReason}.</p>}
-            {d.confirmedVia && (
-              <p>
-                confirmed by {d.confirmedVia === 'telegram' ? 'Telegram' : 'phone call'}
-                {d.confirmedLocal ? ` at ${d.confirmedLocal}` : ''}
-                {d.late ? ' (late)' : ''}
-              </p>
-            )}
-          </div>
-          {open === d.id && (
-            <ul className="events">
-              {events === null && <li>Loading…</li>}
-              {events?.length === 0 && <li>No events yet.</li>}
-              {events?.map((e) => (
-                <li key={e.id}>
-                  <span className="time">{eventTime(e.createdAt)}</span> {EVENT_LABEL[e.type] ?? e.type}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      ))}
+      {doses &&
+        groupDoses(doses).map((g) => (
+          <article className="card stack" key={g.key} aria-label={`${g.personName} · ${g.medicineNickname}`}>
+            <h3 className="dose-head">
+              <strong>{g.personName}</strong> · {g.medicineNickname}
+            </h3>
+            {g.doses.map((d) => (
+              <div className="dose-row" key={d.id}>
+                <button type="button" className="dose" aria-expanded={open === d.id} onClick={() => void toggle(d.id)}>
+                  <span className="time">{d.localDue}</span>
+                  <span className="status" data-testid={`status-${d.id}`} data-status={d.status}>
+                    <span className={`dot ${d.status}`} aria-hidden="true" />
+                    {STATUS_TEXT[d.status]}
+                  </span>
+                </button>
+                <div className="detail">
+                  {d.stepIndex > 0 && d.totalSteps > 0 && <p>{`step ${Math.min(d.stepIndex, d.totalSteps)} of ${d.totalSteps}`}</p>}
+                  {d.status === 'missed' && d.missedReason && <p>Missed: {MISSED_REASON[d.missedReason] ?? d.missedReason}.</p>}
+                  {d.confirmedVia && (
+                    <p>
+                      confirmed by {d.confirmedVia === 'telegram' ? 'Telegram' : 'phone call'}
+                      {d.confirmedLocal ? ` at ${d.confirmedLocal}` : ''}
+                      {d.late ? ' (late)' : ''}
+                    </p>
+                  )}
+                </div>
+                {open === d.id && (
+                  <ul className="events">
+                    {events === null && <li>Loading…</li>}
+                    {events?.length === 0 && <li>No events yet.</li>}
+                    {events?.map((e) => (
+                      <li key={e.id}>
+                        <span className="time">{eventTime(e.createdAt)}</span> {EVENT_LABEL[e.type] ?? e.type}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ))}
+          </article>
+        ))}
     </section>
   );
 }

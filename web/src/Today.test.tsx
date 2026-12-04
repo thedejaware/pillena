@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Api } from './api';
@@ -53,6 +53,21 @@ describe('Today', () => {
     await userEvent.setup().click(await screen.findByRole('button', { name: /13:00/ }));
     expect(await screen.findByText('Telegram message sent')).toBeInTheDocument();
     expect(api.get).toHaveBeenCalledWith('/doses/d2/events');
+  });
+  it('groups the times of one medicine into one card per person and medicine', async () => {
+    const list = [
+      { ...base, id: 'a1', localDue: '09:00', status: 'pending' },
+      { ...base, id: 'b1', localDue: '10:00', status: 'pending', medicineNickname: 'vitamin' },
+      { ...base, id: 'a2', localDue: '12:00', status: 'pending' },
+      { ...base, id: 'c1', localDue: '12:00', status: 'pending', personName: 'Ali' },
+      { ...base, id: 'a3', localDue: '18:00', status: 'pending' },
+    ];
+    const api = { get: vi.fn(async () => list) } as unknown as Api;
+    render(<Today api={api} />);
+    const cards = await screen.findAllByRole('article');
+    expect(cards.map((c) => c.getAttribute('aria-label'))).toEqual(['Sara · morning pill', 'Sara · vitamin', 'Ali · morning pill']);
+    expect(within(cards[0]!).getAllByRole('button').map((b) => b.textContent)).toEqual(['09:00Pending', '12:00Pending', '18:00Pending']);
+    expect(within(cards[1]!).getAllByRole('button')).toHaveLength(1);
   });
   it('shows an empty state', async () => {
     const api = { get: vi.fn(async () => []) } as unknown as Api;
