@@ -124,6 +124,41 @@ describe('POST /elevenlabs/webhook', () => {
     expect((await repo.getDoses([dose.id]))[0]!.status).toBe('pending');
   });
 
+  describe('finding the answer when ElevenLabs keys it by an internal id', () => {
+    const withResults = (results: Record<string, unknown>) => ({
+      type: 'post_call_transcription',
+      data: { conversation_id: 'conv_1', metadata: { call_duration_secs: 9 }, analysis: { data_collection_results: results } },
+    });
+    const status = async () => (await repo.getDoses([dose.id]))[0]!.status;
+
+    it('matches data_collection_id', async () => {
+      await post(withResults({ aitem_1: { data_collection_id: 'medicine_taken', value: 'yes' } }));
+      expect(await status()).toBe('taken');
+    });
+
+    it('matches name, and ignores other named fields', async () => {
+      await post(withResults({ other: { name: 'mood', value: 'no' }, aitem_1: { name: 'medicine_taken', value: 'yes' } }));
+      expect(await status()).toBe('taken');
+    });
+
+    it('matches json_schema.name', async () => {
+      await post(withResults({ aitem_2: { json_schema: { name: 'medicine_taken' }, value: 'yes' } }));
+      expect(await status()).toBe('taken');
+    });
+
+    it('uses the only result when nothing is named, and warns with its key', async () => {
+      await post(withResults({ aitem_1801: { value: 'yes' } }));
+      expect(await status()).toBe('taken');
+      expect(logged.join(' ')).toContain('aitem_1801');
+    });
+
+    it('several unnamed results: unclear, and warns with the keys', async () => {
+      await post(withResults({ aitem_a: { value: 'yes' }, aitem_b: { value: 'no' } }));
+      expect(await status()).toBe('pending');
+      expect(logged.join(' ')).toContain('aitem_a');
+    });
+  });
+
   it('retry of the same webhook is harmless', async () => {
     await post(transcription('yes'));
     const res = await post(transcription('yes'));

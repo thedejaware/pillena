@@ -19,13 +19,42 @@ export function verifySignature(rawBody: string, header: string | undefined, sec
   return safeEqual(sig, expected);
 }
 
+interface CollectedItem {
+  value?: unknown;
+  data_collection_id?: string;
+  name?: string;
+  json_schema?: { name?: string };
+}
+
 interface ElevenEvent {
   type?: string;
   data?: {
     conversation_id?: string;
     metadata?: { call_duration_secs?: number };
-    analysis?: { data_collection_results?: Record<string, { value?: unknown } | undefined> };
+    analysis?: { data_collection_results?: Record<string, CollectedItem | undefined> };
   };
+}
+
+const ANSWER_FIELD = 'medicine_taken';
+
+/**
+ * Finds the agent's `medicine_taken` answer. ElevenLabs may key results by the field name or by an
+ * internal id (`aitem_...`), so we also match by the item's own name. If nothing is named and there is
+ * exactly one result, it is ours (the agent has one field). Unknown shapes are logged by key only.
+ */
+function findAnswerValue(results: Record<string, CollectedItem | undefined> | undefined, log: Deps['log']): unknown {
+  if (!results) return undefined;
+  if (results[ANSWER_FIELD]) return results[ANSWER_FIELD]!.value;
+  const entries = Object.entries(results).filter((e): e is [string, CollectedItem] => !!e[1] && typeof e[1] === 'object');
+  const named = entries.find(([, item]) => [item.data_collection_id, item.name, item.json_schema?.name].includes(ANSWER_FIELD));
+  if (named) return named[1].value;
+  const keys = entries.map(([k]) => k);
+  if (entries.length === 1) {
+    log.warn('elevenlabs answer field found by position only', { keys });
+    return entries[0]![1].value;
+  }
+  if (entries.length > 1) log.warn('elevenlabs answer field not found', { keys });
+  return undefined;
 }
 
 function answer(value: unknown): 'yes' | 'no' | 'unclear' {
@@ -75,7 +104,7 @@ async function handle(event: ElevenEvent, deps: Deps): Promise<void> {
     // Only the call length and the yes/no answer are used. The transcript is never read or stored.
     const seconds = event.data?.metadata?.call_duration_secs;
     if (typeof seconds === 'number') await repo.updateReminder(reminder.id, { callSeconds: seconds });
-    const result = answer(event.data?.analysis?.data_collection_results?.medicine_taken?.value);
+    const result = answer(findAnswerValue(event.data?.analysis?.data_collection_results, log));
     if (result === 'yes') await confirmDoses(reminder.doseIds, 'call', deps);
     for (const doseId of reminder.doseIds) {
       await repo.addEvent({ doseId, type: 'call_webhook', payload: { result, seconds: seconds ?? null } });
