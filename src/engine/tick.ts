@@ -129,7 +129,7 @@ async function sendTelegram(group: WorkGroup, members: DoseCtx[], deps: Deps): P
   const medicines = distinctMedicines(members);
   const nicknames = medicines.map((m) => m.nickname);
   const attempt = Math.max(...members.map((m) => m.dose.stepIndex)) + 1;
-  const telegramCount = members[0]!.schedule.ladder.telegramCount;
+  const { telegramCount, callEnabled } = members[0]!.schedule.ladder;
 
   try {
     const reminder = await repo.createReminder({
@@ -138,7 +138,7 @@ async function sendTelegram(group: WorkGroup, members: DoseCtx[], deps: Deps): P
       channel: 'telegram',
       telegramChatId: chatId,
     });
-    const sent = await telegram.sendMessage(chatId, reminderText(person.name, nicknames, attempt, telegramCount), {
+    const sent = await telegram.sendMessage(chatId, reminderText(person.name, nicknames, attempt, telegramCount, callEnabled), {
       buttons: [
         [
           { text: BUTTON_TAKEN, callbackData: takenCallback(reminder.id) },

@@ -19,6 +19,7 @@ describe('api client', () => {
     const api = createApi({ getToken: () => 't', fetchImpl: f as never, onBusyChange: (n) => seen.push(n) });
     const p = api.get('/x').catch(() => 'failed');
     expect(seen).toEqual([1]);
+    await vi.waitFor(() => expect(f).toHaveBeenCalled()); // the token is read first
     release();
     expect(await p).toBe('failed');
     expect(seen).toEqual([1, 0]);
@@ -33,6 +34,11 @@ describe('api client', () => {
     expect(init?.method).toBe('POST');
     expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer tok');
     expect(init?.body).toBe(JSON.stringify({ name: 'Sara' }));
+  });
+  it('waits for an async token (fresh from Supabase)', async () => {
+    const f = fakeFetch(200, {});
+    await createApi({ getToken: async () => 'fresh', fetchImpl: f as never }).get('/people');
+    expect((f.mock.calls[0]![1]?.headers as Record<string, string>).Authorization).toBe('Bearer fresh');
   });
   it('sends no Authorization header without a token', async () => {
     const f = fakeFetch(200, {});

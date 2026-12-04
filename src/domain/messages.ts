@@ -13,13 +13,15 @@ export function localTime(at: Date, timezone: string): string {
   return DateTime.fromJSDate(at, { zone: timezone }).toFormat('HH:mm');
 }
 
-/** The Telegram reminder text. One message per group of doses; it carries the Taken/Later buttons. */
-export function reminderText(personName: string, nicknames: string[], attempt: number, telegramCount: number): string {
+/**
+ * The Telegram reminder text. One message per group of doses; it carries the Taken/Later buttons.
+ * The last message warns about the call when the call step is on.
+ */
+export function reminderText(personName: string, nicknames: string[], attempt: number, telegramCount: number, callEnabled: boolean): string {
   const what = joinNicknames(nicknames);
-  const ask = "Tap Taken when you've had it.";
-  return attempt <= 1
-    ? `💊 Hi ${personName}, it's ${BOT_NAME}. Time for your ${what}. ${ask}`
-    : `💊 Reminder ${attempt} of ${telegramCount}: your ${what}. ${ask}`;
+  if (attempt <= 1) return `Hi ${personName}, it's ${BOT_NAME}. Did you take your ${what}?`;
+  const text = `Reminder: did you have a chance to take your ${what}?`;
+  return attempt >= telegramCount && callEnabled ? `${text} If not, ${BOT_NAME} will call you soon.` : text;
 }
 
 export const BUTTON_TAKEN = 'Taken ✅';

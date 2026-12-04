@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alerts } from './Alerts';
 import { createApi, messageOf } from './api';
+import { currentToken } from './auth';
 import { Login } from './Login';
 import { People } from './People';
 import { PersonDetail } from './PersonDetail';
@@ -45,7 +46,7 @@ export function App() {
     setToken(null);
   }, [setToken]);
 
-  const api = useMemo(() => createApi({ getToken: () => tokenRef.current, onUnauthorized: signOut, onBusyChange: setRunning }), [signOut]);
+  const api = useMemo(() => createApi({ getToken: () => currentToken(supabase.current, tokenRef.current), onUnauthorized: signOut, onBusyChange: setRunning }), [signOut]);
 
   useEffect(() => {
     api

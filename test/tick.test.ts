@@ -100,9 +100,9 @@ describe('runTick: the full default ladder', () => {
 
     const v = voices(ctx);
     expect(v[0]!.chatId).toBe(111);
-    expect(v[0]!.text).toBe("💊 Hi Mum, it's Pillena. Time for your morning pill. Tap Taken when you've had it.");
-    expect(v[1]!.text).toBe("💊 Reminder 2 of 3: your morning pill. Tap Taken when you've had it.");
-    expect(v[2]!.text).toBe("💊 Reminder 3 of 3: your morning pill. Tap Taken when you've had it.");
+    expect(v[0]!.text).toBe("Hi Mum, it's Pillena. Did you take your morning pill?");
+    expect(v[1]!.text).toBe('Reminder: did you have a chance to take your morning pill?');
+    expect(v[2]!.text).toBe('Reminder: did you have a chance to take your morning pill? If not, Pillena will call you soon.');
     expect(ctx.telegram.sent.some((s) => s.kind === 'voice')).toBe(false);
     expect(v[0]!.buttons?.[0]?.map((b) => b.text)).toEqual(['Taken ✅', 'Later ⏰']);
     expect(v[0]!.buttons?.[0]?.[0]?.callbackData).toMatch(/^tk:\d+$/);
@@ -159,7 +159,7 @@ describe('runTick: grouping and voice reuse', () => {
 
     const v = voices(ctx);
     expect(v.length).toBe(1);
-    expect(v[0]!.text).toBe("💊 Hi Mum, it's Pillena. Time for your morning pill and heart pill. Tap Taken when you've had it.");
+    expect(v[0]!.text).toBe("Hi Mum, it's Pillena. Did you take your morning pill and heart pill?");
     expect(v[0]!.buttons?.[0]?.length).toBe(2);
     expect([...ctx.repo.reminders.values()].length).toBe(1);
     expect([...ctx.repo.reminders.values()][0]!.doseIds.length).toBe(2);
@@ -183,6 +183,30 @@ describe('runTick: grouping and voice reuse', () => {
     await run(ctx, 0, 90);
     expect(alerts(ctx).length).toBe(1);
     expect(alerts(ctx)[0]!.text).toContain('morning pill and heart pill');
+  });
+
+  it('no call warning on the last message when the call is off', async () => {
+    const ctx = setup();
+    const { meds } = await seedPerson(ctx);
+    await ctx.repo.updateSchedule(meds[0]!.schedule.id, { ladder: { telegramCount: 3, stepWaitMinutes: 20, callEnabled: false } });
+    await generateDoses(ctx.deps);
+    await run(ctx, 0, 45);
+    expect(voices(ctx).map((m) => m.text)).toEqual([
+      "Hi Mum, it's Pillena. Did you take your morning pill?",
+      'Reminder: did you have a chance to take your morning pill?',
+      'Reminder: did you have a chance to take your morning pill?',
+    ]);
+  });
+
+  it('with 4 messages, only the 4th warns about the call', async () => {
+    const ctx = setup();
+    const { meds } = await seedPerson(ctx);
+    await ctx.repo.updateSchedule(meds[0]!.schedule.id, { ladder: { telegramCount: 4, stepWaitMinutes: 20, callEnabled: true } });
+    await generateDoses(ctx.deps);
+    await run(ctx, 0, 65);
+    const texts = voices(ctx).map((m) => m.text!);
+    expect(texts).toHaveLength(4);
+    expect(texts.filter((t) => t.includes('will call you'))).toEqual([texts[3]]);
   });
 
   it('never uses text-to-speech (reminders are plain text)', async () => {

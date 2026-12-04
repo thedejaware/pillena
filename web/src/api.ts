@@ -9,7 +9,7 @@ export class ApiError extends Error {
 }
 
 export interface ApiOptions {
-  getToken: () => string | null;
+  getToken: () => string | null | Promise<string | null>;
   fetchImpl?: typeof fetch;
   onUnauthorized?: () => void;
   /** Called with the number of running requests each time it changes (for a loading indicator). */
@@ -36,7 +36,7 @@ export function createApi(opts: ApiOptions): Api {
   }
   async function send(method: string, path: string, body?: unknown): Promise<Response> {
     const headers: Record<string, string> = {};
-    const token = opts.getToken();
+    const token = await opts.getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
     if (body !== undefined) headers['content-type'] = 'application/json';
     let res: Response;
