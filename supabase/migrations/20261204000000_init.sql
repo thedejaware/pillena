@@ -82,7 +82,7 @@ create index reminders_calls on reminders (created_at) where channel = 'call';
 create table events (
   id bigint generated always as identity primary key,
   dose_id uuid references doses(id) on delete cascade,
-  type text not null,                          -- tg_sent, tg_button, call_started, call_webhook, alert
+  type text not null,                          -- tg_sent, tg_skipped_unlinked, tg_button, tg_linked, call_started, call_failed, call_webhook, missed, alert_sent, error
   payload jsonb,
   created_at timestamptz not null default now()
 );
