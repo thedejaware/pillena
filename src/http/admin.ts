@@ -1,0 +1,308 @@
+import { randomBytes } from 'node:crypto';
+import { Hono, type Context } from 'hono';
+import { DateTime } from 'luxon';
+import { z } from 'zod';
+import { DEFAULT_LADDER, buildSteps, validateLadder } from '../domain/ladder.js';
+import { validateSchedule } from '../domain/schedule.js';
+import { localTime, voiceNoteText } from '../domain/messages.js';
+import type { Deps, LadderConfig, Schedule } from '../types.js';
+
+export interface AdminHooks {
+  onScheduleChanged(scheduleId: string): Promise<void>;
+}
+
+class HttpError extends Error {
+  constructor(
+    public status: 400 | 401 | 403 | 404 | 502,
+    message: string,
+    public errors?: string[],
+  ) {
+    super(message);
+  }
+}
+
+const e164 = z.string().regex(/^\+[1-9]\d{7,14}$/, 'Phone must be in international format, like +971501234567.');
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Time must look like 09:30.');
+const timezone = z.string().refine((z) => DateTime.local().setZone(z).isValid, 'Unknown time zone.');
+const name = z.string().trim().min(1, 'Name is required.').max(100);
+
+const newPerson = z.object({
+  name,
+  phone: e164,
+  timezone: timezone.optional(),
+  quietStart: hhmm.nullable().optional(),
+  quietEnd: hhmm.nullable().optional(),
+});
+const personPatch = z.object({
+  name: name.optional(),
+  phone: e164.optional(),
+  timezone: timezone.optional(),
+  quietStart: hhmm.nullable().optional(),
+  quietEnd: hhmm.nullable().optional(),
+  active: z.boolean().optional(),
+});
+const newMedicine = z.object({ nickname: name, note: z.string().max(500).nullable().optional() });
+const medicinePatch = z.object({
+  nickname: name.optional(),
+  note: z.string().max(500).nullable().optional(),
+  active: z.boolean().optional(),
+});
+const scheduleSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('fixed'), times: z.array(z.string()) }),
+  z.object({ kind: z.literal('interval'), everyHours: z.number(), windowStart: z.string(), windowEnd: z.string() }),
+]);
+const ladderSchema = z.object({ telegramCount: z.number(), stepWaitMinutes: z.number(), callEnabled: z.boolean() });
+const newSchedule = z.object({ schedule: scheduleSchema, ladder: ladderSchema.optional() });
+const schedulePatch = z.object({ schedule: scheduleSchema.optional(), ladder: ladderSchema.optional(), active: z.boolean().optional() });
+const dateQuery = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+function issues(err: z.ZodError): string[] {
+  return err.issues.map((i) => (i.path.length ? `${i.path.join('.')}: ${i.message}` : i.message));
+}
+
+async function body<T>(c: Context, schema: z.ZodType<T>, asErrors = false): Promise<T> {
+  let raw: unknown;
+  try {
+    raw = await c.req.json();
+  } catch {
+    throw new HttpError(400, 'Send a JSON body.', asErrors ? ['Send a JSON body.'] : undefined);
+  }
+  const r = schema.safeParse(raw);
+  if (!r.success) {
+    const list = issues(r.error);
+    throw new HttpError(400, list[0] ?? 'Invalid input.', asErrors ? list : undefined);
+  }
+  return r.data;
+}
+
+function found<T>(v: T | null | undefined, what: string): T {
+  if (v === null || v === undefined) throw new HttpError(404, `${what} not found.`);
+  return v;
+}
+
+function checkSchedule(schedule: Schedule | undefined, ladder: LadderConfig | undefined): void {
+  const errors = [...(schedule ? validateSchedule(schedule) : []), ...(ladder ? validateLadder(ladder) : [])];
+  if (errors.length) throw new HttpError(400, errors[0]!, errors);
+}
+
+export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
+  const { repo, config } = deps;
+  const app = new Hono();
+
+  app.onError((err, c) => {
+    if (err instanceof HttpError) {
+      return c.json(err.errors ? { error: err.message, errors: err.errors } : { error: err.message }, err.status);
+    }
+    deps.log.error('admin route failed', { message: err instanceof Error ? err.message : String(err) });
+    return c.json({ error: 'Something went wrong on the server.' }, 500 as never);
+  });
+
+  app.get('/public-config', (c) =>
+    c.json({
+      devMode: config.devMode,
+      supabaseUrl: config.supabaseUrl,
+      supabaseAnonKey: config.supabaseAnonKey,
+      botUsername: config.telegramBotUsername,
+    }),
+  );
+
+  // Everything below needs the admin.
+  app.use('*', async (c, next) => {
+    const m = /^Bearer (.+)$/i.exec(c.req.header('Authorization') ?? '');
+    const user = m ? await deps.auth.verify(m[1]!) : null;
+    if (!user) throw new HttpError(401, 'Please sign in.');
+    if (user.email.toLowerCase() !== config.adminEmail.toLowerCase()) throw new HttpError(403, 'This account is not allowed.');
+    await next();
+  });
+
+  // ----- people -----
+  app.get('/people', async (c) => c.json(await repo.listPeople()));
+  app.post('/people', async (c) => {
+    const input = await body(c, newPerson);
+    const person = await repo.createPerson({
+      name: input.name,
+      phone: input.phone,
+      timezone: input.timezone ?? config.defaultTimezone,
+      quietStart: input.quietStart ?? null,
+      quietEnd: input.quietEnd ?? null,
+    });
+    return c.json(person, 201);
+  });
+  app.patch('/people/:id', async (c) => {
+    const id = c.req.param('id');
+    found(await repo.getPerson(id), 'Person');
+    const patch = await body(c, personPatch);
+    return c.json(await repo.updatePerson(id, patch));
+  });
+
+  // ----- linking -----
+  const makeLink = async (kind: 'person' | 'alert_contact', id: string) => {
+    const token = randomBytes(16).toString('base64url');
+    const expiresAt = new Date(deps.now().getTime() + 24 * 3600_000);
+    await repo.setLinkToken({ kind, id }, token, expiresAt);
+    return { url: `https://t.me/${config.telegramBotUsername}?start=${token}`, expiresAt: expiresAt.toISOString() };
+  };
+  app.post('/people/:id/link', async (c) => {
+    const id = c.req.param('id');
+    found(await repo.getPerson(id), 'Person');
+    return c.json(await makeLink('person', id));
+  });
+  app.post('/alert-contacts/:id/link', async (c) => {
+    const id = c.req.param('id');
+    found((await repo.listAlertContacts()).find((a) => a.id === id), 'Alert contact');
+    return c.json(await makeLink('alert_contact', id));
+  });
+
+  // ----- alert contacts -----
+  app.get('/alert-contacts', async (c) => c.json(await repo.listAlertContacts()));
+  app.post('/alert-contacts', async (c) => {
+    const input = await body(c, z.object({ name }));
+    return c.json(await repo.createAlertContact({ name: input.name }), 201);
+  });
+  app.delete('/alert-contacts/:id', async (c) => {
+    await repo.deleteAlertContact(c.req.param('id'));
+    return c.json({ ok: true });
+  });
+
+  // ----- medicines -----
+  app.get('/people/:id/medicines', async (c) => {
+    const id = c.req.param('id');
+    found(await repo.getPerson(id), 'Person');
+    return c.json(await repo.listMedicines(id));
+  });
+  app.post('/people/:id/medicines', async (c) => {
+    const id = c.req.param('id');
+    found(await repo.getPerson(id), 'Person');
+    const input = await body(c, newMedicine);
+    return c.json(await repo.createMedicine({ personId: id, nickname: input.nickname, note: input.note ?? null }), 201);
+  });
+  app.patch('/medicines/:id', async (c) => {
+    const id = c.req.param('id');
+    const med = found(await repo.getMedicine(id), 'Medicine');
+    const input = await body(c, medicinePatch);
+    const patch: Parameters<typeof repo.updateMedicine>[1] = { ...input };
+    if (input.nickname !== undefined && input.nickname !== med.nickname) patch.voiceFileId = null;
+    const updated = await repo.updateMedicine(id, patch);
+    if (input.active !== undefined && input.active !== med.active) {
+      for (const s of await repo.listSchedules(id)) await hooks.onScheduleChanged(s.id);
+    }
+    return c.json(updated);
+  });
+
+  // ----- schedules -----
+  app.get('/medicines/:id/schedules', async (c) => {
+    const id = c.req.param('id');
+    found(await repo.getMedicine(id), 'Medicine');
+    return c.json(await repo.listSchedules(id));
+  });
+  app.post('/medicines/:id/schedules', async (c) => {
+    const id = c.req.param('id');
+    found(await repo.getMedicine(id), 'Medicine');
+    const input = await body(c, newSchedule, true);
+    const ladder = input.ladder ?? DEFAULT_LADDER;
+    checkSchedule(input.schedule, ladder);
+    const row = await repo.createSchedule({ medicineId: id, schedule: input.schedule, ladder });
+    await hooks.onScheduleChanged(row.id);
+    return c.json(row, 201);
+  });
+  app.patch('/schedules/:id', async (c) => {
+    const id = c.req.param('id');
+    found(await repo.getSchedule(id), 'Schedule');
+    const input = await body(c, schedulePatch, true);
+    checkSchedule(input.schedule, input.ladder);
+    const row = await repo.updateSchedule(id, input);
+    await hooks.onScheduleChanged(id);
+    return c.json(row);
+  });
+
+  // ----- doses -----
+  app.get('/doses', async (c) => {
+    const tz = config.defaultTimezone;
+    const raw = c.req.query('date');
+    if (raw !== undefined && !dateQuery.safeParse(raw).success) throw new HttpError(400, 'Date must look like 2026-12-04.');
+    const day = raw ? DateTime.fromISO(raw, { zone: tz }) : DateTime.fromJSDate(deps.now(), { zone: tz });
+    if (!day.isValid) throw new HttpError(400, 'Date must look like 2026-12-04.');
+    const from = day.startOf('day');
+    const doses = await repo.listDosesBetween(from.toJSDate(), from.plus({ days: 1 }).toJSDate());
+    const people = new Map<string, Awaited<ReturnType<typeof repo.getPerson>>>();
+    const meds = new Map<string, Awaited<ReturnType<typeof repo.getMedicine>>>();
+    const schedules = new Map<string, Awaited<ReturnType<typeof repo.getSchedule>>>();
+    const cached = async <T>(m: Map<string, T>, key: string, load: () => Promise<T>) => {
+      if (!m.has(key)) m.set(key, await load());
+      return m.get(key)!;
+    };
+    const out = [];
+    for (const d of doses) {
+      const person = await cached(people, d.personId, () => repo.getPerson(d.personId));
+      const med = await cached(meds, d.medicineId, () => repo.getMedicine(d.medicineId));
+      const sch = await cached(schedules, d.scheduleId, () => repo.getSchedule(d.scheduleId));
+      out.push({
+        id: d.id,
+        personName: person?.name ?? '?',
+        medicineNickname: med?.nickname ?? '?',
+        localDue: localTime(d.dueAt, tz),
+        dueAt: d.dueAt.toISOString(),
+        status: d.status,
+        stepIndex: d.stepIndex,
+        totalSteps: sch ? buildSteps(sch.ladder).length : 0,
+        missedReason: d.missedReason,
+        confirmedVia: d.confirmedVia,
+        confirmedAt: d.confirmedAt ? d.confirmedAt.toISOString() : null,
+        late: d.late,
+      });
+    }
+    return c.json(out);
+  });
+  app.get('/doses/:id/events', async (c) => {
+    const id = c.req.param('id');
+    found((await repo.getDoses([id]))[0], 'Dose');
+    const events = await repo.listEvents(id);
+    return c.json(events.map((e) => ({ id: e.id, type: e.type, payload: e.payload, createdAt: e.createdAt.toISOString() })));
+  });
+
+  // ----- usage -----
+  app.get('/usage', async (c) => {
+    const start = DateTime.fromJSDate(deps.now(), { zone: config.defaultTimezone }).startOf('month').toJSDate();
+    const seconds = await repo.callSecondsSince(start);
+    return c.json({ callMinutesUsed: Math.round((seconds / 60) * 10) / 10, callMinutesLimit: config.callMinutesPerMonth });
+  });
+
+  // ----- tests -----
+  app.post('/test/telegram', async (c) => {
+    let sent = 0;
+    for (const a of await repo.listAlertContacts()) {
+      if (a.telegramChatId === null) continue;
+      try {
+        await deps.telegram.sendMessage(a.telegramChatId, 'Pillena test ✅ Telegram works.');
+        sent++;
+      } catch (err) {
+        throw new HttpError(502, `Telegram failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    return c.json({ sent });
+  });
+  app.post('/test/call', async (c) => {
+    const input = await body(c, z.object({ toNumber: e164 }));
+    try {
+      const r = await deps.caller.startCall({
+        toNumber: input.toNumber,
+        dynamicVariables: { person_name: 'there', medicines: 'test pill', due_time: 'now' },
+      });
+      return c.json({ conversationId: r.conversationId });
+    } catch (err) {
+      throw new HttpError(502, `The call failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  app.post('/medicines/:id/voice-preview', async (c) => {
+    const med = found(await repo.getMedicine(c.req.param('id')), 'Medicine');
+    const person = found(await repo.getPerson(med.personId), 'Person');
+    try {
+      const r = await deps.tts.synthesize(voiceNoteText(person.name, med.nickname));
+      return new Response(r.audio as BodyInit, { status: 200, headers: { 'content-type': r.mimeType, 'cache-control': 'no-store' } });
+    } catch (err) {
+      throw new HttpError(502, `Voice failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  return app;
+}
