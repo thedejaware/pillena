@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import { loadEnv } from '../src/env.js';
+
+const full = {
+  PUBLIC_BASE_URL: 'https://pillena.example.com/',
+  ADMIN_EMAIL: 'Me@Example.com',
+  TELEGRAM_BOT_TOKEN: '123:abc',
+  TELEGRAM_BOT_USERNAME: 'pillena_bot',
+  TELEGRAM_WEBHOOK_SECRET: 'tgsecret_1234567890',
+  SUPABASE_URL: 'https://x.supabase.co',
+  SUPABASE_SERVICE_KEY: 'service',
+  SUPABASE_ANON_KEY: 'anon',
+  ELEVENLABS_API_KEY: 'el',
+  ELEVENLABS_AGENT_ID: 'agent',
+  ELEVENLABS_PHONE_NUMBER_ID: 'phone',
+  ELEVENLABS_VOICE_ID: 'voice',
+  ELEVENLABS_WEBHOOK_SECRET: 'whsec',
+};
+
+describe('loadEnv: production', () => {
+  it('reads every setting', () => {
+    const { config, secrets } = loadEnv({ ...full, QUIET_HOURS: '22:00-08:00', CALL_MINUTES_PER_MONTH: '75' });
+    expect(config.devMode).toBe(false);
+    expect(config.publicBaseUrl).toBe('https://pillena.example.com'); // trailing slash removed
+    expect(config.adminEmail).toBe('me@example.com');
+    expect(config.quietHours).toEqual({ start: '22:00', end: '08:00' });
+    expect(config.callMinutesPerMonth).toBe(75);
+    expect(config.defaultTimezone).toBe('Asia/Dubai');
+    expect(secrets?.telegramBotToken).toBe('123:abc');
+  });
+
+  it('defaults: 15 call minutes, no quiet hours', () => {
+    const { config } = loadEnv(full);
+    expect(config.callMinutesPerMonth).toBe(15);
+    expect(config.quietHours).toBeNull();
+  });
+
+  it('names every missing variable, never their values', () => {
+    const { TELEGRAM_BOT_TOKEN: _a, ELEVENLABS_API_KEY: _b, ...rest } = full;
+    expect(() => loadEnv(rest)).toThrow(/TELEGRAM_BOT_TOKEN.*ELEVENLABS_API_KEY|ELEVENLABS_API_KEY.*TELEGRAM_BOT_TOKEN/);
+    try {
+      loadEnv(rest);
+    } catch (e) {
+      expect(String(e)).not.toContain('service');
+    }
+  });
+
+  it('rejects a bad number of call minutes and a bad timezone', () => {
+    expect(() => loadEnv({ ...full, CALL_MINUTES_PER_MONTH: 'lots' })).toThrow(/CALL_MINUTES_PER_MONTH/);
+    expect(() => loadEnv({ ...full, DEFAULT_TIMEZONE: 'Mars/Base' })).toThrow(/DEFAULT_TIMEZONE/);
+  });
+
+  it('a too short webhook secret is rejected', () => {
+    expect(() => loadEnv({ ...full, TELEGRAM_WEBHOOK_SECRET: 'short' })).toThrow(/TELEGRAM_WEBHOOK_SECRET/);
+  });
+});
+
+describe('loadEnv: dev mode', () => {
+  it('needs no accounts', () => {
+    const { config, secrets } = loadEnv({ DEV_MODE: '1' });
+    expect(config.devMode).toBe(true);
+    expect(secrets).toBeNull();
+    expect(config.adminEmail).toBe('dev@localhost');
+  });
+
+  it('is refused in production', () => {
+    expect(() => loadEnv({ ...full, DEV_MODE: '1', NODE_ENV: 'production' })).toThrow(/DEV_MODE/);
+  });
+});
