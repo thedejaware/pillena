@@ -7,7 +7,7 @@ import { regenerateSchedule } from './engine/generate.js';
 import { startScheduler } from './engine/tick.js';
 import { MemoryRepo } from './repo/memory.js';
 import { SupabaseRepo } from './repo/supabase.js';
-import { HttpTelegramClient } from './telegram/client.js';
+import { HttpTelegramClient, registerWebhook } from './telegram/client.js';
 import { ElevenLabsCaller, ElevenLabsTts } from './elevenlabs/client.js';
 import { SupabaseAuthVerifier } from './http/auth.js';
 import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, consoleLog } from './fakes.js';
@@ -70,6 +70,16 @@ async function main() {
   const port = Number(process.env.PORT || 3000);
   const server = serve({ fetch: app.fetch, port }, () => log.info('Pillena started', { port, devMode: config.devMode }));
   const scheduler = startScheduler(deps);
+
+  if (secrets && !config.devMode) {
+    // Keep Telegram pointed at this server; safe to repeat on every deploy.
+    void registerWebhook({
+      token: secrets.telegramBotToken,
+      publicBaseUrl: config.publicBaseUrl,
+      secret: config.telegramWebhookSecret,
+      log,
+    });
+  }
 
   const shutdown = () => {
     scheduler.stop();

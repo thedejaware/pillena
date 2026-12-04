@@ -40,10 +40,7 @@ npm run dev
 
 ## 5. Connect the webhooks
 
-1. Telegram, from your laptop with `.env` filled:
-   ```bash
-   npm run set-webhook
-   ```
+1. Telegram: nothing to do. On every start, the server points Telegram at `<PUBLIC_BASE_URL>/telegram/webhook`. The deploy log shows "Telegram webhook set". (Manual fallback: `npm run set-webhook` with `.env` filled.)
 2. ElevenLabs: see [ELEVENLABS-AGENT.md](ELEVENLABS-AGENT.md) — post-call webhook URL is `https://<domain>/elevenlabs/webhook`.
 
 ## 6. First real test (your phone first)

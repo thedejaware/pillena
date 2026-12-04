@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HttpTelegramClient, setWebhook } from '../src/telegram/client.js';
+import { HttpTelegramClient, registerWebhook, setWebhook } from '../src/telegram/client.js';
 
 interface Call {
   url: string;
@@ -116,5 +116,35 @@ describe('setWebhook', () => {
       secret_token: 'S',
       allowed_updates: ['message', 'callback_query'],
     });
+  });
+});
+
+describe('registerWebhook (on server start)', () => {
+  const lines: string[] = [];
+  const log = {
+    info: (m: string, d?: unknown) => void lines.push(`${m} ${JSON.stringify(d ?? {})}`),
+    warn: (m: string, d?: unknown) => void lines.push(`${m} ${JSON.stringify(d ?? {})}`),
+    error: (m: string, d?: unknown) => void lines.push(`${m} ${JSON.stringify(d ?? {})}`),
+  };
+
+  it('builds the URL from the public base (trailing slash ok) and logs the URL, never the token or secret', async () => {
+    lines.length = 0;
+    const { f, calls } = mockFetch([]);
+    const ok = await registerWebhook({ token: 'TOKEN123', publicBaseUrl: 'https://pillena.com/', secret: 'SECRET456', fetch: f, log });
+    expect(ok).toBe(true);
+    expect(json(calls[0]!).url).toBe('https://pillena.com/telegram/webhook');
+    expect(json(calls[0]!).secret_token).toBe('SECRET456');
+    expect(lines.join(' ')).toContain('https://pillena.com/telegram/webhook');
+    expect(lines.join(' ')).not.toContain('TOKEN123');
+    expect(lines.join(' ')).not.toContain('SECRET456');
+  });
+
+  it('a Telegram error is logged and does not throw (the server keeps running)', async () => {
+    lines.length = 0;
+    const { f } = mockFetch([{ ok: false, description: 'Unauthorized' }]);
+    const ok = await registerWebhook({ token: 'TOKEN123', publicBaseUrl: 'https://pillena.com', secret: 'S', fetch: f, log });
+    expect(ok).toBe(false);
+    expect(lines.join(' ')).toContain('Unauthorized');
+    expect(lines.join(' ')).not.toContain('TOKEN123');
   });
 });

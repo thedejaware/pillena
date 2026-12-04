@@ -1,5 +1,5 @@
 /** Telegram Bot API client. Only the calls Pillena uses. Never logs or throws the bot token. */
-import type { InlineButton, TelegramClient, VoiceSource } from '../types.js';
+import type { InlineButton, Logger, TelegramClient, VoiceSource } from '../types.js';
 
 type FetchFn = typeof fetch;
 
@@ -86,6 +86,28 @@ export class HttpTelegramClient implements TelegramClient {
 }
 
 /** Tells Telegram where to send updates. Run once after each deploy URL change. */
+/**
+ * Called on every server start: points Telegram at `<publicBaseUrl>/telegram/webhook`. Never throws,
+ * so a Telegram problem cannot stop the server. Logs the URL only, never the token or secret.
+ */
+export async function registerWebhook(opts: {
+  token: string;
+  publicBaseUrl: string;
+  secret: string;
+  log: Logger;
+  fetch?: FetchFn;
+}): Promise<boolean> {
+  const url = `${opts.publicBaseUrl.replace(/\/+$/, '')}/telegram/webhook`;
+  try {
+    await setWebhook({ token: opts.token, url, secret: opts.secret, fetch: opts.fetch });
+    opts.log.info('Telegram webhook set', { url });
+    return true;
+  } catch (e) {
+    opts.log.error('Telegram webhook could not be set', { url, error: e instanceof Error ? e.message : String(e) });
+    return false;
+  }
+}
+
 export async function setWebhook(opts: { token: string; url: string; secret: string; fetch?: FetchFn }): Promise<void> {
   await call<unknown>(opts.fetch ?? globalThis.fetch, opts.token, 'setWebhook', {
     url: opts.url,
