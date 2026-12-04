@@ -49,6 +49,7 @@ create table schedules (
 create table doses (
   id uuid primary key default gen_random_uuid(),
   schedule_id uuid not null references schedules(id) on delete cascade,
+  medicine_id uuid not null references medicines(id) on delete cascade,
   person_id uuid not null references people(id) on delete cascade,
   due_at timestamptz not null,
   status text not null default 'pending' check (status in ('pending', 'taken', 'missed')),
@@ -58,11 +59,25 @@ create table doses (
   confirmed_at timestamptz,
   late boolean not null default false,
   missed_reason text check (missed_reason in ('no_answer', 'no_call_minutes', 'quiet_hours')),
-  conversation_id text,                        -- ElevenLabs conversation of the call step
   created_at timestamptz not null default now(),
   unique (schedule_id, due_at)                 -- the nightly job can run twice safely
 );
 create index doses_pending_due on doses (due_at) where status = 'pending';
+
+-- One Telegram message or one phone call, covering one or more doses.
+-- Telegram buttons carry "tk:<id>" / "lt:<id>" (callback data is max 64 bytes).
+create table reminders (
+  id bigint generated always as identity primary key,
+  person_id uuid not null references people(id) on delete cascade,
+  dose_ids uuid[] not null,
+  channel text not null check (channel in ('telegram', 'call')),
+  telegram_chat_id bigint,
+  telegram_message_id bigint,
+  conversation_id text unique,                 -- ElevenLabs conversation (call only)
+  call_seconds int,                            -- from the post-call webhook
+  created_at timestamptz not null default now()
+);
+create index reminders_calls on reminders (created_at) where channel = 'call';
 
 create table events (
   id bigint generated always as identity primary key,
@@ -87,4 +102,5 @@ alter table medicines enable row level security;
 alter table schedules enable row level security;
 alter table doses enable row level security;
 alter table events enable row level security;
+alter table reminders enable row level security;
 alter table alert_contacts enable row level security;

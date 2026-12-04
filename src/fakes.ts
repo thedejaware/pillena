@@ -1,0 +1,107 @@
+/**
+ * Fake clients for tests and dev mode. They record what would be sent and never call the internet.
+ */
+import type { AppConfig, AuthVerifier, InlineButton, Logger, TelegramClient, TextToSpeech, VoiceCaller, VoiceSource } from './types.js';
+
+export interface SentTelegram {
+  kind: 'voice' | 'message' | 'edit' | 'answer';
+  chatId?: number;
+  messageId?: number;
+  text?: string;
+  voice?: VoiceSource;
+  buttons?: InlineButton[][];
+  callbackQueryId?: string;
+}
+
+export class FakeTelegram implements TelegramClient {
+  sent: SentTelegram[] = [];
+  private nextMessageId = 1000;
+  private nextFileId = 1;
+  /** Set to make the next call throw. */
+  failNext: Error | null = null;
+
+  private maybeFail() {
+    if (this.failNext) {
+      const e = this.failNext;
+      this.failNext = null;
+      throw e;
+    }
+  }
+  async sendVoice(chatId: number, voice: VoiceSource, opts?: { caption?: string; buttons?: InlineButton[][] }) {
+    this.maybeFail();
+    const messageId = this.nextMessageId++;
+    this.sent.push({ kind: 'voice', chatId, messageId, voice, text: opts?.caption, buttons: opts?.buttons });
+    const fileId = 'fileId' in voice ? voice.fileId : `fake-file-${this.nextFileId++}`;
+    return { messageId, fileId };
+  }
+  async sendMessage(chatId: number, text: string, opts?: { buttons?: InlineButton[][] }) {
+    this.maybeFail();
+    const messageId = this.nextMessageId++;
+    this.sent.push({ kind: 'message', chatId, messageId, text, buttons: opts?.buttons });
+    return { messageId };
+  }
+  async editMessage(chatId: number, messageId: number, text: string) {
+    this.maybeFail();
+    this.sent.push({ kind: 'edit', chatId, messageId, text });
+  }
+  async answerCallbackQuery(callbackQueryId: string, text?: string) {
+    this.sent.push({ kind: 'answer', callbackQueryId, text });
+  }
+}
+
+export class FakeCaller implements VoiceCaller {
+  calls: { toNumber: string; dynamicVariables: Record<string, string>; conversationId: string }[] = [];
+  failNext: Error | null = null;
+  private n = 1;
+  async startCall(input: { toNumber: string; dynamicVariables: Record<string, string> }) {
+    if (this.failNext) {
+      const e = this.failNext;
+      this.failNext = null;
+      throw e;
+    }
+    const conversationId = `fake-conv-${this.n++}`;
+    this.calls.push({ ...input, conversationId });
+    return { conversationId };
+  }
+}
+
+export class FakeTts implements TextToSpeech {
+  texts: string[] = [];
+  async synthesize(text: string) {
+    this.texts.push(text);
+    return { audio: new TextEncoder().encode(`AUDIO:${text}`), mimeType: 'audio/mpeg', filename: 'reminder.mp3' };
+  }
+}
+
+/** Accepts the token "dev" as the admin. Only for tests and dev mode. */
+export class FakeAuth implements AuthVerifier {
+  constructor(private email: string) {}
+  async verify(token: string) {
+    return token === 'dev' ? { email: this.email } : null;
+  }
+}
+
+export const silentLog: Logger = { info() {}, warn() {}, error() {} };
+
+export const consoleLog: Logger = {
+  info: (m, d) => console.log(JSON.stringify({ level: 'info', msg: m, ...d })),
+  warn: (m, d) => console.warn(JSON.stringify({ level: 'warn', msg: m, ...d })),
+  error: (m, d) => console.error(JSON.stringify({ level: 'error', msg: m, ...d })),
+};
+
+export function testConfig(over: Partial<AppConfig> = {}): AppConfig {
+  return {
+    devMode: true,
+    publicBaseUrl: 'http://localhost:3000',
+    adminEmail: 'admin@example.com',
+    telegramBotUsername: 'pillena_bot',
+    telegramWebhookSecret: 'tg-secret',
+    elevenLabsWebhookSecret: 'el-secret',
+    quietHours: null,
+    callMinutesPerMonth: 15,
+    defaultTimezone: 'Asia/Dubai',
+    supabaseUrl: '',
+    supabaseAnonKey: '',
+    ...over,
+  };
+}
