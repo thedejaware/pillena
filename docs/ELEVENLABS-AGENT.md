@@ -8,7 +8,7 @@ Menu names can change a little. If a button is not where this guide says, look n
 
 - An ElevenLabs account with API access.
 - A Twilio account with one voice-capable phone number.
-- Your Pillena public URL, for example `https://pillena.up.railway.app`. This is `PUBLIC_BASE_URL`.
+- Your Pillena public URL: `https://pillena.com`. This is `PUBLIC_BASE_URL`, so the webhook URL is `https://pillena.com/elevenlabs/webhook`.
 
 ## 1. Create the agent
 
