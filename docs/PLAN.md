@@ -41,7 +41,7 @@ Changes from v5 (v6):
 - The steps and the wait time are set per schedule on the admin page. Default: 3 Telegram messages, then the call, 20 minutes between steps.
 - **Rule:** at least 3 Telegram messages before the call. The admin page does not allow fewer.
 - **Each dose is separate.** A "yes" for the 12:00 dose does not cancel the 15:00 dose.
-- **Quiet hours** per person (for example 22:00–08:00). They block only the **phone call**: if the call step falls in quiet hours, it is skipped and you get the alert. Telegram messages still go, because you set the dose times yourself (a night pill at 23:00 still needs its reminders).
+- **Quiet hours**: a default from the `QUIET_HOURS` variable in Railway (for example `22:00-08:00`, or `off`). A person's own quiet hours on the admin page win over it. They block only the **phone call**: if the call step falls in quiet hours, it is skipped and you get the alert. Telegram messages still go, because you set the dose times yourself (a night pill at 23:00 still needs its reminders).
 - Doses at the same time for the same person go into one message or one call.
 
 **Not in v1:** sign-up for other users, subscriptions, a living-room device, SMS, Telegram calls (bots cannot call, and the UAE blocks Telegram calls), medical advice.
@@ -81,7 +81,7 @@ every minute (timer inside the service):
 ```
 
 - Retries never wait for an error message. If no "yes" arrives in time, the next step goes out. This covers no answer, voicemail, dropped calls and an unread Telegram message.
-- **Voice notes:** when you add a medicine, the service turns the text into speech once (OpenAI text-to-speech, a fraction of a cent). It uploads the file to Telegram once and keeps Telegram's `file_id`, so sending it again costs nothing.
+- **Voice notes:** when you add a medicine, the service turns the text into speech once (ElevenLabs text-to-speech, the same voice as the call; about 60 characters of the free 10,000 per month). It uploads the file to Telegram once and keeps Telegram's `file_id`, so sending it again costs nothing.
 - **ElevenLabs free limit:** 15 call minutes per month. The admin page shows the minutes used. If they run out, the call step is skipped and the alert to you goes out at once.
 
 ### Linking Telegram to a person
@@ -129,7 +129,7 @@ Usage assumed: 2 doses per day. Most doses close on Telegram. About 5–15 calls
 | Twilio US number | $1.15 / month | $1.15 |
 | Twilio calls to a UAE mobile | $0.2995 / min. Each started minute is billed. | 5–15 min ≈ $1.50–4.50 |
 | ElevenLabs Agents, free plan | $0, includes 15 call minutes | $0 |
-| Voice notes (text-to-speech) | made once per medicine | ≈ $0 |
+| Voice notes (ElevenLabs text-to-speech) | made once per medicine; free plan has 10,000 characters per month | $0 |
 | Telegram bot | free | $0 |
 | Railway Hobby | $5 / month, includes $5 of usage. Less extra cost if Voicetal already uses your Railway plan. | $5.00 |
 | Supabase Free | $0 | $0 |
@@ -177,4 +177,5 @@ Usage assumed: 2 doses per day. Most doses close on Telegram. About 5–15 calls
   - `src/domain/ladder.ts`: 3+ Telegram messages → call → missed; skip the call when minutes run out or in quiet hours; "yes" from either channel closes the dose; a late "yes" still counts.
   - `src/domain/group.ts`: same person + same step → one message, one call or one alert.
   - `supabase/migrations/20261204000000_init.sql`: written, **not run yet** (needs the Supabase project).
+- 2026-12-04: `QUIET_HOURS` variable added (`src/config.ts`, 41 tests). OpenAI dropped: voice notes use ElevenLabs text-to-speech, so one account fewer and the same voice as the call.
 - Next: Telegram bot (webhook, linking, voice note + buttons), then the timer.

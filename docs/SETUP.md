@@ -17,9 +17,9 @@
 2. Region: near Dubai (for example Mumbai). Save the database password.
 3. Copy: **Project URL** → `SUPABASE_URL`, **secret / service_role key** → `SUPABASE_SERVICE_KEY`, **anon / publishable key** → `SUPABASE_ANON_KEY`.
 
-### 3. OpenAI key for voice notes (2 min)
-1. platform.openai.com → API keys → new key named `pillena`. Do not reuse the Voicetal key.
-2. Copy → `OPENAI_API_KEY`.
+### 3. Quiet hours (no account needed)
+- In `.env` (and later in Railway), set `QUIET_HOURS=22:00-08:00`. Use `off` for none.
+- No phone calls in this window. Telegram messages still go.
 
 ## Do later (needed on evening 2)
 
@@ -32,7 +32,7 @@
 ### 5. ElevenLabs (10 min)
 1. elevenlabs.io → sign up, **free plan**.
 2. Agents → Phone numbers → **Import from Twilio**: paste the US number, Account SID and Auth Token.
-3. Profile → API keys → new key → `ELEVENLABS_API_KEY`.
+3. Profile → API keys → new key → `ELEVENLABS_API_KEY`. It is used for the call and for the voice notes.
 4. I will give you the agent prompt and settings. I can create the agent with your key.
 
 ## Do at deploy (evening 3)

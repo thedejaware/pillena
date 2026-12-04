@@ -10,7 +10,7 @@ create table people (
   telegram_link_token text unique,             -- one-time code for t.me/<bot>?start=<code>
   telegram_link_expires_at timestamptz,
   timezone text not null default 'Asia/Dubai',
-  quiet_start time,                            -- e.g. 22:00; null = no quiet hours
+  quiet_start time,                            -- e.g. 22:00; null = use the QUIET_HOURS variable
   quiet_end time,
   active boolean not null default true,
   created_at timestamptz not null default now()
