@@ -3,11 +3,6 @@ import { DateTime } from 'luxon';
 
 export const BOT_NAME = 'Pillena';
 
-/** Text of the voice note for one medicine. Generated once, then reused by file_id. */
-export function voiceNoteText(personName: string, medicineNickname: string): string {
-  return `Hi ${personName}, it's ${BOT_NAME}. Time for your ${medicineNickname}. Tap Taken when you've had it.`;
-}
-
 /** Joins nicknames: "a", "a and b", "a, b and c". */
 export function joinNicknames(nicknames: string[]): string {
   if (nicknames.length <= 1) return nicknames[0] ?? '';
@@ -18,10 +13,13 @@ export function localTime(at: Date, timezone: string): string {
   return DateTime.fromJSDate(at, { zone: timezone }).toFormat('HH:mm');
 }
 
-/** Caption under the voice note (last message of the group carries the buttons). */
-export function reminderCaption(nicknames: string[], attempt: number, telegramCount: number): string {
+/** The Telegram reminder text. One message per group of doses; it carries the Taken/Later buttons. */
+export function reminderText(personName: string, nicknames: string[], attempt: number, telegramCount: number): string {
   const what = joinNicknames(nicknames);
-  return attempt <= 1 ? `💊 Time for your ${what}.` : `💊 Reminder ${attempt} of ${telegramCount}: your ${what}.`;
+  const ask = "Tap Taken when you've had it.";
+  return attempt <= 1
+    ? `💊 Hi ${personName}, it's ${BOT_NAME}. Time for your ${what}. ${ask}`
+    : `💊 Reminder ${attempt} of ${telegramCount}: your ${what}. ${ask}`;
 }
 
 export const BUTTON_TAKEN = 'Taken ✅';

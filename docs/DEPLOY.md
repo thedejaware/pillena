@@ -49,5 +49,5 @@ npm run dev
 2. **Settings** → "Send me a Telegram test" → you get a message.
 3. **People** → add yourself as a person with your phone → link Telegram.
 4. Add a medicine "test pill" with a time 2 minutes from now.
-5. You get 3 voice notes (20 min apart), then a call. Try "Taken" once, and once let it run to the call.
+5. You get 3 Telegram text messages (20 min apart), then a call. Try "Taken" once, and once let it run to the call.
 6. When it all works, add your wife, with her OK.

@@ -67,12 +67,13 @@ async function run(ctx: Ctx, from: number, to: number) {
   }
 }
 
-const voices = (c: Ctx) => c.telegram.sent.filter((s) => s.kind === 'voice');
-const alerts = (c: Ctx) => c.telegram.sent.filter((s) => s.kind === 'message');
+/** Reminder messages carry the Taken/Later buttons; missed-dose alerts do not. */
+const voices = (c: Ctx) => c.telegram.sent.filter((s) => s.kind === 'message' && s.buttons);
+const alerts = (c: Ctx) => c.telegram.sent.filter((s) => s.kind === 'message' && !s.buttons);
 const onlyDose = (c: Ctx) => [...c.repo.doses.values()][0]!;
 
 describe('runTick: the full default ladder', () => {
-  it('3 voice notes 20 minutes apart, call at +60, missed and alert at +80', async () => {
+  it('3 text messages 20 minutes apart, call at +60, missed and alert at +80', async () => {
     const ctx = setup();
     await seedPerson(ctx);
     await linkedAlertContact(ctx, 999);
@@ -99,9 +100,10 @@ describe('runTick: the full default ladder', () => {
 
     const v = voices(ctx);
     expect(v[0]!.chatId).toBe(111);
-    expect(v[0]!.text).toBe('💊 Time for your morning pill.');
-    expect(v[1]!.text).toBe('💊 Reminder 2 of 3: your morning pill.');
-    expect(v[2]!.text).toBe('💊 Reminder 3 of 3: your morning pill.');
+    expect(v[0]!.text).toBe("💊 Hi Mum, it's Pillena. Time for your morning pill. Tap Taken when you've had it.");
+    expect(v[1]!.text).toBe("💊 Reminder 2 of 3: your morning pill. Tap Taken when you've had it.");
+    expect(v[2]!.text).toBe("💊 Reminder 3 of 3: your morning pill. Tap Taken when you've had it.");
+    expect(ctx.telegram.sent.some((s) => s.kind === 'voice')).toBe(false);
     expect(v[0]!.buttons?.[0]?.map((b) => b.text)).toEqual(['Taken ✅', 'Later ⏰']);
     expect(v[0]!.buttons?.[0]?.[0]?.callbackData).toMatch(/^tk:\d+$/);
 
@@ -147,7 +149,7 @@ describe('runTick: Taken stops the ladder', () => {
 });
 
 describe('runTick: grouping and voice reuse', () => {
-  it('two medicines due together make one reminder, two voice notes, the last with the buttons', async () => {
+  it('two medicines due together make one reminder: one text message with the buttons', async () => {
     const ctx = setup();
     await seedPerson(ctx, { meds: ['morning pill', 'heart pill'] });
     await generateDoses(ctx.deps);
@@ -156,14 +158,12 @@ describe('runTick: grouping and voice reuse', () => {
     expect(r.sent).toBe(2);
 
     const v = voices(ctx);
-    expect(v.length).toBe(2);
-    expect(v[0]!.buttons).toBeUndefined();
-    expect(v[0]!.text).toBeUndefined();
-    expect(v[1]!.text).toBe('💊 Time for your morning pill and heart pill.');
-    expect(v[1]!.buttons?.[0]?.length).toBe(2);
+    expect(v.length).toBe(1);
+    expect(v[0]!.text).toBe("💊 Hi Mum, it's Pillena. Time for your morning pill and heart pill. Tap Taken when you've had it.");
+    expect(v[0]!.buttons?.[0]?.length).toBe(2);
     expect([...ctx.repo.reminders.values()].length).toBe(1);
     expect([...ctx.repo.reminders.values()][0]!.doseIds.length).toBe(2);
-    expect([...ctx.repo.reminders.values()][0]!.telegramMessageId).toBe(v[1]!.messageId);
+    expect([...ctx.repo.reminders.values()][0]!.telegramMessageId).toBe(v[0]!.messageId);
   });
 
   it('two medicines due together make one call', async () => {
@@ -185,28 +185,13 @@ describe('runTick: grouping and voice reuse', () => {
     expect(alerts(ctx)[0]!.text).toContain('morning pill and heart pill');
   });
 
-  it('synthesizes each medicine once, then reuses the saved file_id', async () => {
+  it('never uses text-to-speech (reminders are plain text)', async () => {
     const ctx = setup();
-    const { meds } = await seedPerson(ctx, { meds: ['morning pill', 'heart pill'] });
+    await seedPerson(ctx, { meds: ['morning pill', 'heart pill'] });
     await generateDoses(ctx.deps);
     await run(ctx, 0, 45);
-    expect(voices(ctx).length).toBe(6);
-    expect(ctx.tts.texts.length).toBe(2);
-    expect(voices(ctx).slice(2).every((s) => s.voice && 'fileId' in s.voice)).toBe(true);
-    for (const { medicine } of meds) {
-      expect((await ctx.repo.getMedicine(medicine.id))!.voiceFileId).toMatch(/^fake-file-/);
-    }
-  });
-
-  it('does not synthesize when the medicine already has a file_id', async () => {
-    const ctx = setup();
-    const { meds } = await seedPerson(ctx);
-    await ctx.repo.updateMedicine(meds[0]!.medicine.id, { voiceFileId: 'saved-1' });
-    await generateDoses(ctx.deps);
-    ctx.setNow(at(0));
-    await runTick(ctx.deps);
+    expect(voices(ctx).length).toBe(3);
     expect(ctx.tts.texts.length).toBe(0);
-    expect(voices(ctx)[0]!.voice).toEqual({ fileId: 'saved-1' });
   });
 
   it('does not mix different people', async () => {
@@ -361,13 +346,11 @@ describe('runTick: errors never stop the ladder', () => {
     expect(alerts(ctx).length).toBe(1);
   });
 
-  it('a failed TTS still counts as a step', async () => {
+  it('a failed Telegram send still counts as a step', async () => {
     const ctx = setup();
     await seedPerson(ctx);
     await generateDoses(ctx.deps);
-    ctx.tts.synthesize = async () => {
-      throw new Error('tts down');
-    };
+    ctx.telegram.failNext = new Error('telegram down');
     ctx.setNow(at(0));
     await runTick(ctx.deps);
     expect(onlyDose(ctx).stepIndex).toBe(1);

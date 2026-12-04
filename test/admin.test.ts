@@ -269,14 +269,9 @@ describe('tests and voice preview', () => {
     expect(r.status).toBe(502);
     expect((await json(r)).error).toContain('boom');
   });
-  it('returns the voice note audio', async () => {
+  it('has no voice-note preview any more (reminders are text)', async () => {
     const { med } = await seed();
-    const r = await call('POST', `/medicines/${med.id}/voice-preview`);
-    expect(r.status).toBe(200);
-    expect(r.headers.get('content-type')).toBe('audio/mpeg');
-    expect(new TextDecoder().decode(await r.arrayBuffer())).toContain('Time for your morning pill');
-    expect(tts.texts[0]).toContain('Sara');
-    expect((await call('POST', '/medicines/nope/voice-preview')).status).toBe(404);
+    expect((await call('POST', `/medicines/${med.id}/voice-preview`)).status).toBe(404);
   });
 });
 

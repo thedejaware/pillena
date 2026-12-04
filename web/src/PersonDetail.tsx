@@ -4,37 +4,6 @@ import { planSummary, scheduleSummary } from './plan';
 import { ScheduleEditor } from './ScheduleEditor';
 import type { Ladder, Medicine, Person, Schedule, ScheduleRow } from './types';
 
-function VoicePlayer({ api, medicineId }: { api: Api; medicineId: string }) {
-  const [url, setUrl] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  async function play() {
-    setBusy(true);
-    setError('');
-    try {
-      const blob = await api.postBlob(`/medicines/${medicineId}/voice-preview`);
-      setUrl(URL.createObjectURL(blob));
-    } catch (e) {
-      setError(messageOf(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <div className="stack">
-      <button type="button" className="secondary" disabled={busy} onClick={() => void play()}>
-        {busy ? 'Making voice note…' : 'Play voice note'}
-      </button>
-      {url && <audio controls autoPlay src={url} />}
-      {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
-
 function MedicineCard({ api, med, reload }: { api: Api; med: Medicine; reload(): Promise<void> }) {
   const [schedules, setSchedules] = useState<ScheduleRow[]>([]);
   const [editing, setEditing] = useState<string | 'new' | null>(null);
@@ -98,8 +67,6 @@ function MedicineCard({ api, med, reload }: { api: Api; med: Medicine; reload():
           </button>
         </div>
       )}
-      {nickname !== null && <p className="hint">The voice note is made again after a rename.</p>}
-      <VoicePlayer api={api} medicineId={med.id} />
       <h3>Schedules</h3>
       {schedules.map((s) =>
         editing === s.id ? (

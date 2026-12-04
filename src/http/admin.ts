@@ -4,7 +4,7 @@ import { DateTime } from 'luxon';
 import { z } from 'zod';
 import { DEFAULT_LADDER, buildSteps, validateLadder } from '../domain/ladder.js';
 import { validateSchedule } from '../domain/schedule.js';
-import { localTime, voiceNoteText } from '../domain/messages.js';
+import { localTime } from '../domain/messages.js';
 import type { Deps, LadderConfig, Schedule } from '../types.js';
 
 export interface AdminHooks {
@@ -299,16 +299,6 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
       return c.json({ conversationId: r.conversationId });
     } catch (err) {
       throw new HttpError(502, `The call failed: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  });
-  app.post('/medicines/:id/voice-preview', async (c) => {
-    const med = found(await repo.getMedicine(c.req.param('id')), 'Medicine');
-    const person = found(await repo.getPerson(med.personId), 'Person');
-    try {
-      const r = await deps.tts.synthesize(voiceNoteText(person.name, med.nickname));
-      return new Response(r.audio as BodyInit, { status: 200, headers: { 'content-type': r.mimeType, 'cache-control': 'no-store' } });
-    } catch (err) {
-      throw new HttpError(502, `Voice failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   });
 

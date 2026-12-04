@@ -94,14 +94,14 @@ describe('linking', () => {
 });
 
 describe('Taken button', () => {
-  it('confirms doses, edits caption, answers, logs event', async () => {
+  it('confirms doses, edits the message text, answers, logs event', async () => {
     const res = await press(`tk:${reminder.id}`);
     expect(res.status).toBe(200);
     const d = (await repo.getDoses([dose.id]))[0]!;
     expect(d.status).toBe('taken');
     expect(d.confirmedVia).toBe('telegram');
     const edit = tg.sent.find((s) => s.kind === 'edit')!;
-    expect(edit).toMatchObject({ chatId: 555, messageId: 42, text: '✅ Taken at 14:00: morning pill.' });
+    expect(edit).toMatchObject({ chatId: 555, messageId: 42, text: '✅ Taken at 14:00: morning pill.', isCaption: false });
     const answer = tg.sent.find((s) => s.kind === 'answer')!;
     expect(answer).toMatchObject({ callbackQueryId: 'cq1', text: 'Thanks! ✅' });
     const events = await repo.listEvents(dose.id);

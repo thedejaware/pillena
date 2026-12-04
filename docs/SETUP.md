@@ -34,7 +34,7 @@
 ### 5. ElevenLabs (10 min)
 1. elevenlabs.io → sign up, **free plan**.
 2. Agents → Phone numbers → **Import from Twilio**: paste the US number, Account SID and Auth Token.
-3. Profile → API keys → new key → `ELEVENLABS_API_KEY`. It is used for the call and for the voice notes.
+3. Profile → API keys → new key → `ELEVENLABS_API_KEY`. It is used for the call. (Reminders are Telegram text messages since 2026-12-05, so no text-to-speech is needed.)
 4. Create the agent: follow [ELEVENLABS-AGENT.md](ELEVENLABS-AGENT.md). It also says where to find `ELEVENLABS_AGENT_ID`, `ELEVENLABS_PHONE_NUMBER_ID`, `ELEVENLABS_VOICE_ID` and the webhook secret.
 
 ## Do at deploy (evening 3)

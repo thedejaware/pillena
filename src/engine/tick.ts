@@ -14,12 +14,11 @@ import {
   callVariables,
   laterCallback,
   missedAlertText,
-  reminderCaption,
+  reminderText,
   takenCallback,
-  voiceNoteText,
 } from '../domain/messages.js';
 import { isInQuietHours } from '../domain/schedule.js';
-import type { Deps, Dose, Medicine, Person, ScheduleRow, VoiceSource } from '../types.js';
+import type { Deps, Dose, Medicine, Person, ScheduleRow } from '../types.js';
 import { generateDoses } from './generate.js';
 
 export interface TickResult {
@@ -90,7 +89,7 @@ export async function runTick(deps: Deps): Promise<TickResult> {
     const members = group.doseIds.map((id) => ctxs.get(id)!);
     try {
       if (group.kind === 'send_telegram') {
-        await sendTelegram(group, members, deps, cache);
+        await sendTelegram(group, members, deps);
         result.sent += members.length;
       } else if (group.kind === 'call') {
         await startCall(members, deps);
@@ -121,8 +120,8 @@ async function advanceLadder(members: DoseCtx[], deps: Deps): Promise<void> {
   }
 }
 
-async function sendTelegram(group: WorkGroup, members: DoseCtx[], deps: Deps, cache: Cache): Promise<void> {
-  const { repo, telegram, tts, log } = deps;
+async function sendTelegram(group: WorkGroup, members: DoseCtx[], deps: Deps): Promise<void> {
+  const { repo, telegram, log } = deps;
   const person = members[0]!.person;
   const chatId = person.telegramChatId;
 
@@ -145,42 +144,15 @@ async function sendTelegram(group: WorkGroup, members: DoseCtx[], deps: Deps, ca
       channel: 'telegram',
       telegramChatId: chatId,
     });
-    let lastMessageId: number | null = null;
-    for (const [i, medicine] of medicines.entries()) {
-      // Use the saved Telegram file_id when we have one; otherwise generate the audio once.
-      const known = await cache.get(`m:${medicine.id}`, () => repo.getMedicine(medicine.id));
-      const fileId = known?.voiceFileId ?? medicine.voiceFileId;
-      const source: VoiceSource = fileId
-        ? { fileId }
-        : await tts.synthesize(voiceNoteText(person.name, medicine.nickname)).then((a) => ({
-            audio: a.audio,
-            filename: a.filename,
-            mimeType: a.mimeType,
-          }));
-      const isLast = i === medicines.length - 1;
-      const sent = await telegram.sendVoice(
-        chatId,
-        source,
-        isLast
-          ? {
-              caption: reminderCaption(nicknames, attempt, telegramCount),
-              buttons: [
-                [
-                  { text: BUTTON_TAKEN, callbackData: takenCallback(reminder.id) },
-                  { text: BUTTON_LATER, callbackData: laterCallback(reminder.id) },
-                ],
-              ],
-            }
-          : undefined,
-      );
-      lastMessageId = sent.messageId;
-      if (!fileId && sent.fileId) {
-        medicine.voiceFileId = sent.fileId;
-        if (known) known.voiceFileId = sent.fileId;
-        await repo.updateMedicine(medicine.id, { voiceFileId: sent.fileId });
-      }
-    }
-    await repo.updateReminder(reminder.id, { telegramMessageId: lastMessageId });
+    const sent = await telegram.sendMessage(chatId, reminderText(person.name, nicknames, attempt, telegramCount), {
+      buttons: [
+        [
+          { text: BUTTON_TAKEN, callbackData: takenCallback(reminder.id) },
+          { text: BUTTON_LATER, callbackData: laterCallback(reminder.id) },
+        ],
+      ],
+    });
+    await repo.updateReminder(reminder.id, { telegramMessageId: sent.messageId });
     for (const { dose } of members) {
       await repo.addEvent({ doseId: dose.id, type: 'tg_sent', payload: { reminderId: reminder.id, attempt } });
     }

@@ -49,7 +49,7 @@ export async function handleCallback(q: CallbackQuery, deps: Deps): Promise<void
       if (m) nicknames.push(m.nickname);
     }
     const text = takenEditText(nicknames, deps.now(), person?.timezone ?? deps.config.defaultTimezone);
-    await telegram.editMessage(chatId, q.message.message_id, text, true).catch((e: unknown) => {
+    await telegram.editMessage(chatId, q.message.message_id, text, false).catch((e: unknown) => {
       deps.log.warn('telegram edit failed', { error: e instanceof Error ? e.message : String(e) });
     });
   }

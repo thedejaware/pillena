@@ -96,12 +96,9 @@ Pillena answers `200` quickly. It reads only the call length and the `medicine_t
 
 Note: calls to some countries need permission in Twilio (Voice, Geo permissions). Turn on the country of the person you call.
 
-## 6. Voice for the Telegram voice notes
+## 6. Voice ID
 
-The voice notes use ElevenLabs text-to-speech, not the agent.
-
-1. Open **Voices**, pick a voice you like (or use the same voice as the agent).
-2. Copy its **Voice ID**. This goes into `ELEVENLABS_VOICE_ID`.
+Reminders are Telegram **text** messages (since 2026-12-05), so text-to-speech is not used. `ELEVENLABS_VOICE_ID` is still read at start; set it to the agent's voice ID. (On the free plan, ElevenLabs refuses library voices through the API, which is why voice notes were dropped.)
 
 ## 7. API key
 

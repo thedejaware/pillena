@@ -11,6 +11,7 @@ export interface SentTelegram {
   voice?: VoiceSource;
   buttons?: InlineButton[][];
   callbackQueryId?: string;
+  isCaption?: boolean;
 }
 
 export class FakeTelegram implements TelegramClient {
@@ -40,9 +41,9 @@ export class FakeTelegram implements TelegramClient {
     this.sent.push({ kind: 'message', chatId, messageId, text, buttons: opts?.buttons });
     return { messageId };
   }
-  async editMessage(chatId: number, messageId: number, text: string) {
+  async editMessage(chatId: number, messageId: number, text: string, isCaption: boolean) {
     this.maybeFail();
-    this.sent.push({ kind: 'edit', chatId, messageId, text });
+    this.sent.push({ kind: 'edit', chatId, messageId, text, isCaption });
   }
   async answerCallbackQuery(callbackQueryId: string, text?: string) {
     this.sent.push({ kind: 'answer', callbackQueryId, text });
