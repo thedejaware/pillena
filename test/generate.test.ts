@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest';
+import { generateDoses, regenerateSchedule } from '../src/engine/generate.js';
+import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, testConfig } from '../src/fakes.js';
+import { MemoryRepo } from '../src/repo/memory.js';
+import type { Deps, Logger } from '../src/types.js';
+
+function setup(nowIso: string) {
+  const repo = new MemoryRepo();
+  const warnings: string[] = [];
+  const log: Logger = { info() {}, error() {}, warn: (m) => void warnings.push(m) };
+  let clock = new Date(nowIso);
+  const deps: Deps = {
+    repo,
+    telegram: new FakeTelegram(),
+    caller: new FakeCaller(),
+    tts: new FakeTts(),
+    auth: new FakeAuth('a@b.c'),
+    config: testConfig(),
+    log,
+    now: () => clock,
+  };
+  return { repo, deps, warnings, setNow: (iso: string) => (clock = new Date(iso)) };
+}
+
+async function seed(repo: MemoryRepo, times = ['08:00', '20:00'], timezone = 'Asia/Dubai') {
+  const person = await repo.createPerson({ name: 'Mum', phone: '+971500000000', timezone });
+  const medicine = await repo.createMedicine({ personId: person.id, nickname: 'morning pill' });
+  const schedule = await repo.createSchedule({
+    medicineId: medicine.id,
+    schedule: { kind: 'fixed', times },
+    ladder: { telegramCount: 3, stepWaitMinutes: 20, callEnabled: true },
+  });
+  return { person, medicine, schedule };
+}
+
+describe('generateDoses', () => {
+  it('creates today (not past) and tomorrow in the person timezone', async () => {
+    // 2026-12-05 10:00 Dubai = 06:00Z. 08:00 is past, 20:00 today and both tomorrow are future.
+    const { repo, deps } = setup('2026-12-05T06:00:00Z');
+    await seed(repo);
+    const n = await generateDoses(deps);
+    expect(n).toBe(3);
+    const due = [...repo.doses.values()].map((d) => d.dueAt.toISOString()).sort();
+    expect(due).toEqual(['2026-12-05T16:00:00.000Z', '2026-12-06T04:00:00.000Z', '2026-12-06T16:00:00.000Z']);
+  });
+
+  it('is idempotent', async () => {
+    const { repo, deps } = setup('2026-12-05T00:00:00Z');
+    await seed(repo);
+    expect(await generateDoses(deps)).toBe(4);
+    expect(await generateDoses(deps)).toBe(0);
+    expect(repo.doses.size).toBe(4);
+  });
+
+  it('uses the local day, not the UTC day', async () => {
+    // 2026-12-05 22:00Z = 2026-12-06 02:00 Dubai. "Today" is Dec 6 local.
+    const { repo, deps } = setup('2026-12-05T22:00:00Z');
+    await seed(repo, ['08:00']);
+    await generateDoses(deps);
+    const due = [...repo.doses.values()].map((d) => d.dueAt.toISOString()).sort();
+    expect(due).toEqual(['2026-12-06T04:00:00.000Z', '2026-12-07T04:00:00.000Z']);
+  });
+
+  it('skips inactive schedules, medicines and people', async () => {
+    const { repo, deps } = setup('2026-12-05T00:00:00Z');
+    const { person, medicine, schedule } = await seed(repo);
+    await repo.updateSchedule(schedule.id, { active: false });
+    expect(await generateDoses(deps)).toBe(0);
+    await repo.updateSchedule(schedule.id, { active: true });
+    await repo.updateMedicine(medicine.id, { active: false });
+    expect(await generateDoses(deps)).toBe(0);
+    await repo.updateMedicine(medicine.id, { active: true });
+    await repo.updatePerson(person.id, { active: false });
+    expect(await generateDoses(deps)).toBe(0);
+  });
+
+  it('skips an invalid schedule with a warning and still handles the others', async () => {
+    const { repo, deps, warnings } = setup('2026-12-05T00:00:00Z');
+    const { medicine } = await seed(repo, ['08:00']);
+    await repo.createSchedule({
+      medicineId: medicine.id,
+      schedule: { kind: 'fixed', times: ['25:99'] },
+      ladder: { telegramCount: 3, stepWaitMinutes: 20, callEnabled: true },
+    });
+    expect(await generateDoses(deps)).toBe(2);
+    expect(warnings.length).toBe(1);
+  });
+
+  it('skips a person with a bad timezone with a warning', async () => {
+    const { repo, deps, warnings } = setup('2026-12-05T00:00:00Z');
+    await seed(repo, ['08:00'], 'Not/AZone');
+    expect(await generateDoses(deps)).toBe(0);
+    expect(warnings.length).toBe(1);
+  });
+});
+
+describe('regenerateSchedule', () => {
+  it('replaces untouched future doses after the schedule changed', async () => {
+    const { repo, deps } = setup('2026-12-05T00:00:00Z');
+    const { schedule } = await seed(repo, ['08:00']);
+    await generateDoses(deps);
+    await repo.updateSchedule(schedule.id, { schedule: { kind: 'fixed', times: ['09:00'] } });
+    const n = await regenerateSchedule(schedule.id, deps);
+    expect(n).toBe(2);
+    const due = [...repo.doses.values()].map((d) => d.dueAt.toISOString()).sort();
+    expect(due).toEqual(['2026-12-05T05:00:00.000Z', '2026-12-06T05:00:00.000Z']);
+  });
+
+  it('keeps doses that already started', async () => {
+    const { repo, deps } = setup('2026-12-05T00:00:00Z');
+    const { schedule } = await seed(repo, ['08:00']);
+    await generateDoses(deps);
+    const first = [...repo.doses.values()].sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime())[0]!;
+    await repo.updateDose(first.id, { stepIndex: 1 });
+    await regenerateSchedule(schedule.id, deps);
+    expect(repo.doses.has(first.id)).toBe(true);
+  });
+
+  it('only removes, when the schedule is now inactive', async () => {
+    const { repo, deps } = setup('2026-12-05T00:00:00Z');
+    const { schedule } = await seed(repo, ['08:00']);
+    await generateDoses(deps);
+    await repo.updateSchedule(schedule.id, { active: false });
+    expect(await regenerateSchedule(schedule.id, deps)).toBe(0);
+    expect(repo.doses.size).toBe(0);
+  });
+
+  it('returns 0 for an unknown schedule', async () => {
+    const { deps } = setup('2026-12-05T00:00:00Z');
+    expect(await regenerateSchedule('nope', deps)).toBe(0);
+  });
+
+  it('does not generate when the person is inactive', async () => {
+    const { repo, deps } = setup('2026-12-05T00:00:00Z');
+    const { schedule, person } = await seed(repo, ['08:00']);
+    await repo.updatePerson(person.id, { active: false });
+    expect(await regenerateSchedule(schedule.id, deps)).toBe(0);
+  });
+});

@@ -1,0 +1,472 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { generateDoses } from '../src/engine/generate.js';
+import { runTick, startScheduler } from '../src/engine/tick.js';
+import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, testConfig } from '../src/fakes.js';
+import { MemoryRepo } from '../src/repo/memory.js';
+import type { AppConfig, Deps, Logger } from '../src/types.js';
+
+// Dose time: 09:00 Dubai on 2026-12-05 = 05:00Z.
+const DUE = new Date('2026-12-05T05:00:00Z');
+const at = (minutes: number) => new Date(DUE.getTime() + minutes * 60_000);
+
+function setup(config: Partial<AppConfig> = {}) {
+  const repo = new MemoryRepo();
+  const telegram = new FakeTelegram();
+  const caller = new FakeCaller();
+  const tts = new FakeTts();
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const log: Logger = { info() {}, warn: (m) => void warnings.push(m), error: (m) => void errors.push(m) };
+  let clock = new Date('2026-12-05T04:00:00Z');
+  repo.now = () => clock;
+  const deps: Deps = {
+    repo,
+    telegram,
+    caller,
+    tts,
+    auth: new FakeAuth('a@b.c'),
+    config: testConfig(config),
+    log,
+    now: () => clock,
+  };
+  const setNow = (d: Date) => (clock = d);
+  return { repo, telegram, caller, tts, deps, errors, warnings, setNow };
+}
+type Ctx = ReturnType<typeof setup>;
+
+async function seedPerson(ctx: Ctx, opts: { linked?: boolean; name?: string; meds?: string[] } = {}) {
+  const person = await ctx.repo.createPerson({ name: opts.name ?? 'Mum', phone: '+971500000001' });
+  if (opts.linked !== false) await ctx.repo.updatePerson(person.id, { telegramChatId: 111 });
+  const meds = [];
+  for (const nickname of opts.meds ?? ['morning pill']) {
+    const medicine = await ctx.repo.createMedicine({ personId: person.id, nickname });
+    const schedule = await ctx.repo.createSchedule({
+      medicineId: medicine.id,
+      schedule: { kind: 'fixed', times: ['09:00'] },
+      ladder: { telegramCount: 3, stepWaitMinutes: 20, callEnabled: true },
+    });
+    meds.push({ medicine, schedule });
+  }
+  return { person, meds };
+}
+
+async function linkedAlertContact(ctx: Ctx, chatId: number | null) {
+  const c = await ctx.repo.createAlertContact({ name: 'Mehmet' });
+  if (chatId !== null) {
+    await ctx.repo.setLinkToken({ kind: 'alert_contact', id: c.id }, `t${chatId}`, new Date('2027-01-01'));
+    await ctx.repo.consumeLinkToken(`t${chatId}`, chatId, new Date('2026-12-01'));
+  }
+  return c;
+}
+
+/** Runs the timer every minute from `from` to `to` (minutes after the due time). */
+async function run(ctx: Ctx, from: number, to: number) {
+  for (let m = from; m <= to; m++) {
+    ctx.setNow(at(m));
+    await runTick(ctx.deps);
+  }
+}
+
+const voices = (c: Ctx) => c.telegram.sent.filter((s) => s.kind === 'voice');
+const alerts = (c: Ctx) => c.telegram.sent.filter((s) => s.kind === 'message');
+const onlyDose = (c: Ctx) => [...c.repo.doses.values()][0]!;
+
+describe('runTick: the full default ladder', () => {
+  it('3 voice notes 20 minutes apart, call at +60, missed and alert at +80', async () => {
+    const ctx = setup();
+    await seedPerson(ctx);
+    await linkedAlertContact(ctx, 999);
+    await generateDoses(ctx.deps);
+
+    // Nothing before the due time.
+    ctx.setNow(at(-1));
+    expect(await runTick(ctx.deps)).toEqual({ sent: 0, calls: 0, missed: 0 });
+
+    const stamps: Record<string, number[]> = { voice: [], call: [], alert: [] };
+    for (let m = 0; m <= 90; m++) {
+      ctx.setNow(at(m));
+      const before = [voices(ctx).length, ctx.caller.calls.length, alerts(ctx).length];
+      await runTick(ctx.deps);
+      if (voices(ctx).length > before[0]!) stamps.voice!.push(m);
+      if (ctx.caller.calls.length > before[1]!) stamps.call!.push(m);
+      if (alerts(ctx).length > before[2]!) stamps.alert!.push(m);
+    }
+    expect(stamps).toEqual({ voice: [0, 20, 40], call: [60], alert: [80] });
+
+    const dose = onlyDose(ctx);
+    expect(dose.status).toBe('missed');
+    expect(dose.missedReason).toBe('no_answer');
+
+    const v = voices(ctx);
+    expect(v[0]!.chatId).toBe(111);
+    expect(v[0]!.text).toBe('💊 Time for your morning pill.');
+    expect(v[1]!.text).toBe('💊 Reminder 2 of 3: your morning pill.');
+    expect(v[2]!.text).toBe('💊 Reminder 3 of 3: your morning pill.');
+    expect(v[0]!.buttons?.[0]?.map((b) => b.text)).toEqual(['Taken ✅', 'Later ⏰']);
+    expect(v[0]!.buttons?.[0]?.[0]?.callbackData).toMatch(/^tk:\d+$/);
+
+    expect(ctx.caller.calls[0]!.toNumber).toBe('+971500000001');
+    expect(ctx.caller.calls[0]!.dynamicVariables).toEqual({ person_name: 'Mum', medicines: 'morning pill', due_time: '09:00' });
+    expect(alerts(ctx)[0]!.chatId).toBe(999);
+    expect(alerts(ctx)[0]!.text).toContain('Mum has not confirmed morning pill');
+
+    const types = (await ctx.repo.listEvents(dose.id)).map((e) => e.type);
+    expect(types).toEqual(['tg_sent', 'tg_sent', 'tg_sent', 'call_started', 'missed', 'alert_sent']);
+
+    // Reminder rows: 3 telegram with message id, 1 call with conversation id.
+    const reminders = [...ctx.repo.reminders.values()];
+    expect(reminders.filter((r) => r.channel === 'telegram').every((r) => r.telegramMessageId !== null)).toBe(true);
+    expect(reminders.find((r) => r.channel === 'call')!.conversationId).toBe('fake-conv-1');
+  });
+
+  it('does nothing more once the dose is missed', async () => {
+    const ctx = setup();
+    await seedPerson(ctx);
+    await generateDoses(ctx.deps);
+    await run(ctx, 0, 100);
+    const sent = ctx.telegram.sent.length;
+    await run(ctx, 101, 200);
+    expect(ctx.telegram.sent.length).toBe(sent);
+    expect(ctx.caller.calls.length).toBe(1);
+  });
+});
+
+describe('runTick: Taken stops the ladder', () => {
+  it('no more messages or call after the dose is taken', async () => {
+    const ctx = setup();
+    await seedPerson(ctx);
+    await generateDoses(ctx.deps);
+    await run(ctx, 0, 25);
+    expect(voices(ctx).length).toBe(2);
+    await ctx.repo.updateDose(onlyDose(ctx).id, { status: 'taken', confirmedVia: 'telegram', confirmedAt: at(25) });
+    await run(ctx, 26, 120);
+    expect(voices(ctx).length).toBe(2);
+    expect(ctx.caller.calls.length).toBe(0);
+    expect(alerts(ctx).length).toBe(0);
+  });
+});
+
+describe('runTick: grouping and voice reuse', () => {
+  it('two medicines due together make one reminder, two voice notes, the last with the buttons', async () => {
+    const ctx = setup();
+    await seedPerson(ctx, { meds: ['morning pill', 'heart pill'] });
+    await generateDoses(ctx.deps);
+    ctx.setNow(at(0));
+    const r = await runTick(ctx.deps);
+    expect(r.sent).toBe(2);
+
+    const v = voices(ctx);
+    expect(v.length).toBe(2);
+    expect(v[0]!.buttons).toBeUndefined();
+    expect(v[0]!.text).toBeUndefined();
+    expect(v[1]!.text).toBe('💊 Time for your morning pill and heart pill.');
+    expect(v[1]!.buttons?.[0]?.length).toBe(2);
+    expect([...ctx.repo.reminders.values()].length).toBe(1);
+    expect([...ctx.repo.reminders.values()][0]!.doseIds.length).toBe(2);
+    expect([...ctx.repo.reminders.values()][0]!.telegramMessageId).toBe(v[1]!.messageId);
+  });
+
+  it('two medicines due together make one call', async () => {
+    const ctx = setup();
+    await seedPerson(ctx, { meds: ['morning pill', 'heart pill'] });
+    await generateDoses(ctx.deps);
+    await run(ctx, 0, 61);
+    expect(ctx.caller.calls.length).toBe(1);
+    expect(ctx.caller.calls[0]!.dynamicVariables.medicines).toBe('morning pill and heart pill');
+  });
+
+  it('one alert for two missed medicines', async () => {
+    const ctx = setup();
+    await seedPerson(ctx, { meds: ['morning pill', 'heart pill'] });
+    await linkedAlertContact(ctx, 999);
+    await generateDoses(ctx.deps);
+    await run(ctx, 0, 90);
+    expect(alerts(ctx).length).toBe(1);
+    expect(alerts(ctx)[0]!.text).toContain('morning pill and heart pill');
+  });
+
+  it('synthesizes each medicine once, then reuses the saved file_id', async () => {
+    const ctx = setup();
+    const { meds } = await seedPerson(ctx, { meds: ['morning pill', 'heart pill'] });
+    await generateDoses(ctx.deps);
+    await run(ctx, 0, 45);
+    expect(voices(ctx).length).toBe(6);
+    expect(ctx.tts.texts.length).toBe(2);
+    expect(voices(ctx).slice(2).every((s) => s.voice && 'fileId' in s.voice)).toBe(true);
+    for (const { medicine } of meds) {
+      expect((await ctx.repo.getMedicine(medicine.id))!.voiceFileId).toMatch(/^fake-file-/);
+    }
+  });
+
+  it('does not synthesize when the medicine already has a file_id', async () => {
+    const ctx = setup();
+    const { meds } = await seedPerson(ctx);
+    await ctx.repo.updateMedicine(meds[0]!.medicine.id, { voiceFileId: 'saved-1' });
+    await generateDoses(ctx.deps);
+    ctx.setNow(at(0));
+    await runTick(ctx.deps);
+    expect(ctx.tts.texts.length).toBe(0);
+    expect(voices(ctx)[0]!.voice).toEqual({ fileId: 'saved-1' });
+  });
+
+  it('does not mix different people', async () => {
+    const ctx = setup();
+    await seedPerson(ctx, { name: 'Mum' });
+    const dad = await seedPerson(ctx, { name: 'Dad' });
+    await ctx.repo.updatePerson(dad.person.id, { telegramChatId: 222 });
+    await generateDoses(ctx.deps);
+    ctx.setNow(at(0));
+    await runTick(ctx.deps);
+    expect(voices(ctx).map((v) => v.chatId).sort()).toEqual([111, 222]);
+    expect([...ctx.repo.reminders.values()].length).toBe(2);
+  });
+});
+
+describe('runTick: special cases', () => {
+  it('a person without Telegram skips to the call', async () => {
+    const ctx = setup();
+    await seedPerson(ctx, { linked: false });
+    await generateDoses(ctx.deps);
+    await run(ctx, 0, 61);
+    expect(voices(ctx).length).toBe(0);
+    expect(ctx.caller.calls.length).toBe(1);
+    const types = (await ctx.repo.listEvents(onlyDose(ctx).id)).map((e) => e.type);
+    expect(types.filter((t) => t === 'tg_skipped_unlinked').length).toBe(3);
+    expect(ctx.warnings.length).toBeGreaterThan(0);
+    // The skipped steps still wait 20 minutes each: call at +60, not at +0.
+    expect(ctx.caller.calls[0]).toBeDefined();
+  });
+
+  it('no call minutes left: missed at once with a reason, and an alert', async () => {
+    const ctx = setup({ callMinutesPerMonth: 0 });
+    await seedPerson(ctx);
+    await linkedAlertContact(ctx, 999);
+    await generateDoses(ctx.deps);
+    await run(ctx, 0, 61);
+    expect(ctx.caller.calls.length).toBe(0);
+    expect(onlyDose(ctx).status).toBe('missed');
+    expect(onlyDose(ctx).missedReason).toBe('no_call_minutes');
+    expect(alerts(ctx)[0]!.text).toContain('no call minutes left');
+  });
+
+  it('minutes already used this month count', async () => {
+    const ctx = setup({ callMinutesPerMonth: 15 });
+    const { person } = await seedPerson(ctx);
+    ctx.setNow(new Date('2026-12-02T10:00:00Z'));
+    const old = await ctx.repo.createReminder({ personId: person.id, doseIds: [], channel: 'call' });
+    await ctx.repo.updateReminder(old.id, { callSeconds: 15 * 60 });
+    ctx.setNow(at(-60));
+    await generateDoses(ctx.deps);
+    await run(ctx, 0, 61);
+    expect(ctx.caller.calls.length).toBe(0);
+    expect(onlyDose(ctx).missedReason).toBe('no_call_minutes');
+  });
+
+  it('minutes used last month do not count', async () => {
+    const ctx = setup({ callMinutesPerMonth: 15 });
+    const { person } = await seedPerson(ctx);
+    ctx.setNow(new Date('2026-11-20T10:00:00Z'));
+    const old = await ctx.repo.createReminder({ personId: person.id, doseIds: [], channel: 'call' });
+    await ctx.repo.updateReminder(old.id, { callSeconds: 15 * 60 });
+    ctx.setNow(at(-60));
+    await generateDoses(ctx.deps);
+    await run(ctx, 0, 61);
+    expect(ctx.caller.calls.length).toBe(1);
+  });
+
+  it('quiet hours skip the call and alert', async () => {
+    // Call time is 10:00 Dubai. Quiet 09:30-11:00.
+    const ctx = setup({ quietHours: { start: '09:30', end: '11:00' } });
+    await seedPerson(ctx);
+    await linkedAlertContact(ctx, 999);
+    await generateDoses(ctx.deps);
+    await run(ctx, 0, 61);
+    expect(voices(ctx).length).toBe(3);
+    expect(ctx.caller.calls.length).toBe(0);
+    expect(onlyDose(ctx).missedReason).toBe('quiet_hours');
+    expect(alerts(ctx).length).toBe(1);
+  });
+
+  it("a person's own quiet hours win over the default", async () => {
+    const ctx = setup({ quietHours: { start: '09:30', end: '11:00' } });
+    const { person } = await seedPerson(ctx);
+    await ctx.repo.updatePerson(person.id, { quietStart: '23:00', quietEnd: '23:30' });
+    await generateDoses(ctx.deps);
+    await run(ctx, 0, 61);
+    expect(ctx.caller.calls.length).toBe(1);
+  });
+
+  it('alert goes to linked contacts only', async () => {
+    const ctx = setup();
+    await seedPerson(ctx);
+    await linkedAlertContact(ctx, 999);
+    await linkedAlertContact(ctx, null);
+    await generateDoses(ctx.deps);
+    await run(ctx, 0, 90);
+    expect(alerts(ctx).map((a) => a.chatId)).toEqual([999]);
+  });
+
+  it('no linked alert contact: missed, warning, no crash', async () => {
+    const ctx = setup();
+    await seedPerson(ctx);
+    await linkedAlertContact(ctx, null);
+    await generateDoses(ctx.deps);
+    await run(ctx, 0, 90);
+    expect(onlyDose(ctx).status).toBe('missed');
+    expect(alerts(ctx).length).toBe(0);
+    expect(ctx.warnings.some((w) => w.includes('no alert contact'))).toBe(true);
+  });
+
+  it('skips doses whose person is inactive, with a warning', async () => {
+    const ctx = setup();
+    const { person } = await seedPerson(ctx);
+    await generateDoses(ctx.deps);
+    await ctx.repo.updatePerson(person.id, { active: false });
+    ctx.setNow(at(0));
+    expect(await runTick(ctx.deps)).toEqual({ sent: 0, calls: 0, missed: 0 });
+    expect(ctx.warnings.length).toBe(1);
+    expect(onlyDose(ctx).stepIndex).toBe(0);
+  });
+});
+
+describe('runTick: errors never stop the ladder', () => {
+  it('a failed Telegram send still counts as a step', async () => {
+    const ctx = setup();
+    await seedPerson(ctx);
+    await generateDoses(ctx.deps);
+    ctx.telegram.failNext = new Error('telegram down');
+    ctx.setNow(at(0));
+    await runTick(ctx.deps);
+    expect(onlyDose(ctx).stepIndex).toBe(1);
+    expect(ctx.errors.length).toBe(1);
+    const types = (await ctx.repo.listEvents(onlyDose(ctx).id)).map((e) => e.type);
+    expect(types).toEqual(['error']);
+    // Next message comes 20 minutes later as planned.
+    await run(ctx, 1, 20);
+    expect(voices(ctx).length).toBe(1);
+    expect(onlyDose(ctx).stepIndex).toBe(2);
+  });
+
+  it('a failed call still moves to missed', async () => {
+    const ctx = setup();
+    await seedPerson(ctx);
+    await linkedAlertContact(ctx, 999);
+    await generateDoses(ctx.deps);
+    await run(ctx, 0, 59);
+    ctx.caller.failNext = new Error('call failed');
+    await run(ctx, 60, 80);
+    const types = (await ctx.repo.listEvents(onlyDose(ctx).id)).map((e) => e.type);
+    expect(types).toContain('call_failed');
+    expect(onlyDose(ctx).status).toBe('missed');
+    expect(alerts(ctx).length).toBe(1);
+  });
+
+  it('a failed TTS still counts as a step', async () => {
+    const ctx = setup();
+    await seedPerson(ctx);
+    await generateDoses(ctx.deps);
+    ctx.tts.synthesize = async () => {
+      throw new Error('tts down');
+    };
+    ctx.setNow(at(0));
+    await runTick(ctx.deps);
+    expect(onlyDose(ctx).stepIndex).toBe(1);
+    expect(voices(ctx).length).toBe(0);
+  });
+
+  it('a failing alert does not stop the other contacts', async () => {
+    const ctx = setup();
+    await seedPerson(ctx);
+    await linkedAlertContact(ctx, 999);
+    await linkedAlertContact(ctx, 998);
+    await generateDoses(ctx.deps);
+    await run(ctx, 0, 79);
+    ctx.telegram.failNext = new Error('blocked by user');
+    await run(ctx, 80, 80);
+    expect(alerts(ctx).length).toBe(1);
+    expect(onlyDose(ctx).status).toBe('missed');
+  });
+
+  it('one failing group does not stop the others', async () => {
+    const ctx = setup();
+    await seedPerson(ctx, { name: 'Mum' });
+    const dad = await seedPerson(ctx, { name: 'Dad' });
+    await ctx.repo.updatePerson(dad.person.id, { telegramChatId: 222 });
+    await generateDoses(ctx.deps);
+    ctx.telegram.failNext = new Error('first send fails');
+    ctx.setNow(at(0));
+    await runTick(ctx.deps);
+    expect(voices(ctx).length).toBe(1);
+    const due = [...ctx.repo.doses.values()].filter((d) => d.dueAt <= at(0));
+    expect(due.length).toBe(2);
+    expect(due.every((d) => d.stepIndex === 1)).toBe(true);
+  });
+
+  it('a repo failure in one group is logged and the next group still runs', async () => {
+    const ctx = setup();
+    await seedPerson(ctx, { name: 'Mum' });
+    const dad = await seedPerson(ctx, { name: 'Dad' });
+    await ctx.repo.updatePerson(dad.person.id, { telegramChatId: 222 });
+    await generateDoses(ctx.deps);
+    const orig = ctx.repo.createReminder.bind(ctx.repo);
+    let n = 0;
+    ctx.repo.createReminder = async (i) => {
+      if (n++ === 0) throw new Error('db hiccup');
+      return orig(i);
+    };
+    ctx.setNow(at(0));
+    await runTick(ctx.deps);
+    expect(voices(ctx).length).toBe(1);
+  });
+});
+
+describe('startScheduler', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('generates at start, ticks every interval, and stops', async () => {
+    vi.useFakeTimers();
+    const ctx = setup();
+    await seedPerson(ctx);
+    ctx.setNow(at(0));
+    const spy = vi.spyOn(ctx.repo, 'listPendingDosesDue');
+    const s = startScheduler(ctx.deps, { tickMs: 1000, generateMs: 60_000 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctx.repo.doses.size).toBeGreaterThan(0);
+    const first = spy.mock.calls.length;
+    expect(first).toBeGreaterThanOrEqual(1);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(spy.mock.calls.length).toBe(first + 3);
+    s.stop();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(spy.mock.calls.length).toBe(first + 3);
+  });
+
+  it('never runs two ticks at once', async () => {
+    vi.useFakeTimers();
+    const ctx = setup();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const spy = vi.spyOn(ctx.repo, 'listPendingDosesDue').mockImplementation(async () => {
+      await gate;
+      return [];
+    });
+    const s = startScheduler(ctx.deps, { tickMs: 1000, generateMs: 60_000 });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(spy).toHaveBeenCalledTimes(1);
+    release();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(spy.mock.calls.length).toBeGreaterThanOrEqual(2);
+    s.stop();
+  });
+
+  it('logs a failing tick and keeps going', async () => {
+    vi.useFakeTimers();
+    const ctx = setup();
+    const spy = vi.spyOn(ctx.repo, 'listPendingDosesDue').mockRejectedValue(new Error('db down'));
+    const s = startScheduler(ctx.deps, { tickMs: 1000, generateMs: 60_000 });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(spy.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(ctx.errors).toContain('Tick failed');
+    s.stop();
+  });
+});

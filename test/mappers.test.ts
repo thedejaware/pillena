@@ -1,0 +1,201 @@
+import { describe, expect, it } from 'vitest';
+import {
+  alertContactFromRow,
+  doseFromRow,
+  dosePatchToRow,
+  eventFromRow,
+  medicineFromRow,
+  medicinePatchToRow,
+  newScheduleToRow,
+  personFromRow,
+  personPatchToRow,
+  reminderFromRow,
+  reminderPatchToRow,
+  scheduleFromRow,
+  schedulePatchToRow,
+} from '../src/repo/mappers.js';
+
+describe('mappers', () => {
+  it('person: maps columns, trims time to HH:MM, bigint to number', () => {
+    expect(
+      personFromRow({
+        id: 'p1',
+        name: 'Mum',
+        phone: '+9715',
+        telegram_chat_id: '123456789012',
+        timezone: 'Asia/Dubai',
+        quiet_start: '22:00:00',
+        quiet_end: '08:00:00',
+        active: true,
+      }),
+    ).toEqual({ id: 'p1', name: 'Mum', phone: '+9715', telegramChatId: 123456789012, timezone: 'Asia/Dubai', quietStart: '22:00', quietEnd: '08:00', active: true });
+    expect(personFromRow({ id: 'p', name: 'x', phone: '1', telegram_chat_id: null, timezone: 'UTC', quiet_start: null, quiet_end: null, active: false })).toMatchObject({
+      telegramChatId: null,
+      quietStart: null,
+      quietEnd: null,
+    });
+  });
+
+  it('person patch: only the given keys, snake_case, null kept, undefined dropped', () => {
+    expect(personPatchToRow({ telegramChatId: 5, quietStart: null, name: undefined })).toEqual({ telegram_chat_id: 5, quiet_start: null });
+    expect(personPatchToRow({})).toEqual({});
+  });
+
+  it('alert contact and medicine', () => {
+    expect(alertContactFromRow({ id: 'a', name: 'M', telegram_chat_id: null })).toEqual({ id: 'a', name: 'M', telegramChatId: null });
+    expect(medicineFromRow({ id: 'm', person_id: 'p', nickname: 'n', note: null, voice_file_id: 'f', active: true })).toEqual({
+      id: 'm',
+      personId: 'p',
+      nickname: 'n',
+      note: null,
+      voiceFileId: 'f',
+      active: true,
+    });
+    expect(medicinePatchToRow({ voiceFileId: 'x', note: null })).toEqual({ voice_file_id: 'x', note: null });
+  });
+
+  it('fixed schedule row: times as time[] with seconds', () => {
+    const r = scheduleFromRow({
+      id: 's',
+      medicine_id: 'm',
+      kind: 'fixed',
+      times: ['08:00:00', '20:30:00'],
+      every_hours: null,
+      window_start: null,
+      window_end: null,
+      telegram_count: 3,
+      step_wait_minutes: 20,
+      call_enabled: true,
+      active: true,
+    });
+    expect(r).toEqual({
+      id: 's',
+      medicineId: 'm',
+      schedule: { kind: 'fixed', times: ['08:00', '20:30'] },
+      ladder: { telegramCount: 3, stepWaitMinutes: 20, callEnabled: true },
+      active: true,
+    });
+  });
+
+  it('interval schedule row: numeric every_hours may arrive as a string', () => {
+    const r = scheduleFromRow({
+      id: 's',
+      medicine_id: 'm',
+      kind: 'interval',
+      times: null,
+      every_hours: '4.5',
+      window_start: '06:00:00',
+      window_end: '22:00:00',
+      telegram_count: 4,
+      step_wait_minutes: 15,
+      call_enabled: false,
+      active: false,
+    });
+    expect(r.schedule).toEqual({ kind: 'interval', everyHours: 4.5, windowStart: '06:00', windowEnd: '22:00' });
+    expect(r.ladder).toEqual({ telegramCount: 4, stepWaitMinutes: 15, callEnabled: false });
+  });
+
+  it('new schedule to row: clears the columns of the other kind', () => {
+    expect(
+      newScheduleToRow({ medicineId: 'm', schedule: { kind: 'fixed', times: ['08:00'] }, ladder: { telegramCount: 3, stepWaitMinutes: 20, callEnabled: true } }),
+    ).toEqual({
+      medicine_id: 'm',
+      kind: 'fixed',
+      times: ['08:00'],
+      every_hours: null,
+      window_start: null,
+      window_end: null,
+      telegram_count: 3,
+      step_wait_minutes: 20,
+      call_enabled: true,
+      active: true,
+    });
+    expect(
+      newScheduleToRow({
+        medicineId: 'm',
+        schedule: { kind: 'interval', everyHours: 6, windowStart: '06:00', windowEnd: '22:00' },
+        ladder: { telegramCount: 3, stepWaitMinutes: 20, callEnabled: true },
+        active: false,
+      }),
+    ).toMatchObject({ kind: 'interval', times: null, every_hours: 6, window_start: '06:00', window_end: '22:00', active: false });
+  });
+
+  it('schedule patch: schedule, ladder and active are independent', () => {
+    expect(schedulePatchToRow({ active: false })).toEqual({ active: false });
+    expect(schedulePatchToRow({ ladder: { telegramCount: 5, stepWaitMinutes: 10, callEnabled: false } })).toEqual({
+      telegram_count: 5,
+      step_wait_minutes: 10,
+      call_enabled: false,
+    });
+    expect(schedulePatchToRow({ schedule: { kind: 'fixed', times: ['09:00'] } })).toEqual({
+      kind: 'fixed',
+      times: ['09:00'],
+      every_hours: null,
+      window_start: null,
+      window_end: null,
+    });
+    expect(schedulePatchToRow({})).toEqual({});
+  });
+
+  it('dose row and patch: dates as ISO strings', () => {
+    const dose = doseFromRow({
+      id: 'd',
+      schedule_id: 's',
+      medicine_id: 'm',
+      person_id: 'p',
+      due_at: '2026-12-05T05:00:00+00:00',
+      status: 'pending',
+      step_index: 1,
+      last_step_at: '2026-12-05T05:00:30.123+00:00',
+      confirmed_via: null,
+      confirmed_at: null,
+      late: false,
+      missed_reason: null,
+    });
+    expect(dose.dueAt).toEqual(new Date('2026-12-05T05:00:00Z'));
+    expect(dose.lastStepAt).toEqual(new Date('2026-12-05T05:00:30.123Z'));
+    expect(dose).toMatchObject({ stepIndex: 1, confirmedVia: null, confirmedAt: null, missedReason: null });
+    expect(dosePatchToRow({ stepIndex: 2, lastStepAt: new Date('2026-12-05T05:20:00Z'), confirmedAt: null, missedReason: 'quiet_hours' })).toEqual({
+      step_index: 2,
+      last_step_at: '2026-12-05T05:20:00.000Z',
+      confirmed_at: null,
+      missed_reason: 'quiet_hours',
+    });
+  });
+
+  it('reminder row and patch; bigint ids become numbers', () => {
+    const r = reminderFromRow({
+      id: '12',
+      person_id: 'p',
+      dose_ids: ['d1', 'd2'],
+      channel: 'call',
+      telegram_chat_id: null,
+      telegram_message_id: '99',
+      conversation_id: 'c',
+      call_seconds: 42,
+      created_at: '2026-12-05T05:00:00+00:00',
+    });
+    expect(r).toEqual({
+      id: 12,
+      personId: 'p',
+      doseIds: ['d1', 'd2'],
+      channel: 'call',
+      telegramChatId: null,
+      telegramMessageId: 99,
+      conversationId: 'c',
+      callSeconds: 42,
+      createdAt: new Date('2026-12-05T05:00:00Z'),
+    });
+    expect(reminderPatchToRow({ callSeconds: 10, conversationId: 'x' })).toEqual({ call_seconds: 10, conversation_id: 'x' });
+  });
+
+  it('event row', () => {
+    expect(eventFromRow({ id: '3', dose_id: null, type: 'tg_linked', payload: null, created_at: '2026-12-05T05:00:00Z' })).toEqual({
+      id: 3,
+      doseId: null,
+      type: 'tg_linked',
+      payload: null,
+      createdAt: new Date('2026-12-05T05:00:00Z'),
+    });
+  });
+});
