@@ -178,4 +178,12 @@ Usage assumed: 2 doses per day. Most doses close on Telegram. About 5–15 calls
   - `src/domain/group.ts`: same person + same step → one message, one call or one alert.
   - `supabase/migrations/20261204000000_init.sql`: written, **not run yet** (needs the Supabase project).
 - 2026-12-04: `QUIET_HOURS` variable added (`src/config.ts`, 41 tests). OpenAI dropped: voice notes use ElevenLabs text-to-speech, so one account fewer and the same voice as the call.
-- Next: Telegram bot (webhook, linking, voice note + buttons), then the timer.
+- 2026-12-04, while Mehmet was at the gym: **everything in v1 is built** with fakes (no account needed yet). 245 tests.
+  - Telegram bot: webhook with secret, deep-link linking, voice notes with Taken/Later buttons, late "Taken" alert.
+  - ElevenLabs: outbound call, voice notes (text-to-speech), post-call webhook with signature check. Agent setup guide: docs/ELEVENLABS-AGENT.md.
+  - Engine: doses for today + tomorrow (every hour), ladder every minute, grouping, alerts.
+  - Supabase repo + contract tests (Supabase run still to do, needs the project).
+  - Admin page (React, phone-first): Today, People, medicines + schedules, Alerts, Settings/tests.
+  - Dev mode: `npm run dev` runs everything on the laptop with fake Telegram/calls and demo data.
+  - Deploy steps: docs/DEPLOY.md.
+- Next (needs Mehmet's accounts): run the migration, deploy to Railway, set webhooks, first test on Mehmet's phone.

@@ -16,6 +16,8 @@
 1. supabase.com → New project. Name: `pillena`. Free plan.
 2. Region: near Dubai (for example Mumbai). Save the database password.
 3. Copy: **Project URL** → `SUPABASE_URL`, **secret / service_role key** → `SUPABASE_SERVICE_KEY`, **anon / publishable key** → `SUPABASE_ANON_KEY`.
+4. Authentication → Users → **Add user** → your email. This is the only login for the admin page (`ADMIN_EMAIL`).
+5. Authentication → Email Templates → Magic Link: add the line `Your code: {{ .Token }}`. You log in with this 6-digit code.
 
 ### 3. Quiet hours (no account needed)
 - In `.env` (and later in Railway), set `QUIET_HOURS=22:00-08:00`. Use `off` for none.
@@ -33,12 +35,12 @@
 1. elevenlabs.io → sign up, **free plan**.
 2. Agents → Phone numbers → **Import from Twilio**: paste the US number, Account SID and Auth Token.
 3. Profile → API keys → new key → `ELEVENLABS_API_KEY`. It is used for the call and for the voice notes.
-4. I will give you the agent prompt and settings. I can create the agent with your key.
+4. Create the agent: follow [ELEVENLABS-AGENT.md](ELEVENLABS-AGENT.md). It also says where to find `ELEVENLABS_AGENT_ID`, `ELEVENLABS_PHONE_NUMBER_ID`, `ELEVENLABS_VOICE_ID` and the webhook secret.
 
 ## Do at deploy (evening 3)
 
 ### 6. Railway
-- Nothing to create now. I will set up the service. You paste the keys into Railway variables yourself.
+- Follow [DEPLOY.md](DEPLOY.md). You paste the keys into Railway variables yourself.
 
 ## Ask your wife
 - Is it OK that a bot messages and calls her?
