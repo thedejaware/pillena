@@ -35,8 +35,13 @@ describe('nextLine', () => {
     expect(nextLine(every2, '2026-12-05')).toBe('Next: 05/12, 07/12, 09/12');
     expect(nextLine(every2, '2026-12-06')).toBe('Next: 07/12, 09/12, 11/12');
   });
-  it('before the start date', () => {
-    expect(nextLine({ ...cycle, startDate: '2026-12-26' }, '2026-12-05')).toBe('Starts 26/12');
+  it('every N days, before the start date: the first three taking days from the start', () => {
+    expect(nextLine({ ...every2, startDate: '2026-12-07' }, '2026-12-05')).toBe('Next: 07/12, 09/12, 11/12');
+  });
+  it('cycle, before the start date: the first block and break', () => {
+    expect(nextLine({ ...cycle, startDate: '2026-12-26' }, '2026-12-05')).toBe(
+      'Next: starts 26/12 · on until 15/01 · break 16/01 to 22/01 · next block 23/01',
+    );
   });
   it('numbers out of range give no line instead of crashing the page', () => {
     expect(() => nextLine({ ...every2, everyDays: 0 }, '2026-12-05')).not.toThrow();

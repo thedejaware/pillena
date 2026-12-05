@@ -42,9 +42,11 @@ export function daysSummary(rule: DayRule): string {
 /** What comes next, from `today` ("YYYY-MM-DD"), so a wrong start date is easy to spot. Empty for daily. */
 export function nextLine(rule: DayRule, today: string): string {
   if (rule.kind === 'daily' || !inRange(rule)) return '';
-  const t = dayNumber(today);
-  const n = t - dayNumber(rule.startDate);
-  if (n < 0) return `Starts ${dm(rule.startDate)}`;
+  const start = dayNumber(rule.startDate);
+  // Before the start date, preview from the start date itself.
+  const beforeStart = dayNumber(today) < start;
+  const t = beforeStart ? start : dayNumber(today);
+  const n = t - start;
   if (rule.kind === 'every_n_days') {
     const first = t + ((rule.everyDays - (n % rule.everyDays)) % rule.everyDays);
     return `Next: ${[0, 1, 2].map((i) => dm(fromDayNumber(first + i * rule.everyDays))).join(', ')}`;
@@ -55,7 +57,8 @@ export function nextLine(rule: DayRule, today: string): string {
   const breakEnd = nextBlock - 1;
   if (pos < rule.onDays) {
     const lastOn = t + (rule.onDays - 1 - pos);
-    return `Next: on until ${dm(fromDayNumber(lastOn))} · break ${dm(fromDayNumber(lastOn + 1))} to ${dm(fromDayNumber(breakEnd))} · next block ${dm(fromDayNumber(nextBlock))}`;
+    const starts = beforeStart ? `starts ${dm(rule.startDate)} · ` : '';
+    return `Next: ${starts}on until ${dm(fromDayNumber(lastOn))} · break ${dm(fromDayNumber(lastOn + 1))} to ${dm(fromDayNumber(breakEnd))} · next block ${dm(fromDayNumber(nextBlock))}`;
   }
   return `Next: break until ${dm(fromDayNumber(breakEnd))} · next block ${dm(fromDayNumber(nextBlock))}`;
 }
