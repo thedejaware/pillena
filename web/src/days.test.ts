@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { daysSummary, isTakingDay, nextLine } from './days';
+import type { DayRule } from './types';
+
+const cycle: DayRule = { kind: 'cycle', onDays: 21, offDays: 7, startDate: '2026-11-28' };
+const every2: DayRule = { kind: 'every_n_days', everyDays: 2, startDate: '2026-12-05' };
+
+describe('isTakingDay (web copy)', () => {
+  it('matches the server rule', () => {
+    expect(isTakingDay(cycle, '2026-12-18')).toBe(true);
+    expect(isTakingDay(cycle, '2026-12-19')).toBe(false);
+    expect(isTakingDay(cycle, '2026-12-26')).toBe(true);
+    expect(isTakingDay(every2, '2026-12-06')).toBe(false);
+    expect(isTakingDay(every2, '2026-12-04')).toBe(false);
+    expect(isTakingDay({ kind: 'daily' }, '2026-12-04')).toBe(true);
+  });
+});
+
+describe('daysSummary', () => {
+  it('one short line per rule', () => {
+    expect(daysSummary({ kind: 'daily' })).toBe('Every day');
+    expect(daysSummary(every2)).toBe('Every 2 days from 05/12');
+    expect(daysSummary(cycle)).toBe('21 days on, 7 off from 28/11');
+  });
+});
+
+describe('nextLine', () => {
+  it('cycle, inside a block', () => {
+    expect(nextLine(cycle, '2026-12-05')).toBe('Next: on until 18/12 · break 19/12 to 25/12 · next block 26/12');
+  });
+  it('cycle, during a break', () => {
+    expect(nextLine(cycle, '2026-12-20')).toBe('Next: break until 25/12 · next block 26/12');
+  });
+  it('every N days: the next three taking days', () => {
+    expect(nextLine(every2, '2026-12-05')).toBe('Next: 05/12, 07/12, 09/12');
+    expect(nextLine(every2, '2026-12-06')).toBe('Next: 07/12, 09/12, 11/12');
+  });
+  it('before the start date', () => {
+    expect(nextLine({ ...cycle, startDate: '2026-12-26' }, '2026-12-05')).toBe('Starts 26/12');
+  });
+  it('daily: no line', () => {
+    expect(nextLine({ kind: 'daily' }, '2026-12-05')).toBe('');
+  });
+});

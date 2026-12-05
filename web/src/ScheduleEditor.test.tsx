@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ScheduleEditor } from './ScheduleEditor';
 import { planSummary } from './plan';
-import type { Ladder, Schedule } from './types';
+import type { DayRule, Ladder, Schedule } from './types';
 
 afterEach(cleanup);
 
@@ -74,6 +74,7 @@ describe('ScheduleEditor', () => {
     expect(onSave).toHaveBeenCalledWith(
       { kind: 'fixed', times: ['08:30'] },
       { telegramCount: 3, stepWaitMinutes: 20, callEnabled: true },
+      { kind: 'daily' },
     );
   });
 
@@ -105,7 +106,7 @@ describe('ScheduleEditor', () => {
     expect(wait.value).toBe('10');
     expect(screen.getByText('3 Telegram messages, 10 min apart, then a call at +30 min')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Save schedule' }));
-    expect(onSave).toHaveBeenCalledWith({ kind: 'fixed', times: ['09:00'] }, { telegramCount: 3, stepWaitMinutes: 10, callEnabled: true });
+    expect(onSave).toHaveBeenCalledWith({ kind: 'fixed', times: ['09:00'] }, { telegramCount: 3, stepWaitMinutes: 10, callEnabled: true }, { kind: 'daily' });
   });
 
   it('an empty wait gives a clear message and does not save', async () => {
@@ -130,6 +131,72 @@ describe('ScheduleEditor', () => {
     expect(every.value).toBe('6');
     await user.click(screen.getByRole('button', { name: 'Save schedule' }));
     expect(onSave.mock.calls[0]![0]).toMatchObject({ kind: 'interval', everyHours: 6 });
+  });
+
+  it('saves "every day" by default', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(async (_s: Schedule, _l: Ladder, _d: DayRule) => {});
+    render(<ScheduleEditor onSave={onSave} onCancel={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+    expect(onSave.mock.calls[0]![2]).toEqual({ kind: 'daily' });
+  });
+
+  it('saves a 21 on / 7 off cycle with its start date', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(async (_s: Schedule, _l: Ladder, _d: DayRule) => {});
+    render(<ScheduleEditor onSave={onSave} onCancel={vi.fn()} />);
+    await user.click(screen.getByRole('radio', { name: 'Days on, days off' }));
+    const on = screen.getByLabelText('Days on');
+    await user.clear(on);
+    await user.type(on, '21');
+    const off = screen.getByLabelText('Days off');
+    await user.clear(off);
+    await user.type(off, '7');
+    fireEvent.change(screen.getByLabelText('Starting on'), { target: { value: '2026-11-28' } });
+    expect(screen.getByText(/^Next: |^Starts /)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+    expect(onSave.mock.calls[0]![2]).toEqual({ kind: 'cycle', onDays: 21, offDays: 7, startDate: '2026-11-28' });
+  });
+
+  it('saves every 3 days', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(async (_s: Schedule, _l: Ladder, _d: DayRule) => {});
+    render(<ScheduleEditor onSave={onSave} onCancel={vi.fn()} />);
+    await user.click(screen.getByRole('radio', { name: 'Every N days' }));
+    const every = screen.getByLabelText('Every (days)');
+    await user.clear(every);
+    await user.type(every, '3');
+    fireEvent.change(screen.getByLabelText('Starting on'), { target: { value: '2026-12-05' } });
+    await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+    expect(onSave.mock.calls[0]![2]).toEqual({ kind: 'every_n_days', everyDays: 3, startDate: '2026-12-05' });
+  });
+
+  it('an empty number of days gives a clear message', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(async (_s: Schedule, _l: Ladder, _d: DayRule) => {});
+    render(<ScheduleEditor onSave={onSave} onCancel={vi.fn()} />);
+    await user.click(screen.getByRole('radio', { name: 'Every N days' }));
+    await user.clear(screen.getByLabelText('Every (days)'));
+    await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter the number of days.');
+  });
+
+  it('loads an existing cycle rule', () => {
+    render(
+      <ScheduleEditor
+        initial={{
+          schedule: { kind: 'fixed', times: ['09:00'] },
+          ladder: { telegramCount: 3, stepWaitMinutes: 20, callEnabled: true },
+          days: { kind: 'cycle', onDays: 21, offDays: 7, startDate: '2026-11-28' },
+        }}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('radio', { name: 'Days on, days off' })).toBeChecked();
+    expect((screen.getByLabelText('Days on') as HTMLInputElement).value).toBe('21');
+    expect((screen.getByLabelText('Starting on') as HTMLInputElement).value).toBe('2026-11-28');
   });
 
   it('loads an existing schedule', () => {

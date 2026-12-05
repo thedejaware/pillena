@@ -1,10 +1,12 @@
 import { useState } from 'react';
+import { nextLine } from './days';
 import { DEFAULT_LADDER, MAX_TELEGRAM, MIN_TELEGRAM, planSummary } from './plan';
-import type { Ladder, Schedule } from './types';
+import { todayLocal } from './Today';
+import type { DayRule, Ladder, Schedule } from './types';
 
 interface Props {
-  initial?: { schedule: Schedule; ladder: Ladder };
-  onSave(schedule: Schedule, ladder: Ladder): Promise<void>;
+  initial?: { schedule: Schedule; ladder: Ladder; days?: DayRule };
+  onSave(schedule: Schedule, ladder: Ladder, days: DayRule): Promise<void>;
   onCancel(): void;
 }
 
@@ -19,6 +21,21 @@ export function ScheduleEditor({ initial, onSave, onCancel }: Props) {
   const [ladder, setLadder] = useState<Ladder>(initial?.ladder ?? DEFAULT_LADDER);
   const [waitText, setWaitText] = useState(String((initial?.ladder ?? DEFAULT_LADDER).stepWaitMinutes));
   const waitMinutes = waitText.trim() === '' ? NaN : Number(waitText);
+  const d = initial?.days;
+  const [dayKind, setDayKind] = useState<DayRule['kind']>(d?.kind ?? 'daily');
+  const [everyDaysText, setEveryDaysText] = useState(String(d?.kind === 'every_n_days' ? d.everyDays : 2));
+  const [onText, setOnText] = useState(String(d?.kind === 'cycle' ? d.onDays : 21));
+  const [offText, setOffText] = useState(String(d?.kind === 'cycle' ? d.offDays : 7));
+  const [startDate, setStartDate] = useState(d && d.kind !== 'daily' ? d.startDate : todayLocal());
+  const num = (t: string) => (t.trim() === '' ? NaN : Number(t));
+  const days: DayRule | null =
+    dayKind === 'daily'
+      ? { kind: 'daily' }
+      : dayKind === 'every_n_days'
+        ? Number.isFinite(num(everyDaysText)) && startDate ? { kind: 'every_n_days', everyDays: num(everyDaysText), startDate } : null
+        : Number.isFinite(num(onText)) && Number.isFinite(num(offText)) && startDate
+          ? { kind: 'cycle', onDays: num(onText), offDays: num(offText), startDate }
+          : null;
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
 
@@ -29,12 +46,14 @@ export function ScheduleEditor({ initial, onSave, onCancel }: Props) {
     const missing: string[] = [];
     if (!Number.isFinite(waitMinutes)) missing.push('Enter the wait between steps in minutes.');
     if (kind === 'interval' && !Number.isFinite(everyHours)) missing.push('Enter how many hours between doses.');
-    if (missing.length > 0) return setErrors(missing);
+    if (dayKind !== 'daily' && !startDate) missing.push('Choose a start date.');
+    else if (!days) missing.push('Enter the number of days.');
+    if (missing.length > 0 || !days) return setErrors(missing);
     setBusy(true);
     setErrors([]);
     const schedule: Schedule = kind === 'fixed' ? { kind, times } : { kind, everyHours, windowStart, windowEnd };
     try {
-      await onSave(schedule, { ...ladder, stepWaitMinutes: waitMinutes });
+      await onSave(schedule, { ...ladder, stepWaitMinutes: waitMinutes }, days);
     } catch (e) {
       const err = e as Error & { errors?: string[] };
       setErrors(err.errors?.length ? err.errors : [err.message]);
@@ -51,6 +70,52 @@ export function ScheduleEditor({ initial, onSave, onCancel }: Props) {
         void save();
       }}
     >
+      <fieldset className="stack">
+        <legend>Days</legend>
+        <div className="row wrap">
+          <label className="choice">
+            <input type="radio" name="dayKind" checked={dayKind === 'daily'} onChange={() => setDayKind('daily')} />
+            Every day
+          </label>
+          <label className="choice">
+            <input type="radio" name="dayKind" checked={dayKind === 'every_n_days'} onChange={() => setDayKind('every_n_days')} />
+            Every N days
+          </label>
+          <label className="choice">
+            <input type="radio" name="dayKind" checked={dayKind === 'cycle'} onChange={() => setDayKind('cycle')} />
+            Days on, days off
+          </label>
+        </div>
+        {dayKind === 'every_n_days' && (
+          <label>
+            Every (days)
+            <input type="number" min={2} max={30} value={everyDaysText} onChange={(e) => setEveryDaysText(e.target.value)} />
+          </label>
+        )}
+        {dayKind === 'cycle' && (
+          <div className="row">
+            <label className="grow">
+              Days on
+              <input type="number" min={1} max={365} value={onText} onChange={(e) => setOnText(e.target.value)} />
+            </label>
+            <label className="grow">
+              Days off
+              <input type="number" min={1} max={365} value={offText} onChange={(e) => setOffText(e.target.value)} />
+            </label>
+          </div>
+        )}
+        {dayKind !== 'daily' && (
+          <>
+            <label>
+              Starting on
+              <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+            </label>
+            <p className="hint">The first day she takes it (the first day of a block).</p>
+            {days && <p className="plan">{nextLine(days, todayLocal())}</p>}
+          </>
+        )}
+      </fieldset>
+
       <fieldset className="stack">
         <legend>When</legend>
         <div className="row">

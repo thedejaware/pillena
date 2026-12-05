@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { messageOf, type Api } from './api';
+import { daysSummary } from './days';
 import { planSummary, scheduleSummary } from './plan';
 import { ScheduleEditor } from './ScheduleEditor';
-import type { Ladder, Medicine, Person, Schedule, ScheduleRow } from './types';
+import type { DayRule, Ladder, Medicine, Person, Schedule, ScheduleRow } from './types';
 
 function MedicineCard({ api, med, reload }: { api: Api; med: Medicine; reload(): Promise<void> }) {
   const [schedules, setSchedules] = useState<ScheduleRow[]>([]);
@@ -19,9 +20,9 @@ function MedicineCard({ api, med, reload }: { api: Api; med: Medicine; reload():
   }, [api, med.id]);
   useEffect(() => void load(), [load]);
 
-  async function saveSchedule(id: string | 'new', schedule: Schedule, ladder: Ladder) {
-    if (id === 'new') await api.post(`/medicines/${med.id}/schedules`, { schedule, ladder });
-    else await api.patch(`/schedules/${id}`, { schedule, ladder });
+  async function saveSchedule(id: string | 'new', schedule: Schedule, ladder: Ladder, days: DayRule) {
+    if (id === 'new') await api.post(`/medicines/${med.id}/schedules`, { schedule, ladder, days });
+    else await api.patch(`/schedules/${id}`, { schedule, ladder, days });
     setEditing(null);
     await load();
   }
@@ -70,10 +71,10 @@ function MedicineCard({ api, med, reload }: { api: Api; med: Medicine; reload():
       <h3>Schedules</h3>
       {schedules.map((s) =>
         editing === s.id ? (
-          <ScheduleEditor key={s.id} initial={s} onSave={(sc, l) => saveSchedule(s.id, sc, l)} onCancel={() => setEditing(null)} />
+          <ScheduleEditor key={s.id} initial={s} onSave={(sc, l, d) => saveSchedule(s.id, sc, l, d)} onCancel={() => setEditing(null)} />
         ) : (
           <div className="subcard stack" key={s.id}>
-            <div>{scheduleSummary(s.schedule)}</div>
+            <div>{s.days.kind === 'daily' ? scheduleSummary(s.schedule) : `${daysSummary(s.days)} · ${scheduleSummary(s.schedule)}`}</div>
             <div className="muted">{planSummary(s.ladder)}</div>
             <div className="row wrap">
               <button type="button" className="secondary" onClick={() => setEditing(s.id)}>
@@ -94,7 +95,7 @@ function MedicineCard({ api, med, reload }: { api: Api; med: Medicine; reload():
         ),
       )}
       {editing === 'new' ? (
-        <ScheduleEditor onSave={(sc, l) => saveSchedule('new', sc, l)} onCancel={() => setEditing(null)} />
+        <ScheduleEditor onSave={(sc, l, d) => saveSchedule('new', sc, l, d)} onCancel={() => setEditing(null)} />
       ) : (
         <button type="button" className="secondary" onClick={() => setEditing('new')}>
           Add schedule

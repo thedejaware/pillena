@@ -31,11 +31,18 @@ export interface Medicine {
   active: boolean;
 }
 
+export type DayRule =
+  | { kind: 'daily' }
+  | { kind: 'every_n_days'; everyDays: number; startDate: string }
+  | { kind: 'cycle'; onDays: number; offDays: number; startDate: string };
+
 export interface ScheduleRow {
   id: string;
   medicineId: string;
   schedule: Schedule;
   ladder: Ladder;
+  days: DayRule;
+  blockNoticeFor: string | null;
   active: boolean;
 }
 
