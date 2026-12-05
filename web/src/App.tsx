@@ -11,9 +11,9 @@ import { Today } from './Today';
 import type { PublicConfig } from './types';
 
 function useHash(): string {
-  const [hash, setHash] = useState(window.location.hash || '#/today');
+  const [hash, setHash] = useState(window.location.hash || '#/overview');
   useEffect(() => {
-    const on = () => setHash(window.location.hash || '#/today');
+    const on = () => setHash(window.location.hash || '#/overview');
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
@@ -49,7 +49,7 @@ const ICONS = {
 };
 
 const NAV = [
-  ['#/today', 'Today', ICONS.today],
+  ['#/overview', 'Overview', ICONS.today],
   ['#/people', 'People', ICONS.people],
   ['#/alerts', 'Alerts', ICONS.alerts],
   ['#/settings', 'Settings', ICONS.settings],
@@ -105,7 +105,9 @@ export function App() {
   else if (hash === '#/alerts') screen = <Alerts api={api} />;
   else if (hash === '#/settings') screen = <Settings api={api} onSignOut={signOut} />;
   else screen = <Today api={api} />;
-  const current = personMatch ? '#/people' : hash;
+  // Unknown addresses (and the old #/today) open Overview, so mark it as current for them too.
+  const known = ['#/people', '#/alerts', '#/settings'];
+  const current = personMatch ? '#/people' : known.includes(hash) ? hash : '#/overview';
 
   return (
     <div className="app">

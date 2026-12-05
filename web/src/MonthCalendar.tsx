@@ -1,4 +1,4 @@
-/** Month view of the Today page: one short tag per medicine per day (e.g. "Re"). Tap a day to open it. */
+/** Month view of the Overview page: one short tag per medicine per day (e.g. "Re"). Tap a day to open it. */
 import { useEffect, useState } from 'react';
 import { messageOf, type Api } from './api';
 

@@ -86,6 +86,7 @@ describe('Today', () => {
     const api = { get } as unknown as Api;
     const user = userEvent.setup();
     render(<Today api={api} initialDate="2026-12-05" />);
+    expect(screen.getByRole('heading', { name: 'Overview' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Day' })).toHaveAttribute('aria-pressed', 'true');
     await user.click(screen.getByRole('button', { name: 'Month' }));
     expect(screen.getByRole('button', { name: 'Month' })).toHaveAttribute('aria-pressed', 'true');

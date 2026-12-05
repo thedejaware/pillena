@@ -279,7 +279,7 @@ button.link {
   text-underline-offset: 3px;
 }
 
-/* Today: one card per person + medicine, one row per time. */
+/* Overview (Day): one card per person + medicine, one row per time. */
 .dose-head {
   margin: 0;
   font-size: 1rem;

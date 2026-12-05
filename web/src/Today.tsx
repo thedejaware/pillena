@@ -90,7 +90,7 @@ export function Today({ api, initialDate }: { api: Api; initialDate?: string }) 
   if (mode === 'month') {
     return (
       <section className="stack">
-        <h1>Today</h1>
+        <h1>Overview</h1>
         {modeSwitch}
         <MonthCalendar
           api={api}
@@ -108,7 +108,7 @@ export function Today({ api, initialDate }: { api: Api; initialDate?: string }) 
 
   return (
     <section className="stack">
-      <h1>Today</h1>
+      <h1>Overview</h1>
       {modeSwitch}
       <label>
         Date

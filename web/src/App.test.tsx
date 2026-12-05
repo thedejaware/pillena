@@ -22,7 +22,7 @@ function mockFetch(config: object) {
 }
 
 describe('login in dev mode', () => {
-  it('shows a dev sign-in button, then the Today screen using token "dev"', async () => {
+  it('shows a dev sign-in button, then the Overview screen using token "dev"', async () => {
     const f = mockFetch({ devMode: true, supabaseUrl: '', supabaseAnonKey: '', botUsername: 'b' });
     render(<App />);
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Sign in (dev mode)' }));
@@ -30,15 +30,25 @@ describe('login in dev mode', () => {
     const call = f.mock.calls.find(([u]) => String(u).startsWith('/api/doses'))!;
     expect((call[1]?.headers as Record<string, string>).Authorization).toBe('Bearer dev');
   });
-  it('has a tab bar with four pages, Today marked as current', async () => {
+  it('has a tab bar with four pages, Overview marked as current', async () => {
     mockFetch({ devMode: true, supabaseUrl: '', supabaseAnonKey: '', botUsername: 'b' });
     render(<App />);
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Sign in (dev mode)' }));
     const nav = await screen.findByRole('navigation', { name: 'Main' });
     const links = within(nav).getAllByRole('link');
-    expect(links.map((l) => l.textContent)).toEqual(['Today', 'People', 'Alerts', 'Settings']);
-    expect(within(nav).getByRole('link', { name: 'Today' })).toHaveAttribute('aria-current', 'page');
+    expect(links.map((l) => l.textContent)).toEqual(['Overview', 'People', 'Alerts', 'Settings']);
+    expect(within(nav).getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '#/overview');
+    expect(within(nav).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
+  });
+  it('the old #/today address still opens Overview', async () => {
+    window.location.hash = '#/today';
+    mockFetch({ devMode: true, supabaseUrl: '', supabaseAnonKey: '', botUsername: 'b' });
+    render(<App />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Sign in (dev mode)' }));
+    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    expect(within(nav).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
   });
   it('signs out from Settings back to the login screen', async () => {
     mockFetch({ devMode: true, supabaseUrl: '', supabaseAnonKey: '', botUsername: 'b' });
