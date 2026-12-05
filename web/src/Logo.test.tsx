@@ -15,10 +15,12 @@ describe('Logo', () => {
     expect(img.querySelectorAll('.logo-capsule')).toHaveLength(2);
     expect(img.querySelector('.logo-bell')).toBeNull();
   });
-  it('the favicon is the capsules on berry', () => {
+  it('the favicon is a "p" whose stem is a half-taken capsule, on berry, drawn from shapes (no font)', () => {
     const svg = readFileSync('web/public/favicon.svg', 'utf8');
-    expect(svg).toContain('fill="#5A2A3C"');
-    expect(svg).toContain('fill="#D0643F"');
+    expect(svg).toContain('fill="#5A2A3C"'); // berry square
+    expect(svg).toContain('<circle'); // the round bowl of the p
+    expect(svg).toContain('fill="#D0643F"'); // terracotta half of the capsule stem
+    expect(svg).not.toContain('<text'); // browsers draw tab icons without web fonts
   });
   it('the page links the bell favicon, the PNG fallback and the home-screen icons', () => {
     const html = readFileSync('web/index.html', 'utf8');
