@@ -244,18 +244,21 @@ a.button {
   text-decoration: none;
   transition: background-color 0.15s ease;
 }
-button:hover {
-  background: var(--accent-dark);
-}
 button.secondary,
 a.button {
   color: var(--text);
   background: var(--card);
   border-color: var(--line-strong);
 }
-button.secondary:hover,
-a.button:hover {
-  background: var(--sand);
+/* Hover only with a mouse: on a phone the colour would stick after a tap. */
+@media (hover: hover) {
+  button:hover {
+    background: var(--accent-dark);
+  }
+  button.secondary:hover,
+  a.button:hover {
+    background: var(--sand);
+  }
 }
 button.square {
   width: 46px;
