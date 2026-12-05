@@ -84,6 +84,7 @@ describe('mappers', () => {
       everyDays: 2,
       startDate: '2026-12-05',
     });
+    expect(scheduleFromRow({ ...base, day_rule: 'weekdays', week_days: [1, 3, 5] }).days).toEqual({ kind: 'weekdays', weekDays: [1, 3, 5] });
     expect(scheduleFromRow(base)).toMatchObject({ days: { kind: 'daily' }, blockNoticeFor: null });
   });
 
@@ -123,6 +124,7 @@ describe('mappers', () => {
       on_days: null,
       off_days: null,
       start_date: null,
+      week_days: null,
       active: true,
     });
     expect(
@@ -163,7 +165,16 @@ describe('mappers', () => {
       on_days: null,
       off_days: null,
       start_date: '2026-12-05',
+      week_days: null,
       block_notice_for: null,
+    });
+    expect(schedulePatchToRow({ days: { kind: 'weekdays', weekDays: [1, 3, 5] } })).toEqual({
+      day_rule: 'weekdays',
+      every_days: null,
+      on_days: null,
+      off_days: null,
+      start_date: null,
+      week_days: [1, 3, 5],
     });
     expect(schedulePatchToRow({})).toEqual({});
   });

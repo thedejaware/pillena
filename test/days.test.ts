@@ -24,6 +24,13 @@ describe('isTakingDay', () => {
     expect(['2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08'].map((d) => isTakingDay(three, d))).toEqual([true, false, false, true]);
   });
 
+  it('days of the week: Mon, Wed, Fri every week, from any date', () => {
+    const mwf: DayRule = { kind: 'weekdays', weekDays: [1, 3, 5] };
+    const week = ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13'];
+    expect(week.map((d) => isTakingDay(mwf, d))).toEqual([true, false, true, false, true, false, false]);
+    expect(isTakingDay(mwf, '1999-01-01')).toBe(true); // a Friday
+  });
+
   it('daily: every date is a taking day', () => {
     expect(isTakingDay(DAILY, '1999-01-01')).toBe(true);
     expect(isTakingDay(DAILY, '2026-12-05')).toBe(true);
@@ -47,6 +54,14 @@ describe('validateDayRule', () => {
     expect(validateDayRule({ kind: 'every_n_days', everyDays: 31, startDate: '2026-12-05' })).not.toEqual([]);
     expect(validateDayRule({ ...cycle, onDays: 0 })).not.toEqual([]);
     expect(validateDayRule({ ...cycle, offDays: 366 })).not.toEqual([]);
+  });
+  it('days of the week: at least one, only 1 (Mon) to 7 (Sun)', () => {
+    expect(validateDayRule({ kind: 'weekdays', weekDays: [1, 3, 5] })).toEqual([]);
+    expect(validateDayRule({ kind: 'weekdays', weekDays: [7] })).toEqual([]);
+    expect(validateDayRule({ kind: 'weekdays', weekDays: [] })).toEqual(['Choose at least one day of the week.']);
+    expect(validateDayRule({ kind: 'weekdays', weekDays: [0, 3] })).toEqual(['Days of the week must be 1 (Mon) to 7 (Sun).']);
+    expect(validateDayRule({ kind: 'weekdays', weekDays: [8] })).toEqual(['Days of the week must be 1 (Mon) to 7 (Sun).']);
+    expect(validateDayRule({ kind: 'weekdays', weekDays: [1.5] })).toEqual(['Days of the week must be 1 (Mon) to 7 (Sun).']);
   });
   it('rejects a missing or bad start date', () => {
     expect(validateDayRule({ ...cycle, startDate: '' })).not.toEqual([]);

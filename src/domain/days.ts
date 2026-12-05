@@ -1,10 +1,12 @@
-/** Which days a schedule runs on: every day, every N days, or N days on / M days off (repeating). */
+/** Which days a schedule runs on: every day, every N days, N days on / M days off (repeating), or days of the week. */
 import { DateTime } from 'luxon';
 
 export type DayRule =
   | { kind: 'daily' }
   | { kind: 'every_n_days'; everyDays: number; startDate: string }
-  | { kind: 'cycle'; onDays: number; offDays: number; startDate: string };
+  | { kind: 'cycle'; onDays: number; offDays: number; startDate: string }
+  /** ISO weekdays: 1 = Monday … 7 = Sunday. Every week, no start date. */
+  | { kind: 'weekdays'; weekDays: number[] };
 
 export const DAILY: DayRule = { kind: 'daily' };
 
@@ -25,6 +27,10 @@ function inRange(n: number, min: number, max: number): boolean {
 
 export function validateDayRule(rule: DayRule): string[] {
   if (rule.kind === 'daily') return [];
+  if (rule.kind === 'weekdays') {
+    if (rule.weekDays.length === 0) return ['Choose at least one day of the week.'];
+    return rule.weekDays.every((d) => inRange(d, 1, 7)) ? [] : ['Days of the week must be 1 (Mon) to 7 (Sun).'];
+  }
   const errors: string[] = [];
   if (rule.kind === 'every_n_days' && !inRange(rule.everyDays, 2, 30)) errors.push('"Every N days" must be between 2 and 30.');
   if (rule.kind === 'cycle') {
@@ -38,6 +44,7 @@ export function validateDayRule(rule: DayRule): string[] {
 /** True when the schedule makes doses on this local date ("YYYY-MM-DD"). Days before the start date are not. */
 export function isTakingDay(rule: DayRule, localDate: string): boolean {
   if (rule.kind === 'daily') return true;
+  if (rule.kind === 'weekdays') return rule.weekDays.includes(day(localDate).weekday);
   const n = Math.round(day(localDate).diff(day(rule.startDate), 'days').days);
   if (n < 0) return false;
   if (rule.kind === 'every_n_days') return n % rule.everyDays === 0;

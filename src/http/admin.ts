@@ -50,6 +50,8 @@ const dayRuleSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('daily') }),
   z.object({ kind: z.literal('every_n_days'), everyDays: z.number(), startDate: z.string() }),
   z.object({ kind: z.literal('cycle'), onDays: z.number(), offDays: z.number(), startDate: z.string() }),
+  // Days of the week: stored sorted and without duplicates.
+  z.object({ kind: z.literal('weekdays'), weekDays: z.array(z.number()).transform((a) => [...new Set(a)].sort((x, y) => x - y)) }),
 ]);
 const ladderSchema = z.object({ telegramCount: z.number(), stepWaitMinutes: z.number(), callEnabled: z.boolean() });
 const newSchedule = z.object({ schedule: scheduleSchema, ladder: ladderSchema.optional(), days: dayRuleSchema.optional() });

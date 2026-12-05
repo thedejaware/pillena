@@ -177,6 +177,21 @@ describe('schedules', () => {
     expect(d.days).toEqual({ kind: 'daily' });
     expect(d.blockNoticeFor).toBeNull();
   });
+  it('days of the week: stored sorted without duplicates; none chosen is refused', async () => {
+    const { med } = await seed();
+    const r = await call('POST', `/medicines/${med.id}/schedules`, {
+      schedule: { kind: 'fixed', times: ['09:00'] },
+      days: { kind: 'weekdays', weekDays: [5, 1, 3, 1] },
+    });
+    expect(r.status).toBe(201);
+    expect((await json(r)).days).toEqual({ kind: 'weekdays', weekDays: [1, 3, 5] });
+    const none = await call('POST', `/medicines/${med.id}/schedules`, {
+      schedule: { kind: 'fixed', times: ['09:00'] },
+      days: { kind: 'weekdays', weekDays: [] },
+    });
+    expect(none.status).toBe(400);
+    expect((await json(none)).errors).toContain('Choose at least one day of the week.');
+  });
   it('rejects a bad day rule with a plain sentence', async () => {
     const { med } = await seed();
     const r = await call('POST', `/medicines/${med.id}/schedules`, {

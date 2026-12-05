@@ -104,6 +104,7 @@ export function scheduleFromRow(r: Row): ScheduleRow {
 function dayRuleFromRow(r: Row): DayRule {
   if (r.day_rule === 'every_n_days') return { kind: 'every_n_days', everyDays: Number(r.every_days), startDate: r.start_date };
   if (r.day_rule === 'cycle') return { kind: 'cycle', onDays: Number(r.on_days), offDays: Number(r.off_days), startDate: r.start_date };
+  if (r.day_rule === 'weekdays') return { kind: 'weekdays', weekDays: ((r.week_days ?? []) as unknown[]).map(Number) };
   return { kind: 'daily' };
 }
 
@@ -113,7 +114,8 @@ export function dayRuleToColumns(d: DayRule): Row {
     every_days: d.kind === 'every_n_days' ? d.everyDays : null,
     on_days: d.kind === 'cycle' ? d.onDays : null,
     off_days: d.kind === 'cycle' ? d.offDays : null,
-    start_date: d.kind === 'daily' ? null : d.startDate,
+    start_date: d.kind === 'every_n_days' || d.kind === 'cycle' ? d.startDate : null,
+    week_days: d.kind === 'weekdays' ? d.weekDays : null,
   };
 }
 
