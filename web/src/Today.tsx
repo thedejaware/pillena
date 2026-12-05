@@ -3,7 +3,7 @@ import { messageOf, type Api } from './api';
 import { EVENT_LABEL, MISSED_REASON } from './plan';
 import type { DoseItem, EventItem } from './types';
 
-const STATUS_TEXT = { taken: 'Taken', pending: 'Pending', missed: 'Missed', planned: 'Planned' } as const;
+const STATUS_TEXT = { taken: 'Taken', pending: 'Pending', missed: 'Missed', planned: 'Pending' } as const;
 
 export function todayLocal(): string {
   return new Date().toLocaleDateString('en-CA');
@@ -87,12 +87,12 @@ export function Today({ api }: { api: Api }) {
             </h3>
             {g.doses.map((d) =>
               d.status === 'planned' ? (
-                // A later day: not saved yet, so no steps and nothing to open.
+                // A later day: not saved yet, so no steps and nothing to open. Shown as Pending (Mehmet's choice).
                 <div className="dose-row" key={d.id}>
                   <div className="dose planned">
                     <span className="time">{d.localDue}</span>
-                    <span className="chip planned" data-testid={`status-${d.id}`} data-status={d.status}>
-                      {STATUS_TEXT.planned}
+                    <span className="chip pending" data-testid={`status-${d.id}`} data-status={d.status}>
+                      {STATUS_TEXT.pending}
                     </span>
                   </div>
                 </div>

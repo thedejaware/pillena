@@ -70,13 +70,13 @@ describe('Today', () => {
     expect(within(cards[0]!).getAllByRole('button').map((b) => b.textContent)).toEqual(['09:00Pending', '12:00Pending', '18:00Pending']);
     expect(within(cards[1]!).getAllByRole('button')).toHaveLength(1);
   });
-  it('shows planned doses as a quiet "Planned" row that does not open', async () => {
+  it('shows a later day (planned) as Pending, in a row that does not open', async () => {
     const list = [{ ...base, id: 'planned:s1:2026-12-07T05:00:00.000Z', localDue: '09:00', status: 'planned' }];
     const api = { get: vi.fn(async () => list) } as unknown as Api;
     render(<Today api={api} />);
     const chip = await screen.findByTestId('status-planned:s1:2026-12-07T05:00:00.000Z');
-    expect(chip).toHaveTextContent('Planned');
-    expect(chip).toHaveClass('chip', 'planned');
+    expect(chip).toHaveTextContent('Pending');
+    expect(chip).toHaveClass('chip', 'pending');
     expect(screen.getByText('09:00')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /09:00/ })).not.toBeInTheDocument();
   });

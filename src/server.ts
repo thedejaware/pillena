@@ -31,6 +31,13 @@ export function buildApp(deps: Deps, hooks: AppHooks, opts: { webRoot?: string }
   app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));
 
   // Admin page (built by `npm run build:web`). Hash routing, so only index.html is needed for pages.
+  // The page must be checked on every visit (else the browser keeps old code after a deploy);
+  // files in /assets have a hash in their name, so they never change and may be kept.
+  app.use('/*', async (c, next) => {
+    await next();
+    if (c.req.path.startsWith('/api/') || !c.res.ok) return;
+    c.res.headers.set('Cache-Control', c.req.path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache');
+  });
   app.use('/*', serveStatic({ root: webRoot }));
   app.get('*', serveStatic({ path: `${webRoot}/index.html` }));
 

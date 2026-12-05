@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -11,6 +11,8 @@ import type { Deps } from '../src/types.js';
 function setup() {
   const webRoot = mkdtempSync(join(tmpdir(), 'pillena-web-'));
   writeFileSync(join(webRoot, 'index.html'), '<!doctype html><title>Pillena</title>');
+  mkdirSync(join(webRoot, 'assets'));
+  writeFileSync(join(webRoot, 'assets', 'index-abc123.js'), 'console.log(1)');
   const config = testConfig();
   const deps: Deps = {
     repo: new MemoryRepo(),
@@ -38,6 +40,16 @@ describe('buildApp', () => {
     const res = await setup().app.request('/');
     expect(res.status).toBe(200);
     expect(await res.text()).toContain('Pillena');
+  });
+
+  it('the page is always checked for a new version; hashed files may be kept a year', async () => {
+    const { app } = setup();
+    expect((await app.request('/')).headers.get('cache-control')).toBe('no-cache');
+    expect((await app.request('/index.html')).headers.get('cache-control')).toBe('no-cache');
+    expect((await app.request('/some/page')).headers.get('cache-control')).toBe('no-cache');
+    const asset = await app.request('/assets/index-abc123.js');
+    expect(asset.status).toBe(200);
+    expect(asset.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
   });
 
   it('mounts the admin API under /api with auth', async () => {
