@@ -94,8 +94,12 @@ What already works for many users with no change:
 3. **Telegram is not universal.** Many people outside the UAE prefer WhatsApp. WhatsApp needs Meta business approval and paid message templates. Plan it as a later channel, not for launch.
 4. **Medical trust.** Be clear that Pillena is a reminder, not a doctor or a dosing tool.
 
-## Open decisions (for Mehmet)
-- Start Phase 1 now, or after 2–4 weeks of real use (Phase 0)?
-- Who pays: free + paid calls, a subscription only, or free while in beta?
-- Countries at launch: UAE only, UAE + Türkiye, or anywhere?
-- One carer per account, or invite family carers from day one?
+## Decisions (Mehmet, 2026-12-06)
+- **Timing:** start Phase 1 now (Phase 0 use and interviews run in parallel, not first).
+- **Money:** free + paid calls. Telegram reminders are free; a small monthly plan (~$5) adds phone calls.
+- **Countries:** anywhere. This moves some work earlier:
+  - **Call limits per country:** call prices differ a lot (e.g. some African and island numbers cost 10× more). Allow calls only to a list of countries in Twilio, and set limits per plan.
+  - **Caller ID:** our US number (+1 510…) may look like spam abroad. Later, local numbers for the biggest countries.
+  - **Privacy laws:** with EU users, GDPR applies. Privacy policy, data export and delete (Phase 4) must be ready **before** public sign-up opens, not after.
+  - **Language:** English first; the call agent and message texts must be ready for more languages.
+- **Family sharing:** yes, from launch. The owner invites other carers by email (Phase 2).
