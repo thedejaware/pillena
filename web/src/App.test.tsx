@@ -34,6 +34,7 @@ describe('login in dev mode', () => {
     mockFetch({ devMode: true, supabaseUrl: '', supabaseAnonKey: '', botUsername: 'b' });
     render(<App />);
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Sign in (dev mode)' }));
+    expect(await screen.findByRole('img', { name: 'Pillena' })).toBeInTheDocument();
     const nav = await screen.findByRole('navigation', { name: 'Main' });
     const links = within(nav).getAllByRole('link');
     expect(links.map((l) => l.textContent)).toEqual(['Overview', 'People', 'Alerts', 'Settings']);
@@ -63,6 +64,8 @@ describe('login in dev mode', () => {
     mockFetch({ devMode: false, supabaseUrl: 'https://x.supabase.co', supabaseAnonKey: 'anon', botUsername: 'b' });
     render(<App />);
     expect(await screen.findByLabelText('Email')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Pillena' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Pillena' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send code' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Sign in (dev mode)' })).not.toBeInTheDocument();
   });

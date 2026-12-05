@@ -83,11 +83,11 @@ strong {
   height: 52px;
 }
 .wordmark {
-  font-family: var(--serif);
-  font-weight: 500;
-  font-size: 1.25rem;
-  color: var(--accent);
-  letter-spacing: -0.01em;
+  display: block;
+}
+.login-logo {
+  margin: 0 0 8px;
+  line-height: 0;
 }
 .tabbar {
   position: fixed;

@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { useMemo, useState } from 'react';
+import { Logo } from './Logo';
 import type { PublicConfig } from './types';
 
 interface Props {
@@ -19,7 +20,9 @@ export function Login({ config, onToken, supabase }: Props) {
   if (config.devMode) {
     return (
       <main className="login stack">
-        <h1>Pillena</h1>
+        <h1 className="login-logo">
+          <Logo height={56} />
+        </h1>
         <button type="button" onClick={() => onToken('dev')}>
           Sign in (dev mode)
         </button>
@@ -48,7 +51,9 @@ export function Login({ config, onToken, supabase }: Props) {
 
   return (
     <main className="login stack">
-      <h1>Pillena</h1>
+      <h1 className="login-logo">
+          <Logo height={56} />
+        </h1>
       <form
         className="stack"
         onSubmit={(e) => {

@@ -4,6 +4,7 @@ import { Alerts } from './Alerts';
 import { createApi, messageOf } from './api';
 import { currentToken } from './auth';
 import { Login } from './Login';
+import { Logo } from './Logo';
 import { People } from './People';
 import { PersonDetail } from './PersonDetail';
 import { Settings } from './Settings';
@@ -113,7 +114,7 @@ export function App() {
     <div className="app">
       {running > 0 && <div className="busy-bar" role="progressbar" aria-label="Working" />}
       <header className="topbar">
-        <span className="wordmark">Pillena</span>
+        <Logo height={30} className="wordmark" />
       </header>
       <main aria-busy={running > 0}>{screen}</main>
       <nav className="tabbar" aria-label="Main">
