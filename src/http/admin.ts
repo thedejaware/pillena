@@ -6,7 +6,8 @@ import { DEFAULT_LADDER, buildSteps, validateLadder } from '../domain/ladder.js'
 import { validateSchedule } from '../domain/schedule.js';
 import { localTime } from '../domain/messages.js';
 import { DAILY, validateDayRule, type DayRule } from '../domain/days.js';
-import type { Deps, LadderConfig, Schedule } from '../types.js';
+import { dosesOnDay } from '../engine/generate.js';
+import type { Deps, LadderConfig, NewDose, Schedule } from '../types.js';
 
 export interface AdminHooks {
   onScheduleChanged(scheduleId: string): Promise<void>;
@@ -247,7 +248,7 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
       if (!m.has(key)) m.set(key, await load());
       return m.get(key)!;
     };
-    const out = [];
+    const out: { dueAt: string; [k: string]: unknown }[] = [];
     for (const d of doses) {
       const person = await cached(people, d.personId, () => repo.getPerson(d.personId));
       const med = await cached(meds, d.medicineId, () => repo.getMedicine(d.medicineId));
@@ -268,6 +269,36 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
         late: d.late,
       });
     }
+    // Later days have no rows yet (rows are made for today and tomorrow): show what the schedules will make, as "planned".
+    const real = new Set(doses.map((d) => `${d.scheduleId}|${d.dueAt.toISOString()}`));
+    for (const ctx of await repo.listActiveScheduleContexts()) {
+      let planned: NewDose[] = [];
+      try {
+        planned = dosesOnDay(ctx, from.toISODate()!, deps.now());
+      } catch {
+        continue; // a broken schedule is already logged by the generator
+      }
+      for (const p of planned) {
+        const iso = p.dueAt.toISOString();
+        if (real.has(`${p.scheduleId}|${iso}`)) continue;
+        out.push({
+          id: `planned:${p.scheduleId}:${iso}`,
+          personName: ctx.person.name,
+          medicineNickname: ctx.medicine.nickname,
+          localDue: localTime(p.dueAt, tz),
+          dueAt: iso,
+          status: 'planned',
+          stepIndex: 0,
+          totalSteps: buildSteps(ctx.schedule.ladder).length,
+          missedReason: null,
+          confirmedVia: null,
+          confirmedAt: null,
+          confirmedLocal: null,
+          late: false,
+        });
+      }
+    }
+    out.sort((a, b) => a.dueAt.localeCompare(b.dueAt));
     return c.json(out);
   });
   app.get('/doses/:id/events', async (c) => {

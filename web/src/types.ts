@@ -59,7 +59,8 @@ export interface DoseItem {
   personName: string;
   medicineNickname: string;
   localDue: string;
-  status: 'pending' | 'taken' | 'missed';
+  /** planned: a later day the schedule will make; not saved yet, no steps. */
+  status: 'pending' | 'taken' | 'missed' | 'planned';
   stepIndex: number;
   totalSteps: number;
   missedReason: string | null;

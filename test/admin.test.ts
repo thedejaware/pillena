@@ -270,6 +270,45 @@ describe('doses', () => {
     expect(await json(await call('GET', '/doses'))).toHaveLength(1);
     expect((await call('GET', '/doses?date=bad')).status).toBe(400);
   });
+  it('a later date shows planned doses from the schedules (nothing saved)', async () => {
+    const { sch } = await seed();
+    const list = await json(await call('GET', '/doses?date=2026-12-07'));
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({
+      personName: 'Sara',
+      medicineNickname: 'morning pill',
+      localDue: '09:00',
+      dueAt: '2026-12-07T05:00:00.000Z',
+      status: 'planned',
+      stepIndex: 0,
+      totalSteps: 4,
+    });
+    expect(list[0].id).toBe(`planned:${sch.id}:2026-12-07T05:00:00.000Z`);
+    expect(await repo.listDosesBetween(new Date('2026-12-07T00:00:00Z'), new Date('2026-12-08T00:00:00Z'))).toEqual([]);
+  });
+  it('a real dose is shown instead of its planned twin', async () => {
+    const { person, med, sch } = await seed();
+    await repo.insertDoses([{ scheduleId: sch.id, medicineId: med.id, personId: person.id, dueAt: new Date('2026-12-05T05:00:00Z') }]);
+    const list = await json(await call('GET', '/doses?date=2026-12-05'));
+    expect(list.map((d: { status: string }) => d.status)).toEqual(['pending']);
+  });
+  it('planned doses follow the day rule, skip times already past, and skip paused people', async () => {
+    const { person, sch } = await seed();
+    await repo.updateSchedule(sch.id, { schedule: { kind: 'fixed', times: ['09:00', '15:00'] }, days: { kind: 'weekdays', weekDays: [1, 3, 5] } });
+    expect(await json(await call('GET', '/doses?date=2026-12-08'))).toEqual([]); // Tuesday
+    expect((await json(await call('GET', '/doses?date=2026-12-07'))).map((d: { localDue: string }) => d.localDue)).toEqual(['09:00', '15:00']);
+    // Today (Friday 04/12) at 12:00 Dubai: only 15:00 is still ahead.
+    expect((await json(await call('GET', '/doses?date=2026-12-04'))).map((d: { localDue: string }) => d.localDue)).toEqual(['15:00']);
+    await repo.updatePerson(person.id, { active: false });
+    expect(await json(await call('GET', '/doses?date=2026-12-07'))).toEqual([]);
+  });
+  it('planned and real doses come back in time order', async () => {
+    const { person, med, sch } = await seed();
+    await repo.updateSchedule(sch.id, { schedule: { kind: 'fixed', times: ['09:00', '15:00'] } });
+    await repo.insertDoses([{ scheduleId: sch.id, medicineId: med.id, personId: person.id, dueAt: new Date('2026-12-05T11:00:00Z') }]);
+    const list = await json(await call('GET', '/doses?date=2026-12-05'));
+    expect(list.map((d: { localDue: string; status: string }) => `${d.localDue} ${d.status}`)).toEqual(['09:00 planned', '15:00 pending']);
+  });
   it('lists events of a dose', async () => {
     const { person, med, sch } = await seed();
     await repo.insertDoses([{ scheduleId: sch.id, medicineId: med.id, personId: person.id, dueAt: NOW }]);

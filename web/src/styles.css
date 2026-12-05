@@ -329,6 +329,17 @@ button.dose:hover {
   color: var(--accent-dark);
   background: var(--accent-soft);
 }
+.chip.planned {
+  color: var(--muted);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+div.dose.planned {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
 .chip.missed {
   color: var(--bad);
   background: var(--bad-soft);

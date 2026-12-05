@@ -3,7 +3,7 @@ import { messageOf, type Api } from './api';
 import { EVENT_LABEL, MISSED_REASON } from './plan';
 import type { DoseItem, EventItem } from './types';
 
-const STATUS_TEXT = { taken: 'Taken', pending: 'Pending', missed: 'Missed' } as const;
+const STATUS_TEXT = { taken: 'Taken', pending: 'Pending', missed: 'Missed', planned: 'Planned' } as const;
 
 export function todayLocal(): string {
   return new Date().toLocaleDateString('en-CA');
@@ -85,38 +85,50 @@ export function Today({ api }: { api: Api }) {
             <h3 className="dose-head">
               <strong>{g.personName}</strong> · {g.medicineNickname}
             </h3>
-            {g.doses.map((d) => (
-              <div className="dose-row" key={d.id}>
-                <button type="button" className="dose" aria-expanded={open === d.id} onClick={() => void toggle(d.id)}>
-                  <span className="time">{d.localDue}</span>
-                  <span className={`chip ${d.status}`} data-testid={`status-${d.id}`} data-status={d.status}>
-                    {STATUS_TEXT[d.status]}
-                  </span>
-                </button>
-                <div className="detail">
-                  {d.stepIndex > 0 && d.totalSteps > 0 && <p>{`step ${Math.min(d.stepIndex, d.totalSteps)} of ${d.totalSteps}`}</p>}
-                  {d.status === 'missed' && d.missedReason && <p>Missed: {MISSED_REASON[d.missedReason] ?? d.missedReason}.</p>}
-                  {d.confirmedVia && (
-                    <p>
-                      confirmed by {d.confirmedVia === 'telegram' ? 'Telegram' : 'phone call'}
-                      {d.confirmedLocal ? ` at ${d.confirmedLocal}` : ''}
-                      {d.late ? ' (late)' : ''}
-                    </p>
+            {g.doses.map((d) =>
+              d.status === 'planned' ? (
+                // A later day: not saved yet, so no steps and nothing to open.
+                <div className="dose-row" key={d.id}>
+                  <div className="dose planned">
+                    <span className="time">{d.localDue}</span>
+                    <span className="chip planned" data-testid={`status-${d.id}`} data-status={d.status}>
+                      {STATUS_TEXT.planned}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="dose-row" key={d.id}>
+                  <button type="button" className="dose" aria-expanded={open === d.id} onClick={() => void toggle(d.id)}>
+                    <span className="time">{d.localDue}</span>
+                    <span className={`chip ${d.status}`} data-testid={`status-${d.id}`} data-status={d.status}>
+                      {STATUS_TEXT[d.status]}
+                    </span>
+                  </button>
+                  <div className="detail">
+                    {d.stepIndex > 0 && d.totalSteps > 0 && <p>{`step ${Math.min(d.stepIndex, d.totalSteps)} of ${d.totalSteps}`}</p>}
+                    {d.status === 'missed' && d.missedReason && <p>Missed: {MISSED_REASON[d.missedReason] ?? d.missedReason}.</p>}
+                    {d.confirmedVia && (
+                      <p>
+                        confirmed by {d.confirmedVia === 'telegram' ? 'Telegram' : 'phone call'}
+                        {d.confirmedLocal ? ` at ${d.confirmedLocal}` : ''}
+                        {d.late ? ' (late)' : ''}
+                      </p>
+                    )}
+                  </div>
+                  {open === d.id && (
+                    <ul className="events">
+                      {events === null && <li>Loading…</li>}
+                      {events?.length === 0 && <li>No events yet.</li>}
+                      {events?.map((e) => (
+                        <li key={e.id}>
+                          <span className="time">{eventTime(e.createdAt)}</span> {EVENT_LABEL[e.type] ?? e.type}
+                        </li>
+                      ))}
+                    </ul>
                   )}
                 </div>
-                {open === d.id && (
-                  <ul className="events">
-                    {events === null && <li>Loading…</li>}
-                    {events?.length === 0 && <li>No events yet.</li>}
-                    {events?.map((e) => (
-                      <li key={e.id}>
-                        <span className="time">{eventTime(e.createdAt)}</span> {EVENT_LABEL[e.type] ?? e.type}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            ))}
+              ),
+            )}
           </article>
         ))}
     </section>

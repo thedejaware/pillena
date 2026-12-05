@@ -11,18 +11,26 @@ function localDays(now: Date, timezone: string): string[] {
   return [today.toISODate()!, today.plus({ days: 1 }).toISODate()!];
 }
 
-async function generateFor(ctx: ScheduleContext, deps: Deps): Promise<number> {
+/**
+ * The doses a schedule makes on one local date ("YYYY-MM-DD", in the person's timezone), not before `now`.
+ * Used to create today's and tomorrow's rows, and to show later days as "planned" on the admin page.
+ * Throws when the schedule or timezone is broken.
+ */
+export function dosesOnDay(ctx: ScheduleContext, day: string, now: Date): NewDose[] {
   const { schedule, medicine, person } = ctx;
+  if (!isTakingDay(schedule.days, day)) return [];
+  return dueTimesForDay(schedule.schedule, day, person.timezone)
+    .filter((dueAt) => dueAt >= now)
+    .map((dueAt) => ({ scheduleId: schedule.id, medicineId: medicine.id, personId: person.id, dueAt }));
+}
+
+async function generateFor(ctx: ScheduleContext, deps: Deps): Promise<number> {
   const now = deps.now();
   let doses: NewDose[];
   try {
-    doses = localDays(now, person.timezone)
-      .filter((day) => isTakingDay(schedule.days, day))
-      .flatMap((day) => dueTimesForDay(schedule.schedule, day, person.timezone))
-      .filter((dueAt) => dueAt >= now)
-      .map((dueAt) => ({ scheduleId: schedule.id, medicineId: medicine.id, personId: person.id, dueAt }));
+    doses = localDays(now, ctx.person.timezone).flatMap((day) => dosesOnDay(ctx, day, now));
   } catch (e) {
-    deps.log.warn('Skipping schedule that cannot be generated', { scheduleId: schedule.id, error: String(e) });
+    deps.log.warn('Skipping schedule that cannot be generated', { scheduleId: ctx.schedule.id, error: String(e) });
     return 0;
   }
   return deps.repo.insertDoses(doses);
