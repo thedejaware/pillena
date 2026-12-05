@@ -8,11 +8,17 @@ import { Logo } from './Logo';
 afterEach(cleanup);
 
 describe('Logo', () => {
-  it('is one image named Pillena (the bell over the i is part of it)', () => {
+  it('is one image named Pillena; the "ll" is two capsules', () => {
     render(<Logo />);
     const img = screen.getByRole('img', { name: 'Pillena' });
     expect(img.tagName.toLowerCase()).toBe('svg');
-    expect(img.querySelector('.logo-bell')).not.toBeNull();
+    expect(img.querySelectorAll('.logo-capsule')).toHaveLength(2);
+    expect(img.querySelector('.logo-bell')).toBeNull();
+  });
+  it('the favicon is the capsules on berry', () => {
+    const svg = readFileSync('web/public/favicon.svg', 'utf8');
+    expect(svg).toContain('fill="#5A2A3C"');
+    expect(svg).toContain('fill="#D0643F"');
   });
   it('the page links the bell favicon, the PNG fallback and the home-screen icons', () => {
     const html = readFileSync('web/index.html', 'utf8');
