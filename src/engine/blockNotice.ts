@@ -31,7 +31,7 @@ export async function sendBlockNotices(deps: Deps): Promise<number> {
       continue;
     }
     try {
-      await telegram.sendMessage(person.telegramChatId, blockStartText(medicine.nickname));
+      await telegram.sendMessage(person.telegramChatId, blockStartText(medicine.nickname), { html: true });
     } catch (e) {
       log.error('Block notice failed', { scheduleId: schedule.id, error: errText(e) });
       // Undo, so the next tick tries again.

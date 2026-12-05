@@ -64,17 +64,20 @@ export class HttpTelegramClient implements TelegramClient {
     return { messageId: msg.message_id, fileId: msg.voice?.file_id ?? null };
   }
 
-  async sendMessage(chatId: number, text: string, opts?: { buttons?: InlineButton[][] }) {
+  async sendMessage(chatId: number, text: string, opts?: { buttons?: InlineButton[][]; html?: boolean }) {
     const body: Record<string, unknown> = { chat_id: chatId, text };
+    if (opts?.html) body.parse_mode = 'HTML';
     const markup = keyboard(opts?.buttons);
     if (markup) body.reply_markup = markup;
     const msg = await call<{ message_id: number }>(this.fetchFn, this.token, 'sendMessage', body);
     return { messageId: msg.message_id };
   }
 
-  async editMessage(chatId: number, messageId: number, text: string, isCaption: boolean) {
-    const body: Record<string, unknown> = { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } };
+  async editMessage(chatId: number, messageId: number, text: string, isCaption: boolean, html?: boolean) {
+    const body: Record<string, unknown> = { chat_id: chatId, message_id: messageId };
     body[isCaption ? 'caption' : 'text'] = text;
+    if (html) body.parse_mode = 'HTML';
+    body.reply_markup = { inline_keyboard: [] };
     await call<unknown>(this.fetchFn, this.token, isCaption ? 'editMessageCaption' : 'editMessageText', body);
   }
 

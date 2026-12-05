@@ -57,7 +57,7 @@ describe('sendBlockNotices', () => {
     await sendBlockNotices(ctx.deps);
     const sent = notices(ctx.telegram);
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ chatId: 555, text: 'Tomorrow your D Vitamin starts again.' });
+    expect(sent[0]).toMatchObject({ chatId: 555, text: 'Tomorrow your <b>D Vitamin</b> starts again.', html: true });
     expect(sent[0]!.buttons).toBeUndefined();
     expect((await ctx.repo.getSchedule(schedule.id))!.blockNoticeFor).toBe('2026-12-26');
     expect(ctx.repo.events.filter((e) => e.type === 'block_notice')).toHaveLength(1);
@@ -124,8 +124,8 @@ describe('sendBlockNotices', () => {
     ctx.setNow('2026-12-25 20:05');
     await sendBlockNotices(ctx.deps);
     expect(notices(ctx.telegram).map((m) => m.text).sort()).toEqual([
-      'Tomorrow your D Vitamin starts again.',
-      'Tomorrow your iron pill starts again.',
+      'Tomorrow your <b>D Vitamin</b> starts again.',
+      'Tomorrow your <b>iron pill</b> starts again.',
     ]);
   });
 

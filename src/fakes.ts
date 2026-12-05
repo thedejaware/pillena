@@ -12,6 +12,8 @@ export interface SentTelegram {
   buttons?: InlineButton[][];
   callbackQueryId?: string;
   isCaption?: boolean;
+  /** Sent as Telegram HTML (bold names). */
+  html?: boolean;
 }
 
 export class FakeTelegram implements TelegramClient {
@@ -35,15 +37,15 @@ export class FakeTelegram implements TelegramClient {
     const fileId = 'fileId' in voice ? voice.fileId : `fake-file-${this.nextFileId++}`;
     return { messageId, fileId };
   }
-  async sendMessage(chatId: number, text: string, opts?: { buttons?: InlineButton[][] }) {
+  async sendMessage(chatId: number, text: string, opts?: { buttons?: InlineButton[][]; html?: boolean }) {
     this.maybeFail();
     const messageId = this.nextMessageId++;
-    this.sent.push({ kind: 'message', chatId, messageId, text, buttons: opts?.buttons });
+    this.sent.push({ kind: 'message', chatId, messageId, text, buttons: opts?.buttons, ...(opts?.html ? { html: true } : {}) });
     return { messageId };
   }
-  async editMessage(chatId: number, messageId: number, text: string, isCaption: boolean) {
+  async editMessage(chatId: number, messageId: number, text: string, isCaption: boolean, html?: boolean) {
     this.maybeFail();
-    this.sent.push({ kind: 'edit', chatId, messageId, text, isCaption });
+    this.sent.push({ kind: 'edit', chatId, messageId, text, isCaption, ...(html ? { html: true } : {}) });
   }
   async answerCallbackQuery(callbackQueryId: string, text?: string) {
     this.sent.push({ kind: 'answer', callbackQueryId, text });

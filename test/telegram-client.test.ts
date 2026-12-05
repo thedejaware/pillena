@@ -68,6 +68,15 @@ describe('HttpTelegramClient', () => {
     expect(json(calls[0]!)).toEqual({ chat_id: 1, text: 'yo' });
   });
 
+  it('sendMessage and editMessage with html: true ask Telegram for HTML (bold names)', async () => {
+    const { f, calls } = mockFetch([{ ok: true, result: { message_id: 4 } }, { ok: true, result: true }]);
+    const c = new HttpTelegramClient({ token: 'T', fetch: f });
+    await c.sendMessage(1, 'take your <b>pill</b>', { html: true });
+    await c.editMessage(1, 4, 'Taken: <b>pill</b>', false, true);
+    expect(json(calls[0]!)).toEqual({ chat_id: 1, text: 'take your <b>pill</b>', parse_mode: 'HTML' });
+    expect(json(calls[1]!)).toEqual({ chat_id: 1, message_id: 4, text: 'Taken: <b>pill</b>', parse_mode: 'HTML', reply_markup: { inline_keyboard: [] } });
+  });
+
   it('editMessage uses editMessageCaption for captions and clears buttons', async () => {
     const { f, calls } = mockFetch([{ ok: true, result: true }, { ok: true, result: true }]);
     const c = new HttpTelegramClient({ token: 'T', fetch: f });

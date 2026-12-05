@@ -100,9 +100,10 @@ describe('runTick: the full default ladder', () => {
 
     const v = voices(ctx);
     expect(v[0]!.chatId).toBe(111);
-    expect(v[0]!.text).toBe("Hi Mum, it's Pillena. Did you take your morning pill?");
-    expect(v[1]!.text).toBe('Reminder: did you have a chance to take your morning pill?');
-    expect(v[2]!.text).toBe('Reminder: did you have a chance to take your morning pill? If not, Pillena will call you soon.');
+    expect(v[0]!.text).toBe("Hi Mum, it's Pillena. Did you take your <b>morning pill</b>?");
+    expect(v[1]!.text).toBe('Reminder: did you have a chance to take your <b>morning pill</b>?');
+    expect(v[2]!.text).toBe('Reminder: did you have a chance to take your <b>morning pill</b>? If not, Pillena will call you soon.');
+    expect(v.every((m) => m.html === true)).toBe(true);
     expect(ctx.telegram.sent.some((s) => s.kind === 'voice')).toBe(false);
     expect(v[0]!.buttons?.[0]?.map((b) => b.text)).toEqual(['Taken ✅', 'Later ⏰']);
     expect(v[0]!.buttons?.[0]?.[0]?.callbackData).toMatch(/^tk:\d+$/);
@@ -159,7 +160,7 @@ describe('runTick: grouping and voice reuse', () => {
 
     const v = voices(ctx);
     expect(v.length).toBe(1);
-    expect(v[0]!.text).toBe("Hi Mum, it's Pillena. Did you take your morning pill and heart pill?");
+    expect(v[0]!.text).toBe("Hi Mum, it's Pillena. Did you take your <b>morning pill</b> and <b>heart pill</b>?");
     expect(v[0]!.buttons?.[0]?.length).toBe(2);
     expect([...ctx.repo.reminders.values()].length).toBe(1);
     expect([...ctx.repo.reminders.values()][0]!.doseIds.length).toBe(2);
@@ -192,9 +193,9 @@ describe('runTick: grouping and voice reuse', () => {
     await generateDoses(ctx.deps);
     await run(ctx, 0, 45);
     expect(voices(ctx).map((m) => m.text)).toEqual([
-      "Hi Mum, it's Pillena. Did you take your morning pill?",
-      'Reminder: did you have a chance to take your morning pill?',
-      'Reminder: did you have a chance to take your morning pill?',
+      "Hi Mum, it's Pillena. Did you take your <b>morning pill</b>?",
+      'Reminder: did you have a chance to take your <b>morning pill</b>?',
+      'Reminder: did you have a chance to take your <b>morning pill</b>?',
     ]);
   });
 

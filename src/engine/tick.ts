@@ -150,6 +150,7 @@ async function sendTelegram(group: WorkGroup, members: DoseCtx[], deps: Deps): P
           { text: BUTTON_LATER, callbackData: laterCallback(reminder.id) },
         ],
       ],
+      html: true,
     });
     await repo.updateReminder(reminder.id, { telegramMessageId: sent.messageId });
     for (const { dose } of members) {

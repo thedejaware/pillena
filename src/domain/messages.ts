@@ -9,6 +9,16 @@ export function joinNicknames(nicknames: string[]): string {
   return `${nicknames.slice(0, -1).join(', ')} and ${nicknames[nicknames.length - 1]}`;
 }
 
+/** Makes text safe inside a Telegram HTML message. */
+export function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/** Medicine names in bold for her HTML messages: "<b>a</b> and <b>b</b>". */
+function boldNicknames(nicknames: string[]): string {
+  return joinNicknames(nicknames.map((n) => `<b>${escapeHtml(n)}</b>`));
+}
+
 export function localTime(at: Date, timezone: string): string {
   return DateTime.fromJSDate(at, { zone: timezone }).toFormat('HH:mm');
 }
@@ -18,15 +28,15 @@ export function localTime(at: Date, timezone: string): string {
  * The last message warns about the call when the call step is on.
  */
 export function reminderText(personName: string, nicknames: string[], attempt: number, telegramCount: number, callEnabled: boolean): string {
-  const what = joinNicknames(nicknames);
-  if (attempt <= 1) return `Hi ${personName}, it's ${BOT_NAME}. Did you take your ${what}?`;
+  const what = boldNicknames(nicknames);
+  if (attempt <= 1) return `Hi ${escapeHtml(personName)}, it's ${BOT_NAME}. Did you take your ${what}?`;
   const text = `Reminder: did you have a chance to take your ${what}?`;
   return attempt >= telegramCount && callEnabled ? `${text} If not, ${BOT_NAME} will call you soon.` : text;
 }
 
 /** Heads-up the evening before a new cycle block. */
 export function blockStartText(nickname: string): string {
-  return `Tomorrow your ${nickname} starts again.`;
+  return `Tomorrow your ${boldNicknames([nickname])} starts again.`;
 }
 
 export const BUTTON_TAKEN = 'Taken ✅';
@@ -46,7 +56,7 @@ export function parseCallback(data: string): { kind: 'taken' | 'later'; reminder
 }
 
 export function takenEditText(nicknames: string[], at: Date, timezone: string): string {
-  return `✅ Taken at ${localTime(at, timezone)}: ${joinNicknames(nicknames)}.`;
+  return `✅ Taken at ${localTime(at, timezone)}: ${boldNicknames(nicknames)}.`;
 }
 
 export function laterAnswer(waitMinutes: number): string {

@@ -202,9 +202,10 @@ export interface TelegramClient {
     voice: VoiceSource,
     opts?: { caption?: string; buttons?: InlineButton[][] },
   ): Promise<{ messageId: number; fileId: string | null }>;
-  sendMessage(chatId: number, text: string, opts?: { buttons?: InlineButton[][] }): Promise<{ messageId: number }>;
+  /** html: the text is Telegram HTML (names already escaped), e.g. bold medicine names. */
+  sendMessage(chatId: number, text: string, opts?: { buttons?: InlineButton[][]; html?: boolean }): Promise<{ messageId: number }>;
   /** Changes the caption/text and removes the buttons. */
-  editMessage(chatId: number, messageId: number, text: string, isCaption: boolean): Promise<void>;
+  editMessage(chatId: number, messageId: number, text: string, isCaption: boolean, html?: boolean): Promise<void>;
   answerCallbackQuery(callbackQueryId: string, text?: string): Promise<void>;
 }
 
