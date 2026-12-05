@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { nextLine } from './days';
+import { nextLine, WEEKDAY_NAMES } from './days';
 import { DEFAULT_LADDER, MAX_TELEGRAM, MIN_TELEGRAM, planSummary } from './plan';
 import { todayLocal } from './Today';
 import type { DayRule, Ladder, Schedule } from './types';
@@ -26,11 +26,15 @@ export function ScheduleEditor({ initial, onSave, onCancel }: Props) {
   const [everyDaysText, setEveryDaysText] = useState(String(d?.kind === 'every_n_days' ? d.everyDays : 2));
   const [onText, setOnText] = useState(String(d?.kind === 'cycle' ? d.onDays : 21));
   const [offText, setOffText] = useState(String(d?.kind === 'cycle' ? d.offDays : 7));
-  const [startDate, setStartDate] = useState(d && d.kind !== 'daily' ? d.startDate : todayLocal());
+  const [startDate, setStartDate] = useState(d && (d.kind === 'every_n_days' || d.kind === 'cycle') ? d.startDate : todayLocal());
+  const [weekDays, setWeekDays] = useState<number[]>(d?.kind === 'weekdays' ? d.weekDays : []);
+  const toggleWeekDay = (n: number) => setWeekDays((w) => (w.includes(n) ? w.filter((x) => x !== n) : [...w, n].sort((a, b) => a - b)));
   const num = (t: string) => (t.trim() === '' ? NaN : Number(t));
   const days: DayRule | null =
     dayKind === 'daily'
       ? { kind: 'daily' }
+      : dayKind === 'weekdays'
+        ? weekDays.length > 0 ? { kind: 'weekdays', weekDays } : null
       : dayKind === 'every_n_days'
         ? Number.isFinite(num(everyDaysText)) && startDate ? { kind: 'every_n_days', everyDays: num(everyDaysText), startDate } : null
         : Number.isFinite(num(onText)) && Number.isFinite(num(offText)) && startDate
@@ -46,7 +50,9 @@ export function ScheduleEditor({ initial, onSave, onCancel }: Props) {
     const missing: string[] = [];
     if (!Number.isFinite(waitMinutes)) missing.push('Enter the wait between steps in minutes.');
     if (kind === 'interval' && !Number.isFinite(everyHours)) missing.push('Enter how many hours between doses.');
-    if (dayKind !== 'daily' && !startDate) missing.push('Choose a start date.');
+    if (dayKind === 'weekdays') {
+      if (!days) missing.push('Choose at least one day of the week.');
+    } else if (dayKind !== 'daily' && !startDate) missing.push('Choose a start date.');
     else if (!days) missing.push('Enter the number of days.');
     if (missing.length > 0 || !days) return setErrors(missing);
     setBusy(true);
@@ -85,7 +91,24 @@ export function ScheduleEditor({ initial, onSave, onCancel }: Props) {
             <input type="radio" name="dayKind" checked={dayKind === 'cycle'} onChange={() => setDayKind('cycle')} />
             Days on, days off
           </label>
+          <label className="choice">
+            <input type="radio" name="dayKind" checked={dayKind === 'weekdays'} onChange={() => setDayKind('weekdays')} />
+            Days of the week
+          </label>
         </div>
+        {dayKind === 'weekdays' && (
+          <>
+            <div className="weekdays" role="group" aria-label="Days of the week">
+              {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+                <button key={n} type="button" className="weekday" aria-pressed={weekDays.includes(n)} onClick={() => toggleWeekDay(n)}>
+                  {WEEKDAY_NAMES[n]}
+                </button>
+              ))}
+            </div>
+            <p className="hint">Every week, on the days you tap.</p>
+            {days && <p className="plan">{nextLine(days, todayLocal())}</p>}
+          </>
+        )}
         {dayKind === 'every_n_days' && (
           <label>
             Every (days)
@@ -104,7 +127,7 @@ export function ScheduleEditor({ initial, onSave, onCancel }: Props) {
             </label>
           </div>
         )}
-        {dayKind !== 'daily' && (
+        {(dayKind === 'every_n_days' || dayKind === 'cycle') && (
           <>
             <label>
               Starting on

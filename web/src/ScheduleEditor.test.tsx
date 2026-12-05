@@ -192,6 +192,52 @@ describe('ScheduleEditor', () => {
     expect(screen.getByRole('button', { name: 'Save schedule' })).toBeInTheDocument();
   });
 
+  it('saves days of the week (Mon, Wed, Fri)', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(async (_s: Schedule, _l: Ladder, _d: DayRule) => {});
+    render(<ScheduleEditor onSave={onSave} onCancel={vi.fn()} />);
+    await user.click(screen.getByRole('radio', { name: 'Days of the week' }));
+    await user.click(screen.getByRole('button', { name: 'Fri' }));
+    await user.click(screen.getByRole('button', { name: 'Mon' }));
+    await user.click(screen.getByRole('button', { name: 'Wed' }));
+    expect(screen.getByRole('button', { name: 'Wed' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Tue' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByLabelText('Starting on')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+    expect(onSave.mock.calls[0]![2]).toEqual({ kind: 'weekdays', weekDays: [1, 3, 5] });
+  });
+
+  it('days of the week with none chosen gives a clear message', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(async (_s: Schedule, _l: Ladder, _d: DayRule) => {});
+    render(<ScheduleEditor onSave={onSave} onCancel={vi.fn()} />);
+    await user.click(screen.getByRole('radio', { name: 'Days of the week' }));
+    await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose at least one day of the week.');
+  });
+
+  it('loads an existing days-of-the-week rule; tapping a chosen day removes it', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(async (_s: Schedule, _l: Ladder, _d: DayRule) => {});
+    render(
+      <ScheduleEditor
+        initial={{
+          schedule: { kind: 'fixed', times: ['09:00'] },
+          ladder: { telegramCount: 3, stepWaitMinutes: 20, callEnabled: true },
+          days: { kind: 'weekdays', weekDays: [1, 3, 5] },
+        }}
+        onSave={onSave}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('radio', { name: 'Days of the week' })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Mon' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: 'Wed' }));
+    await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+    expect(onSave.mock.calls[0]![2]).toEqual({ kind: 'weekdays', weekDays: [1, 5] });
+  });
+
   it('loads an existing cycle rule', () => {
     render(
       <ScheduleEditor

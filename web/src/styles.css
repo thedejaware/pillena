@@ -431,3 +431,31 @@ main[aria-busy='true'] .button {
   pointer-events: none;
   opacity: 0.6;
 }
+
+/* Days of the week: seven toggle buttons, one row. */
+.weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+button.weekday {
+  min-height: 44px;
+  padding: 0;
+  font-size: 0.875rem;
+  color: var(--text);
+  background: var(--card);
+  border-color: var(--line-strong);
+}
+button.weekday[aria-pressed='true'] {
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+@media (hover: hover) {
+  button.weekday:hover {
+    background: var(--sand);
+  }
+  button.weekday[aria-pressed='true']:hover {
+    background: var(--accent-dark);
+  }
+}

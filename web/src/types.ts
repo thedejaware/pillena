@@ -34,7 +34,9 @@ export interface Medicine {
 export type DayRule =
   | { kind: 'daily' }
   | { kind: 'every_n_days'; everyDays: number; startDate: string }
-  | { kind: 'cycle'; onDays: number; offDays: number; startDate: string };
+  | { kind: 'cycle'; onDays: number; offDays: number; startDate: string }
+  /** ISO weekdays: 1 = Monday … 7 = Sunday. */
+  | { kind: 'weekdays'; weekDays: number[] };
 
 export interface ScheduleRow {
   id: string;
