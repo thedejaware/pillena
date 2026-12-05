@@ -80,6 +80,22 @@ describe('Today', () => {
     expect(screen.getByText('09:00')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /09:00/ })).not.toBeInTheDocument();
   });
+  it('Day | Month: Month shows the calendar; tapping a day goes back to Day for that date', async () => {
+    const days = Array.from({ length: 31 }, (_, i) => ({ date: `2026-12-${String(i + 1).padStart(2, '0')}`, doses: [] }));
+    const get = vi.fn(async (path: string) => (path.startsWith('/calendar') ? { days } : doses));
+    const api = { get } as unknown as Api;
+    const user = userEvent.setup();
+    render(<Today api={api} initialDate="2026-12-05" />);
+    expect(screen.getByRole('button', { name: 'Day' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: 'Month' }));
+    expect(screen.getByRole('button', { name: 'Month' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByLabelText('Date')).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Mon 7 December' }));
+    expect(get).toHaveBeenCalledWith('/calendar?month=2026-12');
+    expect(screen.getByRole('button', { name: 'Day' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText('Date')).toHaveValue('2026-12-07');
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/doses?date=2026-12-07'));
+  });
   it('shows an empty state', async () => {
     const api = { get: vi.fn(async () => []) } as unknown as Api;
     render(<Today api={api} />);

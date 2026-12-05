@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { messageOf, type Api } from './api';
+import { MonthCalendar } from './MonthCalendar';
 import { EVENT_LABEL, MISSED_REASON } from './plan';
 import type { DoseItem, EventItem } from './types';
 
@@ -35,8 +36,10 @@ export function groupDoses(doses: DoseItem[]): DoseGroup[] {
   return [...groups.values()];
 }
 
-export function Today({ api }: { api: Api }) {
-  const [date, setDate] = useState(todayLocal());
+export function Today({ api, initialDate }: { api: Api; initialDate?: string }) {
+  const [date, setDate] = useState(initialDate ?? todayLocal());
+  const [mode, setMode] = useState<'day' | 'month'>('day');
+  const [month, setMonth] = useState((initialDate ?? todayLocal()).slice(0, 7));
   const [doses, setDoses] = useState<DoseItem[] | null>(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState<string | null>(null);
@@ -66,9 +69,47 @@ export function Today({ api }: { api: Api }) {
     }
   }
 
+  const modeSwitch = (
+    <div className="segmented" role="group" aria-label="View">
+      <button type="button" aria-pressed={mode === 'day'} onClick={() => setMode('day')}>
+        Day
+      </button>
+      <button
+        type="button"
+        aria-pressed={mode === 'month'}
+        onClick={() => {
+          setMonth(date.slice(0, 7));
+          setMode('month');
+        }}
+      >
+        Month
+      </button>
+    </div>
+  );
+
+  if (mode === 'month') {
+    return (
+      <section className="stack">
+        <h1>Today</h1>
+        {modeSwitch}
+        <MonthCalendar
+          api={api}
+          month={month}
+          today={initialDate ?? todayLocal()}
+          onMonthChange={setMonth}
+          onPickDay={(d) => {
+            setDate(d);
+            setMode('day');
+          }}
+        />
+      </section>
+    );
+  }
+
   return (
     <section className="stack">
       <h1>Today</h1>
+      {modeSwitch}
       <label>
         Date
         <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
