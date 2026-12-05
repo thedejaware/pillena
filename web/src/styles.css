@@ -1,15 +1,21 @@
-/* Pillena — "Sage and paper" (docs/superpowers/specs/2026-12-05-redesign-design.md). */
+/* Pillena — berry + terracotta (logo colours, 2026-12-06), on the "Sage and paper" layout (docs/superpowers/specs/2026-12-05-redesign-design.md). */
 :root {
-  --paper: #f5f1e8;
-  --card: #fffdf8;
-  --field: #fbf8f1;
-  --line: #e6dfd0;
-  --line-strong: #d6cdb9;
+  --paper: #f8f0ea;
+  --card: #fffcfa;
+  --field: #fcf7f3;
+  --line: #ebdcd1;
+  --line-strong: #dcc8ba;
   --text: #23201b;
-  --muted: #7a7364;
-  --accent: #3f6b4e;
-  --accent-dark: #2e5239;
-  --accent-soft: #e3ede4;
+  --muted: #7a6e66;
+  /* Brand (logo): berry for buttons, links, titles; terracotta for what you pick (tabs, days, radios, focus). */
+  --brand: #5a2a3c;
+  --brand-dark: #44202d;
+  --pick: #d0643f;
+  --pick-dark: #b5532f;
+  --tint: #f1e2d8;
+  /* Status colours keep their meaning: green taken, red missed, sand pending. */
+  --ok: #2e5239;
+  --ok-soft: #e3ede4;
   --bad: #8e3226;
   --bad-soft: #f6e1dc;
   --sand: #efe8d8;
@@ -37,6 +43,7 @@ body {
 h1 {
   font-family: var(--serif);
   font-weight: 500;
+  color: var(--brand);
   font-size: 2rem;
   line-height: 1.1;
   letter-spacing: -0.01em;
@@ -51,7 +58,7 @@ p {
   margin: 0;
 }
 a {
-  color: var(--accent);
+  color: var(--brand);
 }
 strong {
   font-weight: 600;
@@ -118,7 +125,7 @@ strong {
   -webkit-tap-highlight-color: transparent;
 }
 .tabbar a[aria-current='page'] {
-  color: var(--accent);
+  color: var(--pick);
   font-weight: 600;
 }
 .tabbar a[aria-current='page'] svg {
@@ -181,7 +188,7 @@ input[type='checkbox'] {
   width: 22px;
   height: 22px;
   margin: 0;
-  accent-color: var(--accent);
+  accent-color: var(--pick);
 }
 input:not([type='radio']):not([type='checkbox']) {
   min-height: 46px;
@@ -208,10 +215,10 @@ input:focus,
 button:focus-visible,
 a:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px rgba(63, 107, 78, 0.25);
+  box-shadow: 0 0 0 3px rgba(208, 100, 63, 0.25);
 }
 input:focus {
-  border-color: var(--accent);
+  border-color: var(--pick);
   background: #fff;
 }
 fieldset {
@@ -237,8 +244,8 @@ a.button {
   font: inherit;
   font-weight: 600;
   color: #fff;
-  background: var(--accent);
-  border: 1px solid var(--accent);
+  background: var(--brand);
+  border: 1px solid var(--brand);
   border-radius: var(--radius);
   cursor: pointer;
   text-decoration: none;
@@ -246,18 +253,18 @@ a.button {
 }
 button.secondary,
 a.button {
-  color: var(--text);
+  color: var(--brand);
   background: var(--card);
   border-color: var(--line-strong);
 }
 /* Hover only with a mouse: on a phone the colour would stick after a tap. */
 @media (hover: hover) {
   button:hover {
-    background: var(--accent-dark);
+    background: var(--brand-dark);
   }
   button.secondary:hover,
   a.button:hover {
-    background: var(--sand);
+    background: var(--tint);
   }
 }
 button.square {
@@ -326,8 +333,8 @@ button.dose:hover {
   background: var(--sand);
 }
 .chip.taken {
-  color: var(--accent-dark);
-  background: var(--accent-soft);
+  color: var(--ok);
+  background: var(--ok-soft);
 }
 div.dose.planned {
   display: flex;
@@ -365,7 +372,7 @@ div.dose.planned {
 }
 .plan {
   font-weight: 600;
-  color: var(--accent-dark);
+  color: var(--brand);
 }
 .count {
   min-width: 2ch;
@@ -418,7 +425,7 @@ div.dose.planned {
   top: 0;
   bottom: 0;
   width: 40%;
-  background: var(--accent);
+  background: var(--pick);
   animation: busy-slide 1s ease-in-out infinite;
 }
 @keyframes busy-slide {
@@ -454,15 +461,15 @@ button.weekday {
 }
 button.weekday[aria-pressed='true'] {
   color: #fff;
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--pick);
+  border-color: var(--pick);
 }
 @media (hover: hover) {
   button.weekday:hover {
-    background: var(--sand);
+    background: var(--tint);
   }
   button.weekday[aria-pressed='true']:hover {
-    background: var(--accent-dark);
+    background: var(--pick-dark);
   }
 }
 
@@ -472,7 +479,7 @@ button.weekday[aria-pressed='true'] {
   align-self: flex-start;
   padding: 3px;
   gap: 3px;
-  background: var(--sand);
+  background: var(--tint);
   border-radius: 12px;
 }
 .segmented button {
@@ -484,7 +491,7 @@ button.weekday[aria-pressed='true'] {
   border-radius: 9px;
 }
 .segmented button[aria-pressed='true'] {
-  color: var(--text);
+  color: var(--brand);
   background: var(--card);
   box-shadow: 0 1px 2px rgba(35, 32, 27, 0.12);
 }
@@ -541,13 +548,13 @@ button.calendar-day {
   border-radius: 9px;
 }
 button.calendar-day[aria-current='date'] {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-  color: var(--accent-dark);
+  border-color: var(--pick);
+  box-shadow: inset 0 0 0 1px var(--pick);
+  color: var(--pick-dark);
 }
 @media (hover: hover) {
   button.calendar-day:hover {
-    background: var(--sand);
+    background: var(--tint);
   }
 }
 .calendar-tags {
@@ -573,8 +580,8 @@ button.calendar-day[aria-current='date'] {
 }
 /* Taken: pale, so a finished dose never looks like one still to come. */
 .cal-tag.taken {
-  color: var(--accent-dark);
-  background: var(--accent-soft);
+  color: var(--ok);
+  background: var(--ok-soft);
   box-shadow: inset 0 0 0 1px #b9d0bd;
 }
 .calendar-key .cal-tag {
@@ -597,12 +604,12 @@ button.key-item {
   border-radius: 9px;
 }
 button.key-item[aria-pressed='true'] {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  border-color: var(--pick);
+  box-shadow: inset 0 0 0 1px var(--pick);
 }
 @media (hover: hover) {
   button.key-item:hover {
-    background: var(--sand);
+    background: var(--tint);
   }
 }
 .calendar-key {
