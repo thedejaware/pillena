@@ -38,6 +38,13 @@ describe('nextLine', () => {
   it('before the start date', () => {
     expect(nextLine({ ...cycle, startDate: '2026-12-26' }, '2026-12-05')).toBe('Starts 26/12');
   });
+  it('numbers out of range give no line instead of crashing the page', () => {
+    expect(() => nextLine({ ...every2, everyDays: 0 }, '2026-12-05')).not.toThrow();
+    expect(nextLine({ ...every2, everyDays: 0 }, '2026-12-05')).toBe('');
+    expect(nextLine({ ...every2, everyDays: 1.5 }, '2026-12-05')).toBe('');
+    expect(nextLine({ ...cycle, onDays: 0, offDays: 0 }, '2026-12-05')).toBe('');
+    expect(nextLine({ ...cycle, offDays: -1 }, '2026-12-05')).toBe('');
+  });
   it('daily: no line', () => {
     expect(nextLine({ kind: 'daily' }, '2026-12-05')).toBe('');
   });

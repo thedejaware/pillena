@@ -140,6 +140,49 @@ describe('sendBlockNotices', () => {
     expect(notices(ctx.telegram)).toHaveLength(1);
   });
 
+  it('an edit that evening does not send the heads-up again', async () => {
+    const ctx = setup();
+    const { schedule } = await seed(ctx);
+    ctx.setNow('2026-12-25 20:00');
+    await sendBlockNotices(ctx.deps);
+    // The page saves the same days together with a new time.
+    await ctx.repo.updateSchedule(schedule.id, { schedule: { kind: 'fixed', times: ['10:00'] }, days: CYCLE });
+    ctx.setNow('2026-12-25 21:01');
+    await sendBlockNotices(ctx.deps);
+    expect(notices(ctx.telegram)).toHaveLength(1);
+  });
+
+  it('if saving the date fails, nothing is sent (so it cannot repeat every minute)', async () => {
+    const ctx = setup();
+    await seed(ctx);
+    const real = ctx.repo.updateSchedule.bind(ctx.repo);
+    let fail = true;
+    ctx.repo.updateSchedule = async (id, patch) => {
+      if (fail) {
+        fail = false;
+        throw new Error('db down');
+      }
+      return real(id, patch);
+    };
+    ctx.setNow('2026-12-25 20:00');
+    await sendBlockNotices(ctx.deps);
+    expect(notices(ctx.telegram)).toHaveLength(0);
+    ctx.setNow('2026-12-25 20:01');
+    await sendBlockNotices(ctx.deps);
+    ctx.setNow('2026-12-25 20:02');
+    await sendBlockNotices(ctx.deps);
+    expect(notices(ctx.telegram)).toHaveLength(1);
+  });
+
+  it('a person who is paused gets no heads-up', async () => {
+    const ctx = setup();
+    const { person } = await seed(ctx);
+    await ctx.repo.updatePerson(person.id, { active: false });
+    ctx.setNow('2026-12-25 20:00');
+    await sendBlockNotices(ctx.deps);
+    expect(notices(ctx.telegram)).toHaveLength(0);
+  });
+
   it('runs inside the every-minute timer even when no dose is due', async () => {
     const ctx = setup();
     await seed(ctx);

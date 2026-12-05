@@ -222,8 +222,9 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
     found(await repo.getSchedule(id), 'Schedule');
     const input = await body(c, schedulePatch, true);
     checkSchedule(input.schedule, input.ladder, input.days);
-    // A new day rule means new block dates, so a heads-up may be due again.
-    const row = await repo.updateSchedule(id, input.days ? { ...input, blockNoticeFor: null } : input);
+    // blockNoticeFor is kept: it holds a block start date, so a moved block still gets its own heads-up,
+    // and saving the same rule again does not send a second one.
+    const row = await repo.updateSchedule(id, input);
     await hooks.onScheduleChanged(id);
     return c.json(row);
   });

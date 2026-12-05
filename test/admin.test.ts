@@ -192,14 +192,14 @@ describe('schedules', () => {
     expect(noDate.status).toBe(400);
     expect(changed).toEqual([]);
   });
-  it('changing the day rule calls the hook and clears the heads-up date', async () => {
+  it('changing the day rule calls the hook and keeps the heads-up date (no second heads-up after an edit)', async () => {
     const { sch } = await seed();
     await repo.updateSchedule(sch.id, { blockNoticeFor: '2026-12-26' });
     const r = await call('PATCH', `/schedules/${sch.id}`, { days: { kind: 'every_n_days', everyDays: 2, startDate: '2026-12-05' } });
     expect(r.status).toBe(200);
     const u = await json(r);
     expect(u.days).toEqual({ kind: 'every_n_days', everyDays: 2, startDate: '2026-12-05' });
-    expect(u.blockNoticeFor).toBeNull();
+    expect(u.blockNoticeFor).toBe('2026-12-26');
     expect(changed).toEqual([sch.id]);
   });
   it('patches and validates', async () => {

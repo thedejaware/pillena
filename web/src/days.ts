@@ -25,6 +25,14 @@ export function isTakingDay(rule: DayRule, localDate: string): boolean {
   return n % (rule.onDays + rule.offDays) < rule.onDays;
 }
 
+/** Whole numbers in the allowed ranges; anything else (e.g. 0 while typing) gets no preview. */
+function inRange(rule: DayRule): boolean {
+  const whole = (n: number, min: number, max: number) => Number.isInteger(n) && n >= min && n <= max;
+  if (rule.kind === 'every_n_days') return whole(rule.everyDays, 2, 30);
+  if (rule.kind === 'cycle') return whole(rule.onDays, 1, 365) && whole(rule.offDays, 1, 365);
+  return true;
+}
+
 export function daysSummary(rule: DayRule): string {
   if (rule.kind === 'daily') return 'Every day';
   if (rule.kind === 'every_n_days') return `Every ${rule.everyDays} days from ${dm(rule.startDate)}`;
@@ -33,7 +41,7 @@ export function daysSummary(rule: DayRule): string {
 
 /** What comes next, from `today` ("YYYY-MM-DD"), so a wrong start date is easy to spot. Empty for daily. */
 export function nextLine(rule: DayRule, today: string): string {
-  if (rule.kind === 'daily') return '';
+  if (rule.kind === 'daily' || !inRange(rule)) return '';
   const t = dayNumber(today);
   const n = t - dayNumber(rule.startDate);
   if (n < 0) return `Starts ${dm(rule.startDate)}`;

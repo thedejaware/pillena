@@ -182,6 +182,16 @@ describe('ScheduleEditor', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Enter the number of days.');
   });
 
+  it('typing 0 days does not crash the form', async () => {
+    const user = userEvent.setup();
+    render(<ScheduleEditor onSave={vi.fn()} onCancel={vi.fn()} />);
+    await user.click(screen.getByRole('radio', { name: 'Every N days' }));
+    const every = screen.getByLabelText('Every (days)');
+    await user.clear(every);
+    await user.type(every, '0');
+    expect(screen.getByRole('button', { name: 'Save schedule' })).toBeInTheDocument();
+  });
+
   it('loads an existing cycle rule', () => {
     render(
       <ScheduleEditor
