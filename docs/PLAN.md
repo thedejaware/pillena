@@ -42,6 +42,7 @@ Changes from v5 (v6):
 - **Rule:** at least 3 Telegram messages before the call. The admin page does not allow fewer.
 - **Each dose is separate.** A "yes" for the 12:00 dose does not cancel the 15:00 dose.
 - **No quiet hours** (removed 2026-12-05): people set their own dose times, and the messages and the call follow them at any hour. A 23:30 dose gets its call at 00:30.
+- **Day rules** (added 2026-12-05): a schedule runs every day, every N days (2–30), or N days on / M days off (repeating, e.g. 21 on / 7 off), counted from a start date. For on/off cycles, the person gets "Tomorrow your <medicine> starts again." at 20:00 the evening before a new block.
 - Doses at the same time for the same person go into one message or one call.
 
 **Not in v1:** sign-up for other users, subscriptions, a living-room device, SMS, Telegram calls (bots cannot call, and the UAE blocks Telegram calls), medical advice.
@@ -187,3 +188,4 @@ Usage assumed: 2 doses per day. Most doses close on Telegram. About 5–15 calls
   - Dev mode: `npm run dev` runs everything on the laptop with fake Telegram/calls and demo data.
   - Deploy steps: docs/DEPLOY.md.
 - Next (needs Mehmet's accounts): run the migration, deploy to Railway, set webhooks, first test on Mehmet's phone.
+- 2026-12-05: **Day rules** live (commits 6efeaca..cb5bee0, migration 20261205020000): every day / every N days / days on + days off from a start date; heads-up at 20:00 before a new block. 300 tests.
