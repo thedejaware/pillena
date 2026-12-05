@@ -233,14 +233,17 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
   });
 
   // ----- doses -----
-  app.get('/doses', async (c) => {
-    const tz = config.defaultTimezone;
-    const raw = c.req.query('date');
-    if (raw !== undefined && !dateQuery.safeParse(raw).success) throw new HttpError(400, 'Date must look like 2026-12-04.');
-    const day = raw ? DateTime.fromISO(raw, { zone: tz }) : DateTime.fromJSDate(deps.now(), { zone: tz });
-    if (!day.isValid) throw new HttpError(400, 'Date must look like 2026-12-04.');
-    const from = day.startOf('day');
-    const doses = await repo.listDosesBetween(from.toJSDate(), from.plus({ days: 1 }).toJSDate());
+  type DayItem = { id: string; medicineId: string; personName: string; medicineNickname: string; dueAt: string; status: string; [k: string]: unknown };
+
+  /**
+   * One local day (default timezone): the saved dose rows, plus what the active schedules will make
+   * on that day as "planned" (rows exist only for today and tomorrow). Sorted by time.
+   */
+  type Contexts = Awaited<ReturnType<typeof repo.listActiveScheduleContexts>>;
+  type Dose = Awaited<ReturnType<typeof repo.listDosesBetween>>[number];
+
+  /** Lookups shared by all days of one request, so a month does not ask the database again for each day. */
+  function newLookups() {
     const people = new Map<string, Awaited<ReturnType<typeof repo.getPerson>>>();
     const meds = new Map<string, Awaited<ReturnType<typeof repo.getMedicine>>>();
     const schedules = new Map<string, Awaited<ReturnType<typeof repo.getSchedule>>>();
@@ -248,13 +251,24 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
       if (!m.has(key)) m.set(key, await load());
       return m.get(key)!;
     };
-    const out: { dueAt: string; [k: string]: unknown }[] = [];
+    return {
+      person: (id: string) => cached(people, id, () => repo.getPerson(id)),
+      medicine: (id: string) => cached(meds, id, () => repo.getMedicine(id)),
+      schedule: (id: string) => cached(schedules, id, () => repo.getSchedule(id)),
+    };
+  }
+
+  /** `doses`: the saved rows of this day (the caller loads them, one query for a whole month). */
+  async function dayItems(from: DateTime, doses: Dose[], contexts: Contexts, look: ReturnType<typeof newLookups>): Promise<DayItem[]> {
+    const tz = config.defaultTimezone;
+    const out: DayItem[] = [];
     for (const d of doses) {
-      const person = await cached(people, d.personId, () => repo.getPerson(d.personId));
-      const med = await cached(meds, d.medicineId, () => repo.getMedicine(d.medicineId));
-      const sch = await cached(schedules, d.scheduleId, () => repo.getSchedule(d.scheduleId));
+      const person = await look.person(d.personId);
+      const med = await look.medicine(d.medicineId);
+      const sch = await look.schedule(d.scheduleId);
       out.push({
         id: d.id,
+        medicineId: d.medicineId,
         personName: person?.name ?? '?',
         medicineNickname: med?.nickname ?? '?',
         localDue: localTime(d.dueAt, tz),
@@ -269,9 +283,8 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
         late: d.late,
       });
     }
-    // Later days have no rows yet (rows are made for today and tomorrow): show what the schedules will make, as "planned".
     const real = new Set(doses.map((d) => `${d.scheduleId}|${d.dueAt.toISOString()}`));
-    for (const ctx of await repo.listActiveScheduleContexts()) {
+    for (const ctx of contexts) {
       let planned: NewDose[] = [];
       try {
         planned = dosesOnDay(ctx, from.toISODate()!, deps.now());
@@ -283,6 +296,7 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
         if (real.has(`${p.scheduleId}|${iso}`)) continue;
         out.push({
           id: `planned:${p.scheduleId}:${iso}`,
+          medicineId: ctx.medicine.id,
           personName: ctx.person.name,
           medicineNickname: ctx.medicine.nickname,
           localDue: localTime(p.dueAt, tz),
@@ -298,8 +312,41 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
         });
       }
     }
-    out.sort((a, b) => a.dueAt.localeCompare(b.dueAt));
-    return c.json(out);
+    return out.sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+  }
+
+  app.get('/doses', async (c) => {
+    const tz = config.defaultTimezone;
+    const raw = c.req.query('date');
+    if (raw !== undefined && !dateQuery.safeParse(raw).success) throw new HttpError(400, 'Date must look like 2026-12-04.');
+    const day = raw ? DateTime.fromISO(raw, { zone: tz }) : DateTime.fromJSDate(deps.now(), { zone: tz });
+    if (!day.isValid) throw new HttpError(400, 'Date must look like 2026-12-04.');
+    const from = day.startOf('day');
+    const doses = await repo.listDosesBetween(from.toJSDate(), from.plus({ days: 1 }).toJSDate());
+    return c.json(await dayItems(from, doses, await repo.listActiveScheduleContexts(), newLookups()));
+  });
+
+  /** A whole month for the calendar: each day with its doses (real or planned), only what the grid needs. */
+  app.get('/calendar', async (c) => {
+    const tz = config.defaultTimezone;
+    const raw = c.req.query('month') ?? '';
+    const month = /^\d{4}-\d{2}$/.test(raw) ? DateTime.fromISO(`${raw}-01`, { zone: tz }) : null;
+    if (!month?.isValid) throw new HttpError(400, 'Month must look like 2026-12.');
+    const contexts = await repo.listActiveScheduleContexts();
+    const first = month.startOf('month');
+    const all = await repo.listDosesBetween(first.toJSDate(), first.plus({ months: 1 }).toJSDate());
+    const look = newLookups();
+    const days = [];
+    for (let d = first; d.month === first.month; d = d.plus({ days: 1 })) {
+      const start = d.toJSDate();
+      const end = d.plus({ days: 1 }).toJSDate();
+      const items = await dayItems(d, all.filter((x) => x.dueAt >= start && x.dueAt < end), contexts, look);
+      days.push({
+        date: d.toISODate()!,
+        doses: items.map((i) => ({ medicineId: i.medicineId, personName: i.personName, medicineNickname: i.medicineNickname, status: i.status })),
+      });
+    }
+    return c.json({ days });
   });
   app.get('/doses/:id/events', async (c) => {
     const id = c.req.param('id');

@@ -284,7 +284,25 @@ describe('doses', () => {
       totalSteps: 4,
     });
     expect(list[0].id).toBe(`planned:${sch.id}:2026-12-07T05:00:00.000Z`);
+    expect(list[0].medicineId).toBe(sch.medicineId);
     expect(await repo.listDosesBetween(new Date('2026-12-07T00:00:00Z'), new Date('2026-12-08T00:00:00Z'))).toEqual([]);
+  });
+  it('calendar: every day of a month with its doses (real or planned), compact', async () => {
+    const { person, med, sch } = await seed();
+    const d = await repo.insertDoses([{ scheduleId: sch.id, medicineId: med.id, personId: person.id, dueAt: new Date('2026-12-04T05:00:00Z') }]);
+    expect(d).toBe(1);
+    const [dose] = await repo.listDosesBetween(new Date('2026-12-04T00:00:00Z'), new Date('2026-12-05T00:00:00Z'));
+    await repo.updateDose(dose!.id, { status: 'taken' });
+    const r = await call('GET', '/calendar?month=2026-12');
+    expect(r.status).toBe(200);
+    const { days } = await json(r);
+    expect(days).toHaveLength(31);
+    expect(days[0]).toEqual({ date: '2026-12-01', doses: [] }); // past, no rows
+    expect(days[3]).toEqual({ date: '2026-12-04', doses: [{ medicineId: med.id, personName: 'Sara', medicineNickname: 'morning pill', status: 'taken' }] });
+    expect(days[6]).toEqual({ date: '2026-12-07', doses: [{ medicineId: med.id, personName: 'Sara', medicineNickname: 'morning pill', status: 'planned' }] });
+    expect((await json(await call('GET', '/calendar?month=2027-02'))).days).toHaveLength(28);
+    expect((await call('GET', '/calendar?month=2026-13')).status).toBe(400);
+    expect((await call('GET', '/calendar')).status).toBe(400);
   });
   it('a real dose is shown instead of its planned twin', async () => {
     const { person, med, sch } = await seed();
