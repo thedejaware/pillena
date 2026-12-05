@@ -1,4 +1,4 @@
-/** Month view of the Today page: one dot per medicine per day. Tap a day to open it. */
+/** Month view of the Today page: one short tag per medicine per day (e.g. "Re"). Tap a day to open it. */
 import { useEffect, useState } from 'react';
 import { messageOf, type Api } from './api';
 
@@ -13,8 +13,8 @@ interface CalendarDay {
   doses: CalendarDose[];
 }
 
-/** Medicine colours: no green or red (those mean taken / missed), no blue or purple. Repeats after five. */
-const MED_COLOURS = ['#B8913A', '#4F7A80', '#8A6A4F', '#9A6B8E', '#6B6F3A'];
+/** Medicine colours, dark enough for white letters. No green or red (those mean taken / missed). Repeats after five. */
+const MED_COLOURS = ['#9A7628', '#3F6A70', '#7A5C43', '#85587A', '#5C602F'];
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -23,6 +23,24 @@ export interface Dot {
   label: string;
   /** missed: any dose missed; taken: all taken; open: still to come (pending or planned). */
   state: 'missed' | 'taken' | 'open';
+}
+
+/**
+ * Short tags for medicine names: two words → their first letters ("D Vitamin" → "DV");
+ * one word → its first two letters ("Revlimid" → "Re"). Names that would share a tag get three letters.
+ */
+export function shortCodes(names: string[]): string[] {
+  const two = names.map((n) => {
+    const words = n.trim().split(/\s+/).filter(Boolean);
+    if (words.length >= 2) return (words[0]![0]! + words[1]![0]!).toUpperCase();
+    const w = words[0] ?? '?';
+    return w[0]!.toUpperCase() + w.slice(1, 2).toLowerCase();
+  });
+  return two.map((code, i) => {
+    if (two.filter((c) => c === code).length === 1) return code;
+    const flat = names[i]!.replace(/\s+/g, '');
+    return flat[0]!.toUpperCase() + flat.slice(1, 3).toLowerCase();
+  });
 }
 
 /** One dot per medicine for a day. */
@@ -65,6 +83,8 @@ interface Props {
 export function MonthCalendar({ api, month, today, onMonthChange, onPickDay }: Props) {
   const [days, setDays] = useState<CalendarDay[] | null>(null);
   const [error, setError] = useState('');
+  /** Medicine picked in the colour key: show only that one. */
+  const [only, setOnly] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -92,6 +112,10 @@ export function MonthCalendar({ api, month, today, onMonthChange, onPickDay }: P
   for (const d of all) for (const x of d.doses) meds.set(x.medicineId, `${x.personName} · ${x.medicineNickname}`);
   const ordered = [...meds].sort((a, b) => a[1].localeCompare(b[1]));
   const colour = new Map(ordered.map(([id], i) => [id, MED_COLOURS[i % MED_COLOURS.length]!]));
+  const nickname = new Map<string, string>();
+  for (const d of all) for (const x of d.doses) nickname.set(x.medicineId, x.medicineNickname);
+  const codes = shortCodes(ordered.map(([id]) => nickname.get(id) ?? '?'));
+  const code = new Map(ordered.map(([id], i) => [id, codes[i]!]));
 
   const cells: (CalendarDay | null)[] = [...Array<null>(column(all[0]!.date)).fill(null), ...all];
   while (cells.length % 7 !== 0) cells.push(null);
@@ -128,7 +152,7 @@ export function MonthCalendar({ api, month, today, onMonthChange, onPickDay }: P
             <tr key={wi}>
               {week.map((day, di) => {
                 if (!day) return <td key={di} role="gridcell" />;
-                const dots = dayDots(day.doses);
+                const dots = dayDots(only ? day.doses.filter((x) => x.medicineId === only) : day.doses);
                 const dayNum = Number(day.date.slice(8));
                 const words = dots.map((d) => (d.state === 'open' ? d.label : `${d.label} ${d.state}`)).join(', ');
                 const name = `${WEEKDAYS[column(day.date)]} ${dayNum} ${MONTHS[m - 1]}${words ? `: ${words}` : ''}`;
@@ -142,9 +166,11 @@ export function MonthCalendar({ api, month, today, onMonthChange, onPickDay }: P
                       onClick={() => onPickDay(day.date)}
                     >
                       <span className="calendar-num">{dayNum}</span>
-                      <span className="calendar-dots" aria-hidden="true">
+                      <span className="calendar-tags" aria-hidden="true">
                         {dots.map((d) => (
-                          <span key={d.medicineId} className={`cal-dot ${d.state}`} style={d.state === 'open' ? { background: colour.get(d.medicineId) } : undefined} />
+                          <span key={d.medicineId} className={`cal-tag ${d.state}`} style={d.state === 'open' ? { background: colour.get(d.medicineId) } : undefined}>
+                            {code.get(d.medicineId)}
+                          </span>
                         ))}
                       </span>
                     </button>
@@ -158,8 +184,18 @@ export function MonthCalendar({ api, month, today, onMonthChange, onPickDay }: P
       <ul className="calendar-key" aria-label="Colour key">
         {ordered.map(([id, label]) => (
           <li key={id}>
-            <span className="cal-dot" style={{ background: colour.get(id) }} aria-hidden="true" />
-            {label}
+            <button
+              type="button"
+              className="key-item"
+              aria-label={`Show only ${label}`}
+              aria-pressed={only === id}
+              onClick={() => setOnly((o) => (o === id ? null : id))}
+            >
+              <span className="cal-tag" style={{ background: colour.get(id) }} aria-hidden="true">
+                {code.get(id)}
+              </span>
+              {label}
+            </button>
           </li>
         ))}
         <li>
@@ -171,6 +207,7 @@ export function MonthCalendar({ api, month, today, onMonthChange, onPickDay }: P
           Missed
         </li>
       </ul>
+      {ordered.length > 1 && <p className="hint">{only ? 'Tap the name again to show all medicines.' : 'Tap a name to show only that medicine.'}</p>}
     </div>
   );
 }

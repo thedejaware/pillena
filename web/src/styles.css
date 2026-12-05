@@ -550,11 +550,52 @@ button.calendar-day[aria-current='date'] {
     background: var(--sand);
   }
 }
-.calendar-dots {
+.calendar-tags {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 3px;
+  gap: 2px;
+}
+.cal-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 5px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  color: #fff;
+  background: var(--muted);
+}
+.cal-tag.taken {
+  background: var(--accent);
+}
+.cal-tag.missed {
+  background: #b3372b;
+}
+button.key-item {
+  min-height: 36px;
+  padding: 0 10px 0 6px;
+  gap: 6px;
+  font-weight: 500;
+  font-size: 0.85rem;
+  color: var(--text);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+button.key-item[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+@media (hover: hover) {
+  button.key-item:hover {
+    background: var(--sand);
+  }
 }
 .cal-dot {
   display: inline-block;
