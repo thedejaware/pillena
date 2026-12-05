@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
@@ -29,13 +29,23 @@ describe('login in dev mode', () => {
     expect(await screen.findByText('No doses on this day.')).toBeInTheDocument();
     const call = f.mock.calls.find(([u]) => String(u).startsWith('/api/doses'))!;
     expect((call[1]?.headers as Record<string, string>).Authorization).toBe('Bearer dev');
-    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
   });
-  it('signs out back to the login screen', async () => {
+  it('has a tab bar with four pages, Today marked as current', async () => {
+    mockFetch({ devMode: true, supabaseUrl: '', supabaseAnonKey: '', botUsername: 'b' });
+    render(<App />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Sign in (dev mode)' }));
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    const links = within(nav).getAllByRole('link');
+    expect(links.map((l) => l.textContent)).toEqual(['Today', 'People', 'Alerts', 'Settings']);
+    expect(within(nav).getByRole('link', { name: 'Today' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
+  });
+  it('signs out from Settings back to the login screen', async () => {
     mockFetch({ devMode: true, supabaseUrl: '', supabaseAnonKey: '', botUsername: 'b' });
     render(<App />);
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Sign in (dev mode)' }));
+    await user.click(await screen.findByRole('link', { name: 'Settings' }));
     await user.click(await screen.findByRole('button', { name: 'Sign out' }));
     expect(await screen.findByRole('button', { name: 'Sign in (dev mode)' })).toBeInTheDocument();
   });

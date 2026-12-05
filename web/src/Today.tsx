@@ -89,8 +89,7 @@ export function Today({ api }: { api: Api }) {
               <div className="dose-row" key={d.id}>
                 <button type="button" className="dose" aria-expanded={open === d.id} onClick={() => void toggle(d.id)}>
                   <span className="time">{d.localDue}</span>
-                  <span className="status" data-testid={`status-${d.id}`} data-status={d.status}>
-                    <span className={`dot ${d.status}`} aria-hidden="true" />
+                  <span className={`chip ${d.status}`} data-testid={`status-${d.id}`} data-status={d.status}>
                     {STATUS_TEXT[d.status]}
                   </span>
                 </button>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { messageOf, type Api } from './api';
 
-export function Settings({ api }: { api: Api }) {
+export function Settings({ api, onSignOut }: { api: Api; onSignOut?: () => void }) {
   const [usage, setUsage] = useState<{ callMinutesUsed: number; callMinutesLimit: number } | null>(null);
   const [phone, setPhone] = useState('');
   const [msg, setMsg] = useState('');
@@ -65,6 +65,14 @@ export function Settings({ api }: { api: Api }) {
           </p>
         )}
       </div>
+      {onSignOut && (
+        <div className="card stack">
+          <h3>Account</h3>
+          <button type="button" className="secondary" onClick={onSignOut}>
+            Sign out
+          </button>
+        </div>
+      )}
     </section>
   );
 }

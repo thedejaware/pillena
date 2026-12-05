@@ -33,6 +33,7 @@ describe('Today', () => {
     expect(screen.getByTestId('status-d1')).toHaveAttribute('data-status', 'taken');
     expect(screen.getByTestId('status-d2')).toHaveTextContent('Pending');
     expect(screen.getByTestId('status-d3')).toHaveTextContent('Missed');
+    expect(screen.getByTestId('status-d3')).toHaveClass('chip', 'missed');
   });
   it('shows step, confirmation and missed reason', async () => {
     render(<Today api={fakeApi()} />);
