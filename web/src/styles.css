@@ -571,8 +571,16 @@ button.calendar-day[aria-current='date'] {
   color: #fff;
   background: var(--muted);
 }
+/* Taken: pale, so a finished dose never looks like one still to come. */
 .cal-tag.taken {
-  background: var(--accent);
+  color: var(--accent-dark);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px #b9d0bd;
+}
+.calendar-key .cal-tag {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 0.75rem;
 }
 .cal-tag.missed {
   background: #b3372b;
@@ -596,19 +604,6 @@ button.key-item[aria-pressed='true'] {
   button.key-item:hover {
     background: var(--sand);
   }
-}
-.cal-dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--muted);
-}
-.cal-dot.taken {
-  background: var(--accent);
-}
-.cal-dot.missed {
-  background: #b3372b;
 }
 .calendar-key {
   display: flex;

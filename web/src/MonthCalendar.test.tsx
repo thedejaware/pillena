@@ -4,7 +4,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Api } from './api';
-import { dayDots, MonthCalendar, shortCodes } from './MonthCalendar';
+import { dayDots, MED_COLOURS, MonthCalendar, shortCodes } from './MonthCalendar';
 
 afterEach(cleanup);
 
@@ -38,6 +38,15 @@ describe('dayDots', () => {
     ]);
     expect(dayDots([{ ...rev, status: 'taken' }, { ...rev, status: 'pending' }])).toEqual([{ medicineId: 'm1', label: 'Sena · Revlimid', state: 'open' }]);
     expect(dayDots([{ ...vit, status: 'planned' }])).toEqual([{ medicineId: 'm2', label: 'Sena · D Vitamin', state: 'open' }]);
+  });
+});
+
+describe('MED_COLOURS', () => {
+  it('no medicine colour looks green, so it can never be mistaken for Taken', () => {
+    for (const hex of MED_COLOURS) {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+      expect(g, hex).toBeLessThanOrEqual(Math.max(r, b));
+    }
   });
 });
 
@@ -80,6 +89,8 @@ describe('MonthCalendar', () => {
     expect(day4.querySelector('.cal-tag')).toHaveClass('taken');
     const key = screen.getByRole('list', { name: 'Colour key' });
     expect(within(key).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['DVSena · D Vitamin', 'ReSena · Revlimid', 'Taken', 'Missed']);
+    expect(within(key).getByText('Taken')).toHaveClass('cal-tag', 'taken');
+    expect(within(key).getByText('Missed')).toHaveClass('cal-tag', 'missed');
   });
 
   it('tapping a name in the key shows only that medicine; tapping it again shows all', async () => {

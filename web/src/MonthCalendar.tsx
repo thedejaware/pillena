@@ -13,8 +13,11 @@ interface CalendarDay {
   doses: CalendarDose[];
 }
 
-/** Medicine colours, dark enough for white letters. No green or red (those mean taken / missed). Repeats after five. */
-const MED_COLOURS = ['#9A7628', '#3F6A70', '#7A5C43', '#85587A', '#5C602F'];
+/**
+ * Medicine colours, dark enough for white letters. Nothing green (taken) or red (missed): ochre, slate,
+ * brown, mauve, charcoal. Repeats after five.
+ */
+export const MED_COLOURS = ['#9A7628', '#5B6478', '#7A5C43', '#85587A', '#4A4A4A'];
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -199,12 +202,10 @@ export function MonthCalendar({ api, month, today, onMonthChange, onPickDay }: P
           </li>
         ))}
         <li>
-          <span className="cal-dot taken" aria-hidden="true" />
-          Taken
+          <span className="cal-tag taken">Taken</span>
         </li>
         <li>
-          <span className="cal-dot missed" aria-hidden="true" />
-          Missed
+          <span className="cal-tag missed">Missed</span>
         </li>
       </ul>
       {ordered.length > 1 && <p className="hint">{only ? 'Tap the name again to show all medicines.' : 'Tap a name to show only that medicine.'}</p>}
