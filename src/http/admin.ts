@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { DEFAULT_LADDER, buildSteps, validateLadder } from '../domain/ladder.js';
 import { validateSchedule } from '../domain/schedule.js';
 import { localTime } from '../domain/messages.js';
+import { DAILY, validateDayRule, type DayRule } from '../domain/days.js';
 import type { Deps, LadderConfig, Schedule } from '../types.js';
 
 export interface AdminHooks {
@@ -45,9 +46,19 @@ const scheduleSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('fixed'), times: z.array(z.string()) }),
   z.object({ kind: z.literal('interval'), everyHours: z.number(), windowStart: z.string(), windowEnd: z.string() }),
 ]);
+const dayRuleSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('daily') }),
+  z.object({ kind: z.literal('every_n_days'), everyDays: z.number(), startDate: z.string() }),
+  z.object({ kind: z.literal('cycle'), onDays: z.number(), offDays: z.number(), startDate: z.string() }),
+]);
 const ladderSchema = z.object({ telegramCount: z.number(), stepWaitMinutes: z.number(), callEnabled: z.boolean() });
-const newSchedule = z.object({ schedule: scheduleSchema, ladder: ladderSchema.optional() });
-const schedulePatch = z.object({ schedule: scheduleSchema.optional(), ladder: ladderSchema.optional(), active: z.boolean().optional() });
+const newSchedule = z.object({ schedule: scheduleSchema, ladder: ladderSchema.optional(), days: dayRuleSchema.optional() });
+const schedulePatch = z.object({
+  schedule: scheduleSchema.optional(),
+  ladder: ladderSchema.optional(),
+  days: dayRuleSchema.optional(),
+  active: z.boolean().optional(),
+});
 const dateQuery = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 function issues(err: z.ZodError): string[] {
@@ -74,8 +85,12 @@ function found<T>(v: T | null | undefined, what: string): T {
   return v;
 }
 
-function checkSchedule(schedule: Schedule | undefined, ladder: LadderConfig | undefined): void {
-  const errors = [...(schedule ? validateSchedule(schedule) : []), ...(ladder ? validateLadder(ladder) : [])];
+function checkSchedule(schedule: Schedule | undefined, ladder: LadderConfig | undefined, days?: DayRule): void {
+  const errors = [
+    ...(schedule ? validateSchedule(schedule) : []),
+    ...(ladder ? validateLadder(ladder) : []),
+    ...(days ? validateDayRule(days) : []),
+  ];
   if (errors.length) throw new HttpError(400, errors[0]!, errors);
 }
 
@@ -197,8 +212,8 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
     found(await repo.getMedicine(id), 'Medicine');
     const input = await body(c, newSchedule, true);
     const ladder = input.ladder ?? DEFAULT_LADDER;
-    checkSchedule(input.schedule, ladder);
-    const row = await repo.createSchedule({ medicineId: id, schedule: input.schedule, ladder });
+    checkSchedule(input.schedule, ladder, input.days);
+    const row = await repo.createSchedule({ medicineId: id, schedule: input.schedule, ladder, days: input.days ?? DAILY });
     await hooks.onScheduleChanged(row.id);
     return c.json(row, 201);
   });
@@ -206,8 +221,9 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
     const id = c.req.param('id');
     found(await repo.getSchedule(id), 'Schedule');
     const input = await body(c, schedulePatch, true);
-    checkSchedule(input.schedule, input.ladder);
-    const row = await repo.updateSchedule(id, input);
+    checkSchedule(input.schedule, input.ladder, input.days);
+    // A new day rule means new block dates, so a heads-up may be due again.
+    const row = await repo.updateSchedule(id, input.days ? { ...input, blockNoticeFor: null } : input);
     await hooks.onScheduleChanged(id);
     return c.json(row);
   });

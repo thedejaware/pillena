@@ -167,6 +167,41 @@ describe('schedules', () => {
     expect(e.some((x) => x.includes('at least 3'))).toBe(true);
     expect(changed).toEqual([]);
   });
+  it('accepts a day rule; without one it is daily', async () => {
+    const { med } = await seed();
+    const days = { kind: 'cycle', onDays: 21, offDays: 7, startDate: '2026-11-28' };
+    const r = await call('POST', `/medicines/${med.id}/schedules`, { schedule: { kind: 'fixed', times: ['09:00'] }, days });
+    expect(r.status).toBe(201);
+    expect((await json(r)).days).toEqual(days);
+    const d = await json(await call('POST', `/medicines/${med.id}/schedules`, { schedule: { kind: 'fixed', times: ['10:00'] } }));
+    expect(d.days).toEqual({ kind: 'daily' });
+    expect(d.blockNoticeFor).toBeNull();
+  });
+  it('rejects a bad day rule with a plain sentence', async () => {
+    const { med } = await seed();
+    const r = await call('POST', `/medicines/${med.id}/schedules`, {
+      schedule: { kind: 'fixed', times: ['09:00'] },
+      days: { kind: 'every_n_days', everyDays: 1, startDate: '2026-12-05' },
+    });
+    expect(r.status).toBe(400);
+    expect((await json(r)).errors).toContain('"Every N days" must be between 2 and 30.');
+    const noDate = await call('POST', `/medicines/${med.id}/schedules`, {
+      schedule: { kind: 'fixed', times: ['09:00'] },
+      days: { kind: 'cycle', onDays: 21, offDays: 7, startDate: '' },
+    });
+    expect(noDate.status).toBe(400);
+    expect(changed).toEqual([]);
+  });
+  it('changing the day rule calls the hook and clears the heads-up date', async () => {
+    const { sch } = await seed();
+    await repo.updateSchedule(sch.id, { blockNoticeFor: '2026-12-26' });
+    const r = await call('PATCH', `/schedules/${sch.id}`, { days: { kind: 'every_n_days', everyDays: 2, startDate: '2026-12-05' } });
+    expect(r.status).toBe(200);
+    const u = await json(r);
+    expect(u.days).toEqual({ kind: 'every_n_days', everyDays: 2, startDate: '2026-12-05' });
+    expect(u.blockNoticeFor).toBeNull();
+    expect(changed).toEqual([sch.id]);
+  });
   it('patches and validates', async () => {
     const { sch } = await seed();
     const ok = await call('PATCH', `/schedules/${sch.id}`, {
