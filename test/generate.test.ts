@@ -33,6 +33,53 @@ async function seed(repo: MemoryRepo, times = ['08:00', '20:00'], timezone = 'As
   return { person, medicine, schedule };
 }
 
+describe('generateDoses with day rules', () => {
+  const cycle = { kind: 'cycle' as const, onDays: 21, offDays: 7, startDate: '2026-11-28' };
+
+  it('cycle: no doses on break days', async () => {
+    // 2026-12-18 08:00 Dubai (last "on" day). 12-19 is the first break day.
+    const { repo, deps } = setup('2026-12-18T04:00:00Z');
+    const { schedule } = await seed(repo, ['09:00']);
+    await repo.updateSchedule(schedule.id, { days: cycle });
+    await generateDoses(deps);
+    expect([...repo.doses.values()].map((d) => d.dueAt.toISOString())).toEqual(['2026-12-18T05:00:00.000Z']);
+  });
+
+  it('cycle: the last break day makes nothing, the new block day does', async () => {
+    const { repo, deps } = setup('2026-12-25T04:00:00Z'); // 12-25 08:00 Dubai, last break day
+    const { schedule } = await seed(repo, ['09:00']);
+    await repo.updateSchedule(schedule.id, { days: cycle });
+    await generateDoses(deps);
+    expect([...repo.doses.values()].map((d) => d.dueAt.toISOString())).toEqual(['2026-12-26T05:00:00.000Z']);
+  });
+
+  it('every 2 days: only the taking day', async () => {
+    const { repo, deps } = setup('2026-12-05T04:00:00Z');
+    const { schedule } = await seed(repo, ['09:00']);
+    await repo.updateSchedule(schedule.id, { days: { kind: 'every_n_days', everyDays: 2, startDate: '2026-12-05' } });
+    await generateDoses(deps);
+    expect([...repo.doses.values()].map((d) => d.dueAt.toISOString())).toEqual(['2026-12-05T05:00:00.000Z']);
+  });
+
+  it('a start date in the future makes no doses before it', async () => {
+    const { repo, deps } = setup('2026-12-05T04:00:00Z');
+    const { schedule } = await seed(repo, ['09:00']);
+    await repo.updateSchedule(schedule.id, { days: { ...cycle, startDate: '2026-12-06' } });
+    await generateDoses(deps);
+    expect([...repo.doses.values()].map((d) => d.dueAt.toISOString())).toEqual(['2026-12-06T05:00:00.000Z']);
+  });
+
+  it('changing the rule rebuilds the untouched future doses', async () => {
+    const { repo, deps } = setup('2026-12-05T04:00:00Z');
+    const { schedule } = await seed(repo, ['09:00']);
+    await generateDoses(deps); // daily: 12-05 and 12-06
+    expect(repo.doses.size).toBe(2);
+    await repo.updateSchedule(schedule.id, { days: { kind: 'every_n_days', everyDays: 2, startDate: '2026-12-06' } });
+    await regenerateSchedule(schedule.id, deps);
+    expect([...repo.doses.values()].map((d) => d.dueAt.toISOString())).toEqual(['2026-12-06T05:00:00.000Z']);
+  });
+});
+
 describe('generateDoses', () => {
   it('creates today (not past) and tomorrow in the person timezone', async () => {
     // 2026-12-05 10:00 Dubai = 06:00Z. 08:00 is past, 20:00 today and both tomorrow are future.

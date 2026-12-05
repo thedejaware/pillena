@@ -3,6 +3,7 @@
  * builds against these types. Change them only on purpose.
  */
 import type { Schedule } from './domain/schedule.js';
+import type { DayRule } from './domain/days.js';
 import type { ConfirmChannel, LadderConfig, MissedReason } from './domain/ladder.js';
 
 export type { Schedule, LadderConfig, ConfirmChannel, MissedReason };
@@ -33,6 +34,10 @@ export interface ScheduleRow {
   medicineId: string;
   schedule: Schedule;
   ladder: LadderConfig;
+  /** Which days doses are made: daily (default), every N days, or a cycle. */
+  days: DayRule;
+  /** Block start date ("YYYY-MM-DD") whose evening-before heads-up was already sent. */
+  blockNoticeFor: string | null;
   active: boolean;
 }
 
@@ -104,8 +109,8 @@ export type PersonPatch = Partial<Omit<Person, 'id'>>;
 export type NewMedicine = Pick<Medicine, 'personId' | 'nickname'> & Partial<Pick<Medicine, 'active'>>;
 export type MedicinePatch = Partial<Omit<Medicine, 'id' | 'personId'>>;
 
-export type NewSchedule = Pick<ScheduleRow, 'medicineId' | 'schedule' | 'ladder'> & Partial<Pick<ScheduleRow, 'active'>>;
-export type SchedulePatch = Partial<Pick<ScheduleRow, 'schedule' | 'ladder' | 'active'>>;
+export type NewSchedule = Pick<ScheduleRow, 'medicineId' | 'schedule' | 'ladder'> & Partial<Pick<ScheduleRow, 'days' | 'active'>>;
+export type SchedulePatch = Partial<Pick<ScheduleRow, 'schedule' | 'ladder' | 'days' | 'blockNoticeFor' | 'active'>>;
 
 export type NewDose = Pick<Dose, 'scheduleId' | 'medicineId' | 'personId' | 'dueAt'>;
 export type DosePatch = Partial<Omit<Dose, 'id' | 'scheduleId' | 'medicineId' | 'personId' | 'dueAt'>>;

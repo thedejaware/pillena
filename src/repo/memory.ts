@@ -1,5 +1,6 @@
 /** In-memory Repo for tests and dev mode. Same behaviour as the Supabase repo. */
 import { randomUUID } from 'node:crypto';
+import { DAILY } from '../domain/days.js';
 import type {
   AlertContact,
   Dose,
@@ -154,6 +155,8 @@ export class MemoryRepo implements Repo {
       medicineId: input.medicineId,
       schedule: clone(input.schedule),
       ladder: clone(input.ladder),
+      days: clone(input.days ?? DAILY),
+      blockNoticeFor: null,
       active: input.active ?? true,
     };
     this.schedules.set(s.id, s);

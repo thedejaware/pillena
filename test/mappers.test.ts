@@ -67,8 +67,24 @@ describe('mappers', () => {
       medicineId: 'm',
       schedule: { kind: 'fixed', times: ['08:00', '20:30'] },
       ladder: { telegramCount: 3, stepWaitMinutes: 20, callEnabled: true },
+      days: { kind: 'daily' },
+      blockNoticeFor: null,
       active: true,
     });
+  });
+
+  it('day rule columns: cycle, every N days, and old rows without them', () => {
+    const base = { id: 's', medicine_id: 'm', kind: 'fixed', times: ['09:00:00'], telegram_count: 3, step_wait_minutes: 20, call_enabled: true, active: true };
+    expect(scheduleFromRow({ ...base, day_rule: 'cycle', on_days: 21, off_days: 7, start_date: '2026-11-28', block_notice_for: '2026-12-26' })).toMatchObject({
+      days: { kind: 'cycle', onDays: 21, offDays: 7, startDate: '2026-11-28' },
+      blockNoticeFor: '2026-12-26',
+    });
+    expect(scheduleFromRow({ ...base, day_rule: 'every_n_days', every_days: 2, start_date: '2026-12-05' }).days).toEqual({
+      kind: 'every_n_days',
+      everyDays: 2,
+      startDate: '2026-12-05',
+    });
+    expect(scheduleFromRow(base)).toMatchObject({ days: { kind: 'daily' }, blockNoticeFor: null });
   });
 
   it('interval schedule row: numeric every_hours may arrive as a string', () => {
@@ -102,8 +118,21 @@ describe('mappers', () => {
       telegram_count: 3,
       step_wait_minutes: 20,
       call_enabled: true,
+      day_rule: 'daily',
+      every_days: null,
+      on_days: null,
+      off_days: null,
+      start_date: null,
       active: true,
     });
+    expect(
+      newScheduleToRow({
+        medicineId: 'm',
+        schedule: { kind: 'fixed', times: ['09:00'] },
+        ladder: { telegramCount: 3, stepWaitMinutes: 20, callEnabled: true },
+        days: { kind: 'cycle', onDays: 21, offDays: 7, startDate: '2026-11-28' },
+      }),
+    ).toMatchObject({ day_rule: 'cycle', every_days: null, on_days: 21, off_days: 7, start_date: '2026-11-28' });
     expect(
       newScheduleToRow({
         medicineId: 'm',
@@ -127,6 +156,14 @@ describe('mappers', () => {
       every_hours: null,
       window_start: null,
       window_end: null,
+    });
+    expect(schedulePatchToRow({ days: { kind: 'every_n_days', everyDays: 3, startDate: '2026-12-05' }, blockNoticeFor: null })).toEqual({
+      day_rule: 'every_n_days',
+      every_days: 3,
+      on_days: null,
+      off_days: null,
+      start_date: '2026-12-05',
+      block_notice_for: null,
     });
     expect(schedulePatchToRow({})).toEqual({});
   });

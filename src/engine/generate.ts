@@ -1,5 +1,6 @@
 /** Creates the dose rows for today and tomorrow (in each person's own timezone). Safe to run many times. */
 import { DateTime } from 'luxon';
+import { isTakingDay } from '../domain/days.js';
 import { dueTimesForDay } from '../domain/schedule.js';
 import type { Deps, NewDose, ScheduleContext } from '../types.js';
 
@@ -16,6 +17,7 @@ async function generateFor(ctx: ScheduleContext, deps: Deps): Promise<number> {
   let doses: NewDose[];
   try {
     doses = localDays(now, person.timezone)
+      .filter((day) => isTakingDay(schedule.days, day))
       .flatMap((day) => dueTimesForDay(schedule.schedule, day, person.timezone))
       .filter((dueAt) => dueAt >= now)
       .map((dueAt) => ({ scheduleId: schedule.id, medicineId: medicine.id, personId: person.id, dueAt }));

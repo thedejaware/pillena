@@ -14,6 +14,7 @@ import type {
   ScheduleRow,
   SchedulePatch,
 } from '../types.js';
+import { DAILY, type DayRule } from '../domain/days.js';
 import type { Schedule } from '../domain/schedule.js';
 
 export type Row = Record<string, any>;
@@ -94,7 +95,25 @@ export function scheduleFromRow(r: Row): ScheduleRow {
       stepWaitMinutes: r.step_wait_minutes,
       callEnabled: r.call_enabled,
     },
+    days: dayRuleFromRow(r),
+    blockNoticeFor: r.block_notice_for ?? null,
     active: r.active,
+  };
+}
+
+function dayRuleFromRow(r: Row): DayRule {
+  if (r.day_rule === 'every_n_days') return { kind: 'every_n_days', everyDays: Number(r.every_days), startDate: r.start_date };
+  if (r.day_rule === 'cycle') return { kind: 'cycle', onDays: Number(r.on_days), offDays: Number(r.off_days), startDate: r.start_date };
+  return { kind: 'daily' };
+}
+
+export function dayRuleToColumns(d: DayRule): Row {
+  return {
+    day_rule: d.kind,
+    every_days: d.kind === 'every_n_days' ? d.everyDays : null,
+    on_days: d.kind === 'cycle' ? d.onDays : null,
+    off_days: d.kind === 'cycle' ? d.offDays : null,
+    start_date: d.kind === 'daily' ? null : d.startDate,
   };
 }
 
@@ -111,6 +130,7 @@ export function newScheduleToRow(input: NewSchedule): Row {
     telegram_count: input.ladder.telegramCount,
     step_wait_minutes: input.ladder.stepWaitMinutes,
     call_enabled: input.ladder.callEnabled,
+    ...dayRuleToColumns(input.days ?? DAILY),
     active: input.active ?? true,
   };
 }
@@ -123,6 +143,8 @@ export function schedulePatchToRow(p: SchedulePatch): Row {
     out.step_wait_minutes = p.ladder.stepWaitMinutes;
     out.call_enabled = p.ladder.callEnabled;
   }
+  if (p.days !== undefined) Object.assign(out, dayRuleToColumns(p.days));
+  if (p.blockNoticeFor !== undefined) out.block_notice_for = p.blockNoticeFor;
   if (p.active !== undefined) out.active = p.active;
   return out;
 }

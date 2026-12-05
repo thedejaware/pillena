@@ -181,6 +181,23 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
         expect((await repo.listSchedules(s.medicine.id)).map((x) => x.id)).toEqual([s.schedule.id]);
       });
 
+      it('stores the day rule (default daily) and the heads-up date', async () => {
+        const s = await seed();
+        expect(s.schedule.days).toEqual({ kind: 'daily' });
+        expect(s.schedule.blockNoticeFor).toBeNull();
+        const c = await repo.createSchedule({
+          medicineId: s.medicine.id,
+          schedule: { kind: 'fixed', times: ['09:00'] },
+          ladder: LADDER,
+          days: { kind: 'cycle', onDays: 21, offDays: 7, startDate: '2026-11-28' },
+        });
+        expect(c.days).toEqual({ kind: 'cycle', onDays: 21, offDays: 7, startDate: '2026-11-28' });
+        const u = await repo.updateSchedule(c.id, { days: { kind: 'every_n_days', everyDays: 2, startDate: '2026-12-05' }, blockNoticeFor: '2026-12-26' });
+        expect(u.days).toEqual({ kind: 'every_n_days', everyDays: 2, startDate: '2026-12-05' });
+        expect(u.blockNoticeFor).toBe('2026-12-26');
+        expect(await repo.getSchedule(c.id)).toEqual(u);
+      });
+
       it('round-trips an interval schedule', async () => {
         const s = await seed();
         const iv = await repo.createSchedule({
