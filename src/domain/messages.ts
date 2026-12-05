@@ -24,6 +24,11 @@ export function reminderText(personName: string, nicknames: string[], attempt: n
   return attempt >= telegramCount && callEnabled ? `${text} If not, ${BOT_NAME} will call you soon.` : text;
 }
 
+/** Heads-up the evening before a new cycle block. */
+export function blockStartText(nickname: string): string {
+  return `Tomorrow your ${nickname} starts again.`;
+}
+
 export const BUTTON_TAKEN = 'Taken ✅';
 export const BUTTON_LATER = 'Later ⏰';
 

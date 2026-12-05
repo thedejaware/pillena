@@ -90,6 +90,7 @@ export type EventType =
   | 'call_webhook'
   | 'missed'
   | 'alert_sent'
+  | 'block_notice'
   | 'error';
 
 export interface EventRow {
