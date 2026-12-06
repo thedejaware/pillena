@@ -18,7 +18,7 @@ import {
   takenCallback,
 } from '../domain/messages.js';
 import type { Deps, Dose, Medicine, Person, ScheduleRow } from '../types.js';
-import { sendBlockNotices } from './blockNotice.js';
+import { sendBlockEndNotices, sendBlockNotices } from './blockNotice.js';
 import { generateDoses } from './generate.js';
 
 export interface TickResult {
@@ -60,6 +60,7 @@ export async function runTick(deps: Deps): Promise<TickResult> {
 
   // Runs first, because the dose part returns early when nothing is due. Never throws.
   await sendBlockNotices(deps).catch((e: unknown) => log.error('Block notices failed', { error: errText(e) }));
+  await sendBlockEndNotices(deps).catch((e: unknown) => log.error('Block end notes failed', { error: errText(e) }));
 
   const doses = await repo.listPendingDosesDue(now);
   if (doses.length === 0) return result;

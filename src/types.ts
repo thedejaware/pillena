@@ -91,6 +91,7 @@ export type EventType =
   | 'missed'
   | 'alert_sent'
   | 'block_notice'
+  | 'block_end_notice'
   | 'error';
 
 export interface EventRow {

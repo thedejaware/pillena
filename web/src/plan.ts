@@ -28,6 +28,7 @@ export const EVENT_LABEL: Record<string, string> = {
   call_failed: 'Call failed',
   call_webhook: 'Call finished',
   block_notice: 'Heads-up: new block tomorrow',
+  block_end_notice: 'Note: last day of the block, next start sent',
   missed: 'Marked as missed',
   alert_sent: 'Alert sent to you',
   error: 'Error',

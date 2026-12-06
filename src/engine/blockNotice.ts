@@ -1,7 +1,11 @@
-/** "Tomorrow your <medicine> starts again." — sent at 20:00 the evening before a new cycle block. */
+/**
+ * Cycle block messages:
+ * - "Today was the last day of your <medicine> block…" — once the last dose of a block is done (taken or missed).
+ * - "Tomorrow your <medicine> starts again." — sent at 20:00 the evening before a new block.
+ */
 import { DateTime } from 'luxon';
-import { isTakingDay, nextDateString } from '../domain/days.js';
-import { blockStartText } from '../domain/messages.js';
+import { isTakingDay, nextDateString, nextTakingDay } from '../domain/days.js';
+import { blockEndText, blockStartText } from '../domain/messages.js';
 import type { Deps } from '../types.js';
 
 const NOTICE_HOUR = 20;
@@ -40,6 +44,47 @@ export async function sendBlockNotices(deps: Deps): Promise<number> {
     }
     await repo.addEvent({ doseId: null, type: 'block_notice', payload: { scheduleId: schedule.id, date: tomorrow } }).catch(() => {});
     sent++;
+  }
+  return sent;
+}
+
+/**
+ * For every active cycle schedule on the last day of a block: when all of today's doses are done
+ * (taken or missed), send one note with the next block's start date. Runs every minute, so it comes
+ * within a minute of the last answer. The event on the last dose is saved first, so it is never sent twice;
+ * a failed send is logged and not retried. Never throws. Returns how many were sent.
+ */
+export async function sendBlockEndNotices(deps: Deps): Promise<number> {
+  const { repo, telegram, log } = deps;
+  let sent = 0;
+  for (const { schedule, medicine, person } of await repo.listActiveScheduleContexts()) {
+    try {
+      const days = schedule.days;
+      if (days.kind !== 'cycle' || person.telegramChatId === null) continue;
+      const local = DateTime.fromJSDate(deps.now(), { zone: person.timezone });
+      if (!local.isValid) continue;
+      const today = local.toISODate()!;
+      if (!isTakingDay(days, today) || isTakingDay(days, nextDateString(today))) continue;
+      const start = local.startOf('day');
+      const doses = (await repo.listDosesBetween(start.toJSDate(), start.plus({ days: 1 }).toJSDate())).filter(
+        (d) => d.scheduleId === schedule.id,
+      );
+      if (doses.length === 0 || doses.some((d) => d.status === 'pending')) continue;
+      const last = doses.reduce((a, d) => (d.dueAt > a.dueAt ? d : a));
+      if ((await repo.listEvents(last.id)).some((e) => e.type === 'block_end_notice')) continue;
+      const nextStart = nextTakingDay(days, today);
+      if (!nextStart) continue;
+      await repo.addEvent({ doseId: last.id, type: 'block_end_notice', payload: { scheduleId: schedule.id, nextStart } });
+      try {
+        await telegram.sendMessage(person.telegramChatId, blockEndText(medicine.nickname, nextStart, days.offDays), { html: true });
+        sent++;
+      } catch (e) {
+        log.error('Block end note failed', { scheduleId: schedule.id, error: errText(e) });
+        await repo.addEvent({ doseId: last.id, type: 'error', payload: { step: 'block_end_notice', message: errText(e) } }).catch(() => {});
+      }
+    } catch (e) {
+      log.error('Block end note skipped', { scheduleId: schedule.id, error: errText(e) });
+    }
   }
   return sent;
 }

@@ -39,6 +39,18 @@ export function blockStartText(nickname: string): string {
   return `Tomorrow your ${boldNicknames([nickname])} starts again.`;
 }
 
+const WEEKDAY = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/**
+ * Sent once the last dose of a cycle block is done (taken or missed): when the next block starts.
+ * `nextStart` is "YYYY-MM-DD"; shown as "Sat 26/12".
+ */
+export function blockEndText(nickname: string, nextStart: string, breakDays: number): string {
+  const d = DateTime.fromISO(nextStart, { zone: 'utc' });
+  const when = `${WEEKDAY[d.weekday - 1]} ${d.toFormat('dd/MM')}`;
+  return `Today was the last day of your ${boldNicknames([nickname])} block. The next block starts on ${when}, after a ${breakDays}-day break.`;
+}
+
 export const BUTTON_TAKEN = 'Taken ✅';
 export const BUTTON_LATER = 'Later ⏰';
 

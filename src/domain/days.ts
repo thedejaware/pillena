@@ -55,3 +55,13 @@ export function isTakingDay(rule: DayRule, localDate: string): boolean {
 export function nextDateString(localDate: string): string {
   return day(localDate).plus({ days: 1 }).toISODate()!;
 }
+
+/** The first taking day after this local date (within a year), e.g. the start of the next block. Null if none. */
+export function nextTakingDay(rule: DayRule, localDate: string): string | null {
+  let d = localDate;
+  for (let i = 0; i < 366; i++) {
+    d = nextDateString(d);
+    if (isTakingDay(rule, d)) return d;
+  }
+  return null;
+}
