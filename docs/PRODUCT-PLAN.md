@@ -40,9 +40,10 @@ What already works for many users with no change:
 4. **Every query filters by the signed-in carer's account.** This happens in one place in the repo layer, so a page can never forget it. Database links also stop a row of one account from pointing to another account. (Supabase RLS rules, row-level security, are a later second wall.)
 5. **Tests first:** "account A never sees, changes or deletes account B's data", for every API route. This is the most important test file in the project.
 6. **Real sign-up, like Hookvio:** email + password (confirm email, forgot password) and Sign in with Google. The 6-digit code login is removed. A new login creates an account.
+   - **Mehmet approves each new account** on Telegram (Approve / Reject). Until then the account sees "waiting for approval" and nothing runs. A switch (`APPROVAL_REQUIRED`) turns this off when sign-up opens to everyone.
 7. **Call consent (moved here from Phase 2):** a person taps Yes on Telegram before Pillena may call them.
 8. **Limits for strangers:** new accounts get 2 call minutes a month (Mehmet's keeps 15), and at most 5 people.
-- **Done when:** an email account, a Google account and Mehmet's account are used side by side, none of their data mixes, and nobody is called without a Yes.
+- **Done when:** an email account and a Google account are approved by Mehmet and used side by side with his, none of their data mixes, and nobody is called without a Yes.
 - Full design: `docs/superpowers/specs/2026-12-06-accounts-phase1-design.md`.
 
 ### Phase 2 — Self-serve onboarding
@@ -113,3 +114,4 @@ What already works for many users with no change:
 - **Call consent:** moved into Phase 1, because sign-up is open.
 - **Free call minutes:** 2 a month per new account until payments exist. Mehmet's account keeps 15.
 - **No public launch** until Phase 4's privacy policy and "delete my account" are ready. The sign-up works, but we don't advertise it yet.
+- **Mehmet approves every new account** (Telegram Approve / Reject) in Phase 1. Chosen over "enter only an email, approve by email, then a set-password email", which needs more new parts that would be thrown away later.

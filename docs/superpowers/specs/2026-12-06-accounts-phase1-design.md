@@ -7,6 +7,7 @@ Pillena works for one family today (Mehmet and Sena). Mehmet wants other people 
 
 ## Goals
 - **Real sign-up**, like Hookvio: email + password (with email confirmation and "Forgot password") and **Sign in with Google**. A new login creates its own account.
+- **Mehmet approves every new account.** He gets a Telegram message with Approve / Reject. Nothing works for the new account until he approves. A switch turns approval off later.
 - Many **accounts**. Each has one or more **carers**: logins that use the website and get alerts. Phase 1 creates only the owner; invites come in Phase 2.
 - An account's people, medicines, schedules, doses, reminders, events and alert contacts are seen and changed **only** by that account's carers.
 - The reminder engine (timer, Telegram, calls, alerts) keeps working for all accounts at once. Each account's alerts go only to that account, and call minutes are counted per account.
@@ -34,6 +35,7 @@ Pillena works for one family today (Mehmet and Sena). Mehmet wants other people 
 6. **New accounts get 2 call minutes per month** until payments exist (Phase 3). That is the planned Free plan.
 7. **Call consent moves into Phase 1** (it was Phase 2). A person must tap Yes on Telegram before any call.
 8. **Email confirmation is on.** An email + password user clicks the link in the email before the first login. Google users skip it.
+9. **Sign-up + Mehmet's approval.** Normal sign-up, then Mehmet approves or rejects each new account on Telegram. (Considered and dropped: "enter only an email, Mehmet approves by email, the user gets a set-password email". It needs more new parts, and most would be thrown away when sign-up opens.)
 
 ## Approaches considered
 - **A (chosen):** the server keeps its master (service) key. Every page request gets a data helper locked to the carer's account. The database enforces that child rows share their parent's account. A test suite attacks every route from another account. It is simple, keeps the fast in-memory tests, and catches the realistic mistakes.
@@ -49,6 +51,8 @@ accounts
   name                     text not null            -- e.g. "Mehmet's family" (from the email at first)
   call_minutes_per_month   int  not null            -- new accounts: NEW_ACCOUNT_CALL_MINUTES (default 2); Mehmet's: 15
   timezone                 text not null default 'Asia/Dubai'  -- from the browser at creation; views + month start
+  status                   text not null default 'pending' check (status in ('pending','approved','rejected'))
+  status_at                timestamptz                         -- when Mehmet approved or rejected
   created_at               timestamptz
 
 carers
@@ -91,7 +95,7 @@ Add `account_id uuid not null → accounts` to: `people`, `medicines`, `schedule
 Pages on the website (Hookvio's `hookai-analyzer/src/pages/SignUp.tsx`, `SignIn.tsx`, `ForgotPassword.tsx`, `ResetPassword.tsx` are the model; restyle them in Pillena's look):
 - **Sign in:** email + password, "Continue with Google", links to "Forgot password?" and "Create an account".
 - **Create an account:** email, password, confirm password, "Continue with Google". Password rules, same as Hookvio: at least 8 characters, one capital letter, one number, one special character. The page shows each rule as met or not.
-- After an email sign-up: a **"Check your email"** screen. The user clicks the link, comes back, and is logged in.
+- After an email sign-up: a **"Check your email"** screen. The user clicks the link, comes back, and is logged in. Then they see the "waiting for approval" screen until Mehmet approves.
 - **Forgot password:** sends a reset link. **Reset password:** sets the new password (same rules).
 - Calls: `supabase.auth.signUp` (with `emailRedirectTo`), `signInWithPassword`, `signInWithOAuth({ provider: 'google' })`, `resetPasswordForEmail`, `updateUser({ password })`.
 - Clear messages instead of raw errors: wrong password, email not confirmed yet, email already used.
@@ -110,9 +114,22 @@ Pages on the website (Hookvio's `hookai-analyzer/src/pages/SignUp.tsx`, `SignIn.
   1. Verify the token. If there is none or it is bad, return **401**. Supabase only gives a token after the email is confirmed (or after Google), so an unconfirmed user never reaches step 2.
   2. Find the carer by `auth_user_id`. If found, the account is the carer's account.
   3. If no carer: create the account (timezone from the browser, sent by the page; `NEW_ACCOUNT_CALL_MINUTES` minutes) and its owner carer, then continue. A unique `auth_user_id` makes two first requests at the same time create one account.
-- `ADMIN_EMAIL` no longer limits who can log in.
+- `ADMIN_EMAIL` no longer limits who can log in. It now names the **operator** (Mehmet): the account whose owner has this email is the operator account.
+
+### Approval of new accounts
+- **Switch:** `APPROVAL_REQUIRED` (Railway variable, default `true`). When `false`, new accounts are `approved` at once.
+- **New account:** created with status `pending`. Pillena sends a Telegram message to the operator account's linked alert contacts (Mehmet): *"New Pillena sign-up: name@email.com (Google / email). Approve?"* with **Approve** / **Reject** buttons.
+- **Buttons:** they carry the account id. The webhook accepts them only from a chat that is an alert contact of the operator account. Approve → `approved`; Reject → `rejected`. The message is edited to show the result, so a second press does nothing.
+- **While `pending` or `rejected`:** every `/api` data route answers **403** with `{ status }`. One route, `/api/me`, returns the account status so the page can show:
+  - pending: "Thanks for signing up. Your account is waiting for approval. Open this page again later."
+  - rejected: "Sorry, your sign-up was not accepted."
+  - Because nothing can be created, the engine has nothing to send for these accounts.
+- **No email to the user on approval** in Phase 1 (my call): sending email from our server needs one more service key. The user opens the page again, or Mehmet tells them. Can be added later.
+- **No operator alert contact linked:** the account stays pending and a warning is logged. Mehmet can also approve with one SQL line (in the runbook).
+- **Mehmet's own account:** set to `approved` by the migration.
 
 ### Limits that protect us from strangers
+- **Mehmet's approval** (above) is the first wall.
 - **Calls need consent** (next section).
 - **2 call minutes per month** for new accounts (decision 6).
 - **At most 5 people per account** (my call; the planned Plus plan has 5). A 6th is refused with a clear message.
@@ -161,7 +178,7 @@ Pages on the website (Hookvio's `hookai-analyzer/src/pages/SignUp.tsx`, `SignIn.
 - **Views use the account's timezone:** `/doses`, `/calendar` and `/usage` use the account timezone instead of `DEFAULT_TIMEZONE`.
 
 ### Website
-- **New pages:** Sign in, Create an account, Check your email, Forgot password, Reset password (see "Sign-up and login").
+- **New pages:** Sign in, Create an account, Check your email, Forgot password, Reset password (see "Sign-up and login"), and the Waiting for approval / Not accepted screens.
 - **Log out** button (today there is only one user, so it may be missing or hidden).
 - **People:** each person shows their call consent and an "Ask again" button.
 - **Settings → "Call me now":** the phone box becomes a choice of the account's people who said Yes.
@@ -176,6 +193,7 @@ Pages on the website (Hookvio's `hookai-analyzer/src/pages/SignUp.tsx`, `SignIn.
    3. Add `account_id` to every table with a **temporary default = Mehmet's account id**. Backfill, then set `not null`.
    4. Add the pair uniques, the pair links and the per-account Telegram uniques.
    5. Add `call_consent` to `people`. Set every existing person to `yes` (Mehmet confirms they agreed), so Sena's calls never stop.
+   6. Mehmet's account gets status `approved`.
    - The old code still runs fine (the default fills `account_id`; it never reads `call_consent`).
    - **Before the new code goes live,** Mehmet sets the Supabase settings above (Google, SMTP, Confirm email) and checks he can log in with "Forgot password" or Google. The old code login keeps working until the deploy.
 2. **Deploy the new code.** It always sets `account_id` itself.
@@ -204,6 +222,13 @@ Pages on the website (Hookvio's `hookai-analyzer/src/pages/SignUp.tsx`, `SignIn.
   - sign-in with a wrong password, and with an unconfirmed email, shows the clear message;
   - forgot / reset password call the right functions;
   - no page calls `signInWithOtp` any more.
+- **Approval:**
+  - a new account starts `pending` and the operator's alert chat gets one message with Approve / Reject;
+  - while pending or rejected, every data route answers 403 and `/api/me` shows the status;
+  - Approve → the routes work; Reject → they stay closed; a second press changes nothing;
+  - a button pressed from a chat that is not the operator's is ignored;
+  - `APPROVAL_REQUIRED=false` → new accounts are approved at once and no message is sent;
+  - the web page shows the waiting and not-accepted screens.
 - **Call consent:**
   - linking Telegram sends the Yes/No question once;
   - Yes → the call step runs; No, `none` or `asked` → the call step is skipped and the alert says why;
@@ -224,7 +249,7 @@ Pages on the website (Hookvio's `hookai-analyzer/src/pages/SignUp.tsx`, `SignIn.
 - All tests pass, including the cross-account suite.
 - Mehmet's data is in his account on production, Sena's reminders ran through the move, and migration 2 is applied.
 - Supabase: sign-up ON, Confirm email ON, Google ON, custom SMTP working.
-- By hand on production: a new email + password account (confirmation email arrives, link works) and a new Google account are used side by side with Mehmet's. Neither sees the other's people, doses or alerts.
+- By hand on production: a new email + password account (confirmation email arrives, link works) and a new Google account each send Mehmet an approval message; after he approves, they are used side by side with Mehmet's. Neither sees the other's people, doses or alerts.
 - A test person in the new account gets the consent question, says Yes, and only then can get a test call.
 
 ## Calls I made (check these)
@@ -234,6 +259,8 @@ Pages on the website (Hookvio's `hookai-analyzer/src/pages/SignUp.tsx`, `SignIn.
 4. **A person not on Telegram is never called,** because we can't ask them.
 5. **Custom SMTP** (for example Resend) is needed, or confirmation emails won't reach real users.
 6. **No public launch** until Phase 4's privacy policy and "delete my account" are live.
+7. **No email to a user when Mehmet approves them** (Phase 1). They open the page again. Saves one more service key.
+8. **The approval message goes to the operator account's alert contacts** (found by `ADMIN_EMAIL`), so no new Telegram setting is needed.
 
 ## Left to the builder
 - File and function names beyond those above, and how `forAccount` is built (a wrapper or SQL filters in each method).
