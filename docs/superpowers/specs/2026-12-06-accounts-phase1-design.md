@@ -7,7 +7,7 @@ Pillena works for one family today (Mehmet and Sena). Mehmet wants other people 
 
 ## Goals
 - **Real sign-up**, like Hookvio: email + password (with email confirmation and "Forgot password") and **Sign in with Google**. A new login creates its own account.
-- **Mehmet approves every new account.** He gets a Telegram message with Approve / Reject. Nothing works for the new account until he approves. A switch turns approval off later.
+- **Mehmet approves every new account.** He gets a Telegram message with Approve / Reject. Nothing works for the new account until he approves. **The user gets an email either way.** A switch turns approval off later.
 - Many **accounts**. Each has one or more **carers**: logins that use the website and get alerts. Phase 1 creates only the owner; invites come in Phase 2.
 - An account's people, medicines, schedules, doses, reminders, events and alert contacts are seen and changed **only** by that account's carers.
 - The reminder engine (timer, Telegram, calls, alerts) keeps working for all accounts at once. Each account's alerts go only to that account, and call minutes are counted per account.
@@ -107,6 +107,7 @@ Pages on the website (Hookvio's `hookai-analyzer/src/pages/SignUp.tsx`, `SignIn.
 - **Google provider ON.** Needs a Google Cloud OAuth client (Web). Its authorized redirect URI is `https://pvnnbzbumfrfwkvvhmhw.supabase.co/auth/v1/callback`. Mehmet pastes the client id and secret into Supabase himself.
 - URL configuration: Site URL `https://pillena.com`; redirect URLs `https://pillena.com/**` and `http://localhost:5173/**` for development.
 - **Custom SMTP is required.** Supabase's built-in email only sends to the project's own team members, with a very low hourly limit. Real users would never get their confirmation email. Use an email service (for example Resend) with a `pillena.com` sender. Mehmet enters its key in Supabase himself.
+- **The same email service sends the approval emails** from our server (next section). Mehmet sets `RESEND_API_KEY` in Railway himself, and adds the sender domain records (`pillena.com`) in Cloudflare DNS.
 
 ### Who is calling
 - `AuthVerifier.verify` returns `{ userId, email }` instead of just `{ email }`. `userId` is the Supabase user id.
@@ -121,10 +122,16 @@ Pages on the website (Hookvio's `hookai-analyzer/src/pages/SignUp.tsx`, `SignIn.
 - **New account:** created with status `pending`. Pillena sends a Telegram message to the operator account's linked alert contacts (Mehmet): *"New Pillena sign-up: name@email.com (Google / email). Approve?"* with **Approve** / **Reject** buttons.
 - **Buttons:** they carry the account id. The webhook accepts them only from a chat that is an alert contact of the operator account. Approve → `approved`; Reject → `rejected`. The message is edited to show the result, so a second press does nothing.
 - **While `pending` or `rejected`:** every `/api` data route answers **403** with `{ status }`. One route, `/api/me`, returns the account status so the page can show:
-  - pending: "Thanks for signing up. Your account is waiting for approval. Open this page again later."
+  - pending: "Thanks for signing up. Your account is waiting for approval. We'll email you as soon as it's decided."
   - rejected: "Sorry, your sign-up was not accepted."
   - Because nothing can be created, the engine has nothing to send for these accounts.
-- **No email to the user on approval** in Phase 1 (my call): sending email from our server needs one more service key. The user opens the page again, or Mehmet tells them. Can be added later.
+- **Email to the user on Approve and on Reject** (Mehmet, 2026-12-06), so nobody has to remember to check the page:
+  - Approved: subject "Your Pillena account is ready". Body: "Good news: your Pillena account is approved. Log in at https://pillena.com to add the first person you care for."
+  - Rejected: subject "About your Pillena sign-up". Body: "Thanks for your interest in Pillena. We can't open an account for you right now."
+  - Sent from our server through the email service's API (`RESEND_API_KEY`), from a `pillena.com` sender (my call: `hello@pillena.com`). Plain text plus simple HTML in Pillena's colours.
+  - Behind a `Mailer` interface with a fake for tests, like `Telegram` and `Caller` today.
+  - **If the email fails:** the approval still counts. The error is logged, and Mehmet's Telegram message is edited to say "Approved, but the email failed — tell them yourself." Not retried.
+  - With `APPROVAL_REQUIRED=false`, no approval email is sent (the account works at once).
 - **No operator alert contact linked:** the account stays pending and a warning is logged. Mehmet can also approve with one SQL line (in the runbook).
 - **Mehmet's own account:** set to `approved` by the migration.
 
@@ -227,7 +234,9 @@ Pages on the website (Hookvio's `hookai-analyzer/src/pages/SignUp.tsx`, `SignIn.
   - while pending or rejected, every data route answers 403 and `/api/me` shows the status;
   - Approve → the routes work; Reject → they stay closed; a second press changes nothing;
   - a button pressed from a chat that is not the operator's is ignored;
-  - `APPROVAL_REQUIRED=false` → new accounts are approved at once and no message is sent;
+  - Approve sends the "ready" email to the user's address; Reject sends the "not accepted" email;
+  - a failed email still approves, and the Telegram message says the email failed;
+  - `APPROVAL_REQUIRED=false` → new accounts are approved at once and no message or email is sent;
   - the web page shows the waiting and not-accepted screens.
 - **Call consent:**
   - linking Telegram sends the Yes/No question once;
@@ -249,7 +258,7 @@ Pages on the website (Hookvio's `hookai-analyzer/src/pages/SignUp.tsx`, `SignIn.
 - All tests pass, including the cross-account suite.
 - Mehmet's data is in his account on production, Sena's reminders ran through the move, and migration 2 is applied.
 - Supabase: sign-up ON, Confirm email ON, Google ON, custom SMTP working.
-- By hand on production: a new email + password account (confirmation email arrives, link works) and a new Google account each send Mehmet an approval message; after he approves, they are used side by side with Mehmet's. Neither sees the other's people, doses or alerts.
+- By hand on production: a new email + password account (confirmation email arrives, link works) and a new Google account each send Mehmet an approval message; after he approves, each gets the "ready" email and they are used side by side with Mehmet's. Neither sees the other's people, doses or alerts.
 - A test person in the new account gets the consent question, says Yes, and only then can get a test call.
 
 ## Calls I made (check these)
@@ -259,7 +268,7 @@ Pages on the website (Hookvio's `hookai-analyzer/src/pages/SignUp.tsx`, `SignIn.
 4. **A person not on Telegram is never called,** because we can't ask them.
 5. **Custom SMTP** (for example Resend) is needed, or confirmation emails won't reach real users.
 6. **No public launch** until Phase 4's privacy policy and "delete my account" are live.
-7. **No email to a user when Mehmet approves them** (Phase 1). They open the page again. Saves one more service key.
+7. **Approval emails come from `hello@pillena.com`** through the same email service as the sign-up emails. A failed email does not undo the approval.
 8. **The approval message goes to the operator account's alert contacts** (found by `ADMIN_EMAIL`), so no new Telegram setting is needed.
 
 ## Left to the builder
