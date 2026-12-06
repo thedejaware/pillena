@@ -157,6 +157,7 @@ async function sendTelegram(group: WorkGroup, members: DoseCtx[], deps: Deps): P
     for (const { dose } of members) {
       await repo.addEvent({ doseId: dose.id, type: 'tg_sent', payload: { reminderId: reminder.id, attempt } });
     }
+    log.info('Reminder sent', { doseIds: group.doseIds, medicines: nicknames, attempt });
   } catch (e) {
     log.error('Telegram send failed', { personId: person.id, error: errText(e) });
     for (const { dose } of members) await repo.addEvent({ doseId: dose.id, type: 'error', payload: { step: 'telegram', message: errText(e) } });
@@ -179,6 +180,7 @@ async function startCall(members: DoseCtx[], deps: Deps): Promise<void> {
     });
     await repo.updateReminder(reminder.id, { conversationId });
     for (const id of doseIds) await repo.addEvent({ doseId: id, type: 'call_started', payload: { reminderId: reminder.id, conversationId } });
+    log.info('Call started', { doseIds, medicines: nicknames });
   } catch (e) {
     log.error('Call failed', { personId: person.id, error: errText(e) });
     for (const id of doseIds) await repo.addEvent({ doseId: id, type: 'call_failed', payload: { message: errText(e) } });
@@ -213,10 +215,14 @@ async function markMissed(members: DoseCtx[], deps: Deps): Promise<void> {
 
   const earliest = new Date(Math.min(...members.map((m) => m.dose.dueAt.getTime())));
   const call = await callOutcome(first.dose.id, deps);
-  const text = missedAlertText(person.name, distinctMedicines(members).map((m) => m.nickname), earliest, person.timezone, reason, call);
+  const nicknames = distinctMedicines(members).map((m) => m.nickname);
+  const missedLine = (alertsSent: number) =>
+    log.info('Dose missed', { doseIds: members.map((m) => m.dose.id), medicines: nicknames, reason, alertsSent });
+  const text = missedAlertText(person.name, nicknames, earliest, person.timezone, reason, call);
   const contacts = (await repo.listAlertContacts()).filter((c) => c.telegramChatId !== null);
   if (contacts.length === 0) {
     log.warn('Dose missed but no alert contact is linked to Telegram', { personId: person.id });
+    missedLine(0);
     return;
   }
   const notified: string[] = [];
@@ -232,6 +238,7 @@ async function markMissed(members: DoseCtx[], deps: Deps): Promise<void> {
   if (notified.length > 0) {
     for (const { dose } of members) await repo.addEvent({ doseId: dose.id, type: 'alert_sent', payload: { contactIds: notified } });
   }
+  missedLine(notified.length);
 }
 
 export interface SchedulerOptions {

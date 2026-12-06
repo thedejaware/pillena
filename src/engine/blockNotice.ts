@@ -43,6 +43,7 @@ export async function sendBlockNotices(deps: Deps): Promise<number> {
       continue;
     }
     await repo.addEvent({ doseId: null, type: 'block_notice', payload: { scheduleId: schedule.id, date: tomorrow } }).catch(() => {});
+    log.info('Block start note sent', { scheduleId: schedule.id, medicine: medicine.nickname, date: tomorrow });
     sent++;
   }
   return sent;
@@ -77,6 +78,7 @@ export async function sendBlockEndNotices(deps: Deps): Promise<number> {
       await repo.addEvent({ doseId: last.id, type: 'block_end_notice', payload: { scheduleId: schedule.id, nextStart } });
       try {
         await telegram.sendMessage(person.telegramChatId, blockEndText(medicine.nickname, nextStart, days.offDays), { html: true });
+        log.info('Block end note sent', { scheduleId: schedule.id, medicine: medicine.nickname, nextStart });
         sent++;
       } catch (e) {
         log.error('Block end note failed', { scheduleId: schedule.id, error: errText(e) });
