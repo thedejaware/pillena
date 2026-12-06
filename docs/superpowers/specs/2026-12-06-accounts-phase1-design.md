@@ -6,25 +6,34 @@ Status: **design for review. Nothing is built.** Part of docs/PRODUCT-PLAN.md.
 Pillena works for one family today (Mehmet and Sena). Mehmet wants other people to sign up and run it for their own family. Before anything else, every account's data must stay its own. One leak of someone's medicines or phone number to another family would end the product.
 
 ## Goals
+- **Real sign-up**, like Hookvio: email + password (with email confirmation and "Forgot password") and **Sign in with Google**. A new login creates its own account.
 - Many **accounts**. Each has one or more **carers**: logins that use the website and get alerts. Phase 1 creates only the owner; invites come in Phase 2.
 - An account's people, medicines, schedules, doses, reminders, events and alert contacts are seen and changed **only** by that account's carers.
 - The reminder engine (timer, Telegram, calls, alerts) keeps working for all accounts at once. Each account's alerts go only to that account, and call minutes are counted per account.
+- **Nobody is called without saying Yes first.** A person taps Yes on Telegram before Pillena may call them.
 - Mehmet's live data moves into "Mehmet's account" **without a gap in Sena's reminders**.
 
 ## Non-goals (later phases)
-- No public sign-up page, invites, billing, call-consent step, landing page, operator dashboard or database row rules (approach B).
+- No invites, billing, landing page, operator dashboard or database row rules (approach B).
 - A login belongs to **one** account in Phase 1. Being a carer in two accounts is a Phase 2 question.
+- No public launch. The sign-up works, but we don't share it outside the family until Phase 4's privacy policy and "delete my account" are live (the "anywhere" decision needs GDPR first).
 
 ## Anti-goals (a failure even if it "works")
 - Any API route returns, changes or reveals the existence of another account's data.
 - An alert or a call-minute charge crosses accounts.
+- Pillena calls a phone number whose person has not tapped Yes.
+- A stranger's account can run up a large call bill.
 - Sena misses a reminder during the move.
 
 ## Decisions (Mehmet, 2026-12-06)
 1. **Approach A:** one gate in our code, plus database links that cannot cross accounts. Approach B (Supabase row rules with the carer's own login) is kept for later.
-2. **Sign-up during Phase 1: invite only. The invite list is the Supabase user list.** Mehmet adds each invited email in Supabase (Authentication → Users → Add user). Login code is unchanged (`shouldCreateUser: false`).
+2. ~~Invite only~~ — **replaced the same day by decisions 5–8.** Sign-up is open, like Hookvio.
 3. **Telegram links are unique per account,** not globally. The same Telegram user can be a person or alert contact in several accounts.
-4. **Call minutes: 15 per account per month, no total cap across accounts.** Mehmet accepts that the total grows with each invited account. (A daily cost alert comes in Phase 3.)
+4. **Call minutes per account per month, no total cap across accounts.** Mehmet's account keeps **15**. Changed by decision 6 for new accounts. (A daily cost alert comes in Phase 3.)
+5. **Sign-up like Hookvio:** email + password, and Sign in with Google. The 6-digit email code login is **removed**.
+6. **New accounts get 2 call minutes per month** until payments exist (Phase 3). That is the planned Free plan.
+7. **Call consent moves into Phase 1** (it was Phase 2). A person must tap Yes on Telegram before any call.
+8. **Email confirmation is on.** An email + password user clicks the link in the email before the first login. Google users skip it.
 
 ## Approaches considered
 - **A (chosen):** the server keeps its master (service) key. Every page request gets a data helper locked to the carer's account. The database enforces that child rows share their parent's account. A test suite attacks every route from another account. It is simple, keeps the fast in-memory tests, and catches the realistic mistakes.
@@ -38,7 +47,7 @@ Pillena works for one family today (Mehmet and Sena). Mehmet wants other people 
 accounts
   id                       uuid pk
   name                     text not null            -- e.g. "Mehmet's family" (from the email at first)
-  call_minutes_per_month   int  not null            -- set from CALL_MINUTES_PER_MONTH (15) at creation
+  call_minutes_per_month   int  not null            -- new accounts: NEW_ACCOUNT_CALL_MINUTES (default 2); Mehmet's: 15
   timezone                 text not null default 'Asia/Dubai'  -- from the browser at creation; views + month start
   created_at               timestamptz
 
@@ -49,6 +58,13 @@ carers
   email         text not null                       -- lower-case, for display and invites later
   role          text not null check (role in ('owner','member'))
   created_at    timestamptz
+```
+
+### Call consent on `people`
+```
+people
+  + call_consent      text not null default 'none'  check (call_consent in ('none','asked','yes','no'))
+  + call_consent_at   timestamptz                   -- when the person answered
 ```
 
 ### `account_id` on every user-data table
@@ -71,15 +87,45 @@ Add `account_id uuid not null → accounts` to: `people`, `medicines`, `schedule
 
 ## Server
 
+### Sign-up and login (like Hookvio)
+Pages on the website (Hookvio's `hookai-analyzer/src/pages/SignUp.tsx`, `SignIn.tsx`, `ForgotPassword.tsx`, `ResetPassword.tsx` are the model; restyle them in Pillena's look):
+- **Sign in:** email + password, "Continue with Google", links to "Forgot password?" and "Create an account".
+- **Create an account:** email, password, confirm password, "Continue with Google". Password rules, same as Hookvio: at least 8 characters, one capital letter, one number, one special character. The page shows each rule as met or not.
+- After an email sign-up: a **"Check your email"** screen. The user clicks the link, comes back, and is logged in.
+- **Forgot password:** sends a reset link. **Reset password:** sets the new password (same rules).
+- Calls: `supabase.auth.signUp` (with `emailRedirectTo`), `signInWithPassword`, `signInWithOAuth({ provider: 'google' })`, `resetPasswordForEmail`, `updateUser({ password })`.
+- Clear messages instead of raw errors: wrong password, email not confirmed yet, email already used.
+- **The 6-digit code login is removed** (`signInWithOtp` / `verifyOtp` in `web/src/Login.tsx`).
+- **Mehmet's own login after the change:** "Forgot password" once to set a password, or "Continue with Google" with the same Gmail. Supabase links a Google login to an existing user with the same confirmed email, so it is the same user and the same account.
+
+**Supabase settings (Mehmet sets these in the dashboard; secrets never go in chat or git):**
+- Authentication → Sign In / Providers: "Allow new users to sign up" **ON**; Email provider **ON** with "Confirm email" **ON**; minimum password length **8**.
+- **Google provider ON.** Needs a Google Cloud OAuth client (Web). Its authorized redirect URI is `https://pvnnbzbumfrfwkvvhmhw.supabase.co/auth/v1/callback`. Mehmet pastes the client id and secret into Supabase himself.
+- URL configuration: Site URL `https://pillena.com`; redirect URLs `https://pillena.com/**` and `http://localhost:5173/**` for development.
+- **Custom SMTP is required.** Supabase's built-in email only sends to the project's own team members, with a very low hourly limit. Real users would never get their confirmation email. Use an email service (for example Resend) with a `pillena.com` sender. Mehmet enters its key in Supabase himself.
+
 ### Who is calling
 - `AuthVerifier.verify` returns `{ userId, email }` instead of just `{ email }`. `userId` is the Supabase user id.
 - The middleware for every `/api` route except `/public-config` works like this:
-  1. Verify the token. If there is none or it is bad, return **401**.
+  1. Verify the token. If there is none or it is bad, return **401**. Supabase only gives a token after the email is confirmed (or after Google), so an unconfirmed user never reaches step 2.
   2. Find the carer by `auth_user_id`. If found, the account is the carer's account.
-  3. If no carer: create the account (timezone from the browser, sent by the page) and its owner carer, then continue. This is safe because **only Mehmet can create Supabase users** (see the required setting below). Phase 2 adds real invites.
+  3. If no carer: create the account (timezone from the browser, sent by the page; `NEW_ACCOUNT_CALL_MINUTES` minutes) and its owner carer, then continue. A unique `auth_user_id` makes two first requests at the same time create one account.
 - `ADMIN_EMAIL` no longer limits who can log in.
-- **Required Supabase setting:** Authentication → "Allow new users to sign up" = **OFF**. With it on, anyone could create a Supabase user through the public auth API (bypassing our page) and get an account. Admin "Add user" still works with it off. A deploy check (`/health` or a startup log) reads the setting through the Supabase admin API and warns loudly if it is on. If the API can't read it, it goes on the deploy checklist instead (builder's call).
-- The login page shows "This email is not invited yet. Ask the person who runs Pillena." when Supabase refuses to send a code to an unknown email. Today it shows a raw error.
+
+### Limits that protect us from strangers
+- **Calls need consent** (next section).
+- **2 call minutes per month** for new accounts (decision 6).
+- **At most 5 people per account** (my call; the planned Plus plan has 5). A 6th is refused with a clear message.
+- Supabase's own rate limits on sign-up and emails stay at their defaults. A CAPTCHA comes in Phase 4 if sign-up spam shows up.
+
+### Call consent (moved from Phase 2)
+- **When it asks:** right after a person links Telegram, and again whenever their phone number changes (the change sets `call_consent` back to `none`). The bot sends: *"Pillena may call you at +971… if you miss a dose. Is that OK?"* with **Yes** / **No** buttons. Status becomes `asked`.
+- **Yes** → `yes`, with the time. **No** → `no`. The bot answers with one short line either way.
+- **The engine:** the call step runs only when the person's consent is `yes`. Otherwise the step is skipped, just like when the minutes are used up, and the missed alert says "no call: the person has not agreed to calls yet".
+- **"Call me now" (test call)** is refused unless the chosen person's consent is `yes`.
+- **Website:** each person shows "Calls: agreed / waiting for answer / said no / not asked". A button "Ask again" re-sends the question (at most once a day).
+- **Person not on Telegram:** they can't be asked, so they are never called. The page says so.
+- **Sena:** the migration sets her (and every person already in Mehmet's account) to `yes`, because Mehmet confirms she agreed. She gets no new message, and her calls never stop during the move (my call; see the list at the end).
 
 ### The account gate (the core of approach A)
 - `Repo` is split into two views:
@@ -101,21 +147,26 @@ Add `account_id uuid not null → accounts` to: `people`, `medicines`, `schedule
   - **Missed alerts** (`tick.ts`): sent only to the alert contacts of the dose's account.
   - **"Took it after all" alerts** (`confirm.ts`): same rule.
 - **Telegram buttons:** they carry the reminder id, and the reminder carries the account. No change needed.
+- **Consent buttons:** they carry the person id. The webhook accepts the answer only if the button press comes from that person's own linked Telegram chat.
 - **`/start <token>`:** the token finds its target row, and that row carries the account.
 - **ElevenLabs webhook:** conversation id → reminder → account.
 - **Admin test routes:**
   - `/test/telegram` sends to the account's own alert contacts.
   - `/test/call` (my call, for safety and cost):
     - it takes a **person id of the same account**, not a free phone number, so an invited carer can't call strangers from our number;
+    - it is refused unless that person's call consent is `yes`;
     - it is refused when the account has no minutes left;
     - it is limited to **3 test calls per account per day**, counted from `events` rows of type `test_call` that carry the account id.
     - Test calls are still not added to the minute count (that would need a reminder without a person; not worth it in Phase 1).
 - **Views use the account's timezone:** `/doses`, `/calendar` and `/usage` use the account timezone instead of `DEFAULT_TIMEZONE`.
 
-### Website (Phase 1 changes are small)
-- Login stays the same, with a clear message for a not-invited email.
-- **Settings → "Call me now":** the phone box becomes a choice of the account's people.
+### Website
+- **New pages:** Sign in, Create an account, Check your email, Forgot password, Reset password (see "Sign-up and login").
+- **Log out** button (today there is only one user, so it may be missing or hidden).
+- **People:** each person shows their call consent and an "Ask again" button.
+- **Settings → "Call me now":** the phone box becomes a choice of the account's people who said Yes.
 - On the first login, the page sends the browser timezone so the new account gets it.
+- A brand-new account sees an empty page with one clear next step: "Add the first person you care for".
 - Nothing else changes. Each carer simply sees only their own account.
 
 ## Moving the live data (no gap for Sena)
@@ -124,7 +175,9 @@ Add `account_id uuid not null → accounts` to: `people`, `medicines`, `schedule
    2. Insert "Mehmet's account" (15 minutes, Asia/Dubai). Insert its owner carer, with the `auth_user_id` taken from `auth.users` by Mehmet's email. The email and the 15 are written into the SQL file; the repo is private, and migrations can't read Railway variables. **The migration fails** if no such user exists. Otherwise Mehmet's next login would silently create a new, empty account, and his live data would seem to vanish.
    3. Add `account_id` to every table with a **temporary default = Mehmet's account id**. Backfill, then set `not null`.
    4. Add the pair uniques, the pair links and the per-account Telegram uniques.
-   - The old code still runs fine (the default fills `account_id`).
+   5. Add `call_consent` to `people`. Set every existing person to `yes` (Mehmet confirms they agreed), so Sena's calls never stop.
+   - The old code still runs fine (the default fills `account_id`; it never reads `call_consent`).
+   - **Before the new code goes live,** Mehmet sets the Supabase settings above (Google, SMTP, Confirm email) and checks he can log in with "Forgot password" or Google. The old code login keeps working until the deploy.
 2. **Deploy the new code.** It always sets `account_id` itself.
 3. **Migration 2:** drop the temporary defaults, so a missing `account_id` is an error from then on.
 - **Before step 1:** run the Supabase repo contract tests against a **throwaway** Supabase project or a local database. Never against production, because those tests delete rows. Take a backup (Supabase daily backup plus a manual `pg_dump` of the tables).
@@ -139,24 +192,48 @@ Add `account_id uuid not null → accounts` to: `people`, `medicines`, `schedule
   - call minutes used by A don't reduce B's limit;
   - doses and block notices keep their account.
 - **Telegram:** the same chat linked as a person in A and in B, and buttons on each reminder confirm the right dose.
-- **Sign-up:**
+- **Sign-up (server):**
   - a Supabase user with no carer creates an account and owner once (a second login reuses it; two first requests at the same time make one account, via the unique `auth_user_id`);
-  - the new account gets the browser timezone.
+  - the new account gets the browser timezone and 2 call minutes;
+  - a 6th person in one account is refused.
+- **Sign-up pages (web, with a fake Supabase client like today's `Login.test.tsx`):**
+  - sign-up calls `signUp` with the redirect URL and shows "Check your email";
+  - a password that breaks a rule is refused before any call, and the rule shows as not met;
+  - the two passwords must match;
+  - "Continue with Google" calls `signInWithOAuth` with provider `google`;
+  - sign-in with a wrong password, and with an unconfirmed email, shows the clear message;
+  - forgot / reset password call the right functions;
+  - no page calls `signInWithOtp` any more.
+- **Call consent:**
+  - linking Telegram sends the Yes/No question once;
+  - Yes → the call step runs; No, `none` or `asked` → the call step is skipped and the alert says why;
+  - a changed phone number resets consent and asks again;
+  - a consent button pressed from another chat is ignored;
+  - "Ask again" works at most once a day.
 - **Test call:**
   - refused for a person of another account;
+  - refused for a person without consent `yes`;
   - refused with no minutes left;
   - the 4th test call in a day is refused.
-- **Login page:** the "not invited" message.
 - **Contract tests (Supabase repo):**
   - the pair links reject a cross-account child insert;
   - per-account Telegram uniques allow the same chat in two accounts and reject it twice in one.
-- **Migration test** on a throwaway database: the backfill gives every row Mehmet's account, and the old code path still inserts.
+- **Migration test** on a throwaway database: the backfill gives every row Mehmet's account, every existing person gets consent `yes`, and the old code path still inserts.
 
 ## Done when
 - All tests pass, including the cross-account suite.
 - Mehmet's data is in his account on production, Sena's reminders ran through the move, and migration 2 is applied.
-- "Allow new users to sign up" is OFF in Supabase.
-- A second test account (added by Mehmet in Supabase) is used side by side with Mehmet's. Neither sees the other's people, doses or alerts.
+- Supabase: sign-up ON, Confirm email ON, Google ON, custom SMTP working.
+- By hand on production: a new email + password account (confirmation email arrives, link works) and a new Google account are used side by side with Mehmet's. Neither sees the other's people, doses or alerts.
+- A test person in the new account gets the consent question, says Yes, and only then can get a test call.
+
+## Calls I made (check these)
+1. **Sena keeps calling without a new question.** The migration marks existing people as `yes`. The alternative (send her the question) risks a gap until she taps Yes.
+2. **At most 5 people per account,** to limit abuse.
+3. **"Ask again" at most once a day,** so a carer can't spam a person.
+4. **A person not on Telegram is never called,** because we can't ask them.
+5. **Custom SMTP** (for example Resend) is needed, or confirmation emails won't reach real users.
+6. **No public launch** until Phase 4's privacy policy and "delete my account" are live.
 
 ## Left to the builder
 - File and function names beyond those above, and how `forAccount` is built (a wrapper or SQL filters in each method).

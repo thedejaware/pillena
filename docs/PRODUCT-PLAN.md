@@ -37,15 +37,18 @@ What already works for many users with no change:
 1. **New table `accounts`:** `id`, name, plan, call-minute limit, created date.
 2. **New table `carers`:** `account_id`, email, role (`owner` / `member`). Sign-up creates the account and its owner.
 3. **`account_id` on every table** that holds user data. Migrate today's data into "Mehmet's account".
-4. **Every query filters by the signed-in carer's account.** This happens in one place in the repo layer, so a page can never forget it. As a second wall, add Supabase RLS rules (row-level security: the database itself refuses other accounts' rows).
+4. **Every query filters by the signed-in carer's account.** This happens in one place in the repo layer, so a page can never forget it. Database links also stop a row of one account from pointing to another account. (Supabase RLS rules, row-level security, are a later second wall.)
 5. **Tests first:** "account A never sees, changes or deletes account B's data", for every API route. This is the most important test file in the project.
-6. Login: the same email code as today, but open to any email. A new email creates an account.
-- **Done when:** two test accounts are used side by side, and none of their data mixes, in tests and by hand.
+6. **Real sign-up, like Hookvio:** email + password (confirm email, forgot password) and Sign in with Google. The 6-digit code login is removed. A new login creates an account.
+7. **Call consent (moved here from Phase 2):** a person taps Yes on Telegram before Pillena may call them.
+8. **Limits for strangers:** new accounts get 2 call minutes a month (Mehmet's keeps 15), and at most 5 people.
+- **Done when:** an email account, a Google account and Mehmet's account are used side by side, none of their data mixes, and nobody is called without a Yes.
+- Full design: `docs/superpowers/specs/2026-12-06-accounts-phase1-design.md`.
 
 ### Phase 2 — Self-serve onboarding
-- **Sign-up:** "Who are you caring for?", then name, phone and timezone.
+- **First steps after sign-up:** "Who are you caring for?", then name, phone and timezone. (The sign-up itself is built in Phase 1.)
 - **Link Telegram:** the same link as today, sent to the person (the page can share it to WhatsApp or SMS from the carer's own phone).
-- **Consent for calls (new):** before calls are switched on, the person gets a Telegram message: *"Pillena may call you at +971… if you miss a dose. OK?"* with a Yes button. With no Yes, there are no calls. This protects strangers and us.
+- (Consent for calls moved to Phase 1.)
 - **First reminder test:** "Send a test message now" and "Call me now" (both exist today).
 - **Alerts:** the carer links their own Telegram for alerts (exists today). Each account has its own alert contacts.
 - **Family sharing:** the owner invites another carer by email (e.g. a sister also gets alerts for mum).
@@ -82,7 +85,7 @@ What already works for many users with no change:
 | Phase | Work |
 |---|---|
 | 0 | 2–4 weeks of use and calls; landing page 1 day |
-| 1 | about 1 week (the riskiest part: data separation) |
+| 1 | about 1.5–2 weeks (the riskiest part: data separation; plus sign-up pages and call consent) |
 | 2 | about 1 week |
 | 3 | 3–5 days |
 | 4 | 3–5 days |
@@ -103,3 +106,10 @@ What already works for many users with no change:
   - **Privacy laws:** with EU users, GDPR applies. Privacy policy, data export and delete (Phase 4) must be ready **before** public sign-up opens, not after.
   - **Language:** English first; the call agent and message texts must be ready for more languages.
 - **Family sharing:** yes, from launch. The owner invites other carers by email (Phase 2).
+
+## Decisions (Mehmet, 2026-12-06, later the same day)
+- **Sign-up like Hookvio:** email + password and Sign in with Google, open to anyone. Not invite only. The 6-digit code login is removed.
+- **Confirm email:** yes. Email + password users click a link before the first login.
+- **Call consent:** moved into Phase 1, because sign-up is open.
+- **Free call minutes:** 2 a month per new account until payments exist. Mehmet's account keeps 15.
+- **No public launch** until Phase 4's privacy policy and "delete my account" are ready. The sign-up works, but we don't advertise it yet.
