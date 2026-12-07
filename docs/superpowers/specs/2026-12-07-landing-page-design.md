@@ -39,7 +39,7 @@ Phone width first. On a wide screen it stays one centred column (max 640px, as t
    The texts match the real bot texts in `src/domain/messages.ts`. (My call: the alert uses the real wording, not the mockup's shorter line.)
 5. **Sign up** button (berry), not pressable yet. Under it: "Free for Telegram reminders. Coming soon."
 6. **"For anyone who looks after someone's medicine"**, then: "A parent, a partner, or yourself. Add their medicines and times once. Pillena does the asking every day, in their own timezone."
-7. **Footer:** "Pillena reminds. It is not medical advice." and a contact address (see open question).
+7. **Footer:** "Pillena reminds. It is not medical advice." No contact address yet (Mehmet, 2026-12-07: add it when a mailbox exists).
 
 ## How it works in the app (builder notes)
 - New `web/src/Landing.tsx`. `App.tsx` shows it when there is no token and the address is not `#/login`. "Log in" goes to `#/login`, which shows today's `Login` form. The logo on the login form links back to the landing page.
@@ -55,5 +55,3 @@ Phone width first. On a wide screen it stays one centred column (max 640px, as t
 - The Sign up button is disabled and "Coming soon" is shown.
 - `index.html` has the description and Open Graph tags.
 
-## Open question for Mehmet
-- Footer contact: show `hello@pillena.com`? Only if that mailbox receives mail today. Otherwise no address for now.
