@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<!--
+  Source of web/public/og.png (the link preview picture, 1200×630).
+  Render it again after a change:
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
+    --window-size=1200,630 --virtual-time-budget=4000 --screenshot=web/public/og.png file://$PWD/scripts/og-image.html
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600&family=Fredoka:wght@600&family=Newsreader:opsz,wght@6..72,500&display=block" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1200px; height: 630px; background: #f8f0ea; font-family: 'Figtree', sans-serif; color: #23201b; display: flex; align-items: center; padding: 0 80px; gap: 60px; overflow: hidden; }
+  .left { flex: 1; }
+  h1 { font-family: 'Newsreader', Georgia, serif; font-weight: 500; color: #5a2a3c; font-size: 76px; line-height: 1.04; letter-spacing: -0.01em; margin: 36px 0 22px; }
+  p.lead { font-size: 28px; line-height: 1.4; color: #3d3630; }
+  .chat { width: 360px; background: #dfe9d8; border-radius: 22px; padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+  .bubble { background: #fff; border-radius: 16px 16px 16px 6px; padding: 14px 16px; font-size: 22px; line-height: 1.35; }
+  .btns { display: flex; gap: 8px; }
+  .btns span { flex: 1; text-align: center; background: rgba(255,255,255,.75); border-radius: 10px; padding: 10px; font-size: 20px; font-weight: 600; color: #3b6b9c; }
+  .call { align-self: center; background: #5a2a3c; color: #fff; border-radius: 999px; padding: 10px 20px; font-size: 19px; font-weight: 600; }
+</style>
+</head>
+<body>
+  <div class="left">
+    <svg viewBox="0 0 200 80" height="76" width="190" role="img" aria-label="Pillena">
+      <text x="0" y="60" fill="#5A2A3C" textLength="50" lengthAdjust="spacingAndGlyphs" style="font-family:'Fredoka',sans-serif;font-weight:600;font-size:58px">pı</text>
+      <circle cx="43" cy="18" r="6.5" fill="#D0643F"/>
+      <rect x="56" y="14" width="14" height="46" rx="7" fill="#D0643F"/>
+      <rect x="75.5" y="15.5" width="12" height="43" rx="6" fill="#FFF6EE" stroke="#5A2A3C" stroke-width="3"/>
+      <path d="M75.5 37H87.5V52.5A6 6 0 0 1 75.5 52.5Z" fill="#D0643F"/>
+      <text x="93" y="60" fill="#5A2A3C" textLength="104" lengthAdjust="spacingAndGlyphs" style="font-family:'Fredoka',sans-serif;font-weight:600;font-size:58px">ena</text>
+    </svg>
+    <h1>Medicine reminders that don't give up.</h1>
+    <p class="lead">Telegram first, a phone call if needed, and an alert to you if a dose is missed.</p>
+  </div>
+  <div class="chat">
+    <div class="bubble">Hi Ayşe, it's Pillena. Did you take your <b>blue pill</b>?</div>
+    <div class="btns"><span>Taken ✅</span><span>Later ⏰</span></div>
+    <div class="call">📞 Pillena is calling…</div>
+  </div>
+</body>
+</html>
