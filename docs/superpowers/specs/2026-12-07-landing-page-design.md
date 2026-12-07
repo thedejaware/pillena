@@ -30,12 +30,12 @@ Phone width first. On a wide screen it stays one centred column (max 640px, as t
 2. **Title:** "Medicine reminders that don't give up."
 3. **Subtitle:** "Telegram messages first, a phone call if needed, and an alert to you if a dose is missed."
 4. **The chat demo:** a light-green box that looks like Telegram, with:
-   - "Mum's phone · 09:00"
-   - "Hi Ayşe, it's Pillena. Did you take your **blue pill**?" with the buttons **Taken ✅** and **Later ⏰**
+   - "Sena's phone · 09:00"
+   - "Hi Sena, it's Pillena. Did you take your **blue pill**?" with the buttons **Taken ✅** and **Later ⏰**
    - 09:40: "Reminder: did you have a chance to take your **blue pill**? If not, Pillena will call you soon."
    - "📞 Pillena is calling… 10:00"
    - "Your phone · 10:20"
-   - The alert, red tint: "⚠️ Ayşe has not confirmed blue pill (due 09:00). Reason: no answer to the messages and the call."
+   - The alert, red tint: "⚠️ Sena has not confirmed blue pill (due 09:00). Reason: no answer to the messages and the call."
    The texts match the real bot texts in `src/domain/messages.ts`. (My call: the alert uses the real wording, not the mockup's shorter line.)
 5. **Sign up** button (berry), not pressable yet. Under it: "Free for Telegram reminders. Coming soon."
 6. **"For anyone who looks after someone's medicine"**, then: "A parent, a partner, or yourself. Add their medicines and times once. Pillena does the asking every day, in their own timezone."

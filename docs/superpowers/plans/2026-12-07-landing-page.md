@@ -13,8 +13,8 @@
 ## Global Constraints
 
 - Copy exactly as in the spec: title "Medicine reminders that don't give up.", subtitle "Telegram messages first, a phone call if needed, and an alert to you if a dose is missed.", note "Free for Telegram reminders. Coming soon.", section "For anyone who looks after someone's medicine" + "A parent, a partner, or yourself. Add their medicines and times once. Pillena does the asking every day, in their own timezone.", footer "Pillena reminds. It is not medical advice." No contact address.
-- Chat demo texts match `src/domain/messages.ts`; the alert line is "⚠️ Ayşe has not confirmed blue pill (due 09:00). Reason: no answer to the messages and the call."
-- Example names only: "Mum", "Ayşe", "blue pill". No real names, no drug names.
+- Chat demo texts match `src/domain/messages.ts`; the alert line is "⚠️ Sena has not confirmed blue pill (due 09:00). Reason: no answer to the messages and the call."
+- Example name "Sena" (Mehmet asked for it, 2026-12-07) and "blue pill". No drug names.
 - No new packages, no images in the page (the preview picture is only for link previews).
 - Existing colours and fonts (`styles.css` variables). No glows, gradients, pill badges or rows of equal cards.
 - Column max width 640px, as `.app` / `.login`.
@@ -41,11 +41,11 @@
 
 - [ ] **Step 1: Write the failing tests** in `Landing.test.tsx` (jsdom, same header as `Login.test.tsx`):
   - `shows the title, subtitle and the Log in link`: heading level 1 "Medicine reminders that don't give up."; text "Telegram messages first, a phone call if needed, and an alert to you if a dose is missed."; link "Log in" with `href="#/login"`; img "Pillena" (the `Logo`).
-  - `shows the Telegram chat demo with the real texts`: text matching /Hi Ayşe, it's Pillena\. Did you take your/; "Taken ✅"; "Later ⏰"; /Pillena is calling/; text "⚠️ Ayşe has not confirmed blue pill (due 09:00). Reason: no answer to the messages and the call."
+  - `shows the Telegram chat demo with the real texts`: text matching /Hi Sena, it's Pillena\. Did you take your/; "Taken ✅"; "Later ⏰"; /Pillena is calling/; text "⚠️ Sena has not confirmed blue pill (due 09:00). Reason: no answer to the messages and the call."
   - `Sign up cannot be pressed yet`: button "Sign up" `toBeDisabled()`; text "Free for Telegram reminders. Coming soon."
   - `explains who it is for and that it is not medical advice`: heading "For anyone who looks after someone's medicine"; text "Pillena reminds. It is not medical advice."; `queryByText(/@/)` is null.
 - [ ] **Step 2: Run** `npx vitest run web/src/Landing.test.tsx` — Expected: FAIL (cannot find `./Landing`).
-- [ ] **Step 3: Implement `Landing()`** in `web/src/Landing.tsx`: `<main className="landing">` with a top bar (`<Logo height={30} />` + Log in link), the `h1`, subtitle, the chat demo (`<div className="tg-demo" aria-label="Example: reminders on Telegram">` with "Mum's phone · 09:00" and "Your phone · 10:20" labels, bubbles, the two buttons as non-interactive `<span>`s), the disabled `<button type="button" disabled>Sign up</button>`, the note, the "For anyone…" section as `h2`, and a `<footer>`. Add the CSS from the mockup (`.superpowers/brainstorm/34540-1796666982/content/landing-directions.html`, column B) using the `styles.css` variables; the Telegram green `#dfe9d8` and button blue `#3b6b9c` are the only new colours.
+- [ ] **Step 3: Implement `Landing()`** in `web/src/Landing.tsx`: `<main className="landing">` with a top bar (`<Logo height={30} />` + Log in link), the `h1`, subtitle, the chat demo (`<div className="tg-demo" aria-label="Example: reminders on Telegram">` with "Sena's phone · 09:00" and "Your phone · 10:20" labels, bubbles, the two buttons as non-interactive `<span>`s), the disabled `<button type="button" disabled>Sign up</button>`, the note, the "For anyone…" section as `h2`, and a `<footer>`. Add the CSS from the mockup (`.superpowers/brainstorm/34540-1796666982/content/landing-directions.html`, column B) using the `styles.css` variables; the Telegram green `#dfe9d8` and button blue `#3b6b9c` are the only new colours.
 - [ ] **Step 4: Run** `npx vitest run web/src/Landing.test.tsx` — Expected: PASS (4 tests).
 - [ ] **Step 5: Commit** `git add web/src/Landing.tsx web/src/Landing.test.tsx web/src/styles.css && git commit -m "Landing page for logged-out visitors (option B)"`
 

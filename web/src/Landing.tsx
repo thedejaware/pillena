@@ -16,9 +16,9 @@ export function Landing() {
       <p className="landing-lead">Telegram messages first, a phone call if needed, and an alert to you if a dose is missed.</p>
 
       <div className="tg-demo" role="group" aria-label="Example: reminders on Telegram">
-        <p className="tg-who">Mum's phone · 09:00</p>
+        <p className="tg-who">Sena's phone · 09:00</p>
         <p className="tg-bubble">
-          Hi Ayşe, it's Pillena. Did you take your <b>blue pill</b>?<span className="tg-time">09:00</span>
+          Hi Sena, it's Pillena. Did you take your <b>blue pill</b>?<span className="tg-time">09:00</span>
         </p>
         <div className="tg-buttons" aria-hidden="true">
           <span>Taken ✅</span>
@@ -31,7 +31,7 @@ export function Landing() {
         <p className="tg-call">📞 Pillena is calling… 10:00</p>
         <p className="tg-who">Your phone · 10:20</p>
         <p className="tg-bubble tg-alert">
-          <span>⚠️ Ayşe has not confirmed blue pill (due 09:00). Reason: no answer to the messages and the call.</span>
+          <span>⚠️ Sena has not confirmed blue pill (due 09:00). Reason: no answer to the messages and the call.</span>
           <span className="tg-time">10:20</span>
         </p>
       </div>

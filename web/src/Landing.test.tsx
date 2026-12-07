@@ -17,11 +17,11 @@ describe('Landing', () => {
 
   it('shows the Telegram chat demo with the real texts', () => {
     render(<Landing />);
-    expect(screen.getByText(/Hi Ayşe, it's Pillena\. Did you take your/)).toBeInTheDocument();
+    expect(screen.getByText(/Hi Sena, it's Pillena\. Did you take your/)).toBeInTheDocument();
     expect(screen.getByText('Taken ✅')).toBeInTheDocument();
     expect(screen.getByText('Later ⏰')).toBeInTheDocument();
     expect(screen.getByText(/Pillena is calling/)).toBeInTheDocument();
-    expect(screen.getByText('⚠️ Ayşe has not confirmed blue pill (due 09:00). Reason: no answer to the messages and the call.')).toBeInTheDocument();
+    expect(screen.getByText('⚠️ Sena has not confirmed blue pill (due 09:00). Reason: no answer to the messages and the call.')).toBeInTheDocument();
   });
 
   it('Sign up cannot be pressed yet', () => {
