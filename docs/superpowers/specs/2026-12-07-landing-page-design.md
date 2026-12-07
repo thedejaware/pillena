@@ -55,3 +55,17 @@ Phone width first. On a wide screen it stays one centred column (max 640px, as t
 - The Sign up button is disabled and "Coming soon" is shown.
 - `index.html` has the description and Open Graph tags.
 
+
+## Version 2 — Mehmet's own design (2026-12-07, later the same day)
+Mehmet gave a new landing design (`~/Downloads/pillena_landing_page.html`, made with Tailwind + Material icons). It replaces option B. His answers:
+- **Logo:** our `Logo`, not the design's.
+- **Colours:** our palette everywhere (berry buttons, terracotta accents, paper background, `--tint` cards). No green.
+- **Fonts:** ours (Newsreader titles, Figtree text).
+- **Sign-up buttons** ("Sign up", "Start free reminders", "Set up a reminder", "Sign up free"): shown but not pressable (`aria-disabled`), described by "Free for Telegram reminders. Coming soon." No fake email pop-up. "Log in" goes to `#/login`.
+- **True text only:** "Phone calls & caregiver alerts coming soon" → "Free for Telegram reminders. Coming soon."; the three features become "Your own timezone", "Works in Telegram", "Calls on any phone"; "Add your first schedule in under a minute" → "Sign-up is coming soon."; "+60 min if unread" → "+60 min, no answer".
+
+Builder calls (mine):
+- No Tailwind, no icon font: plain CSS in `styles.css` and inline Tabler SVG icons (as in `App.tsx`), so nothing loads from Google.
+- The chat demo is interactive as in the design (Taken hides the call and alert; Reset brings them back). The replies use the real bot texts: Taken → "✅ Taken at 09:02: blue pill."; Later → "OK. I'll remind you again in 20 minutes."
+- "How it works" and "For caregivers" scroll to their section without changing the address.
+- Two columns from 1024px wide; one column on phones.

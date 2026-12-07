@@ -1,43 +1,97 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Landing } from './Landing';
 
 afterEach(cleanup);
 
-describe('Landing', () => {
-  it('shows the title, subtitle and the Log in link', () => {
+const ALERT = 'Sena has not confirmed blue pill (due 09:00). Reason: no answer to the messages and the call.';
+
+describe('Landing (version 2, Mehmet design)', () => {
+  it('shows our logo, the title, subtitle and Log in links to the login form', () => {
     render(<Landing />);
+    expect(screen.getAllByRole('img', { name: 'Pillena' }).length).toBeGreaterThan(0);
     expect(screen.getByRole('heading', { level: 1, name: "Medicine reminders that don't give up." })).toBeInTheDocument();
     expect(screen.getByText('Telegram messages first, a phone call if needed, and an alert to you if a dose is missed.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Log in' })).toHaveAttribute('href', '#/login');
-    expect(screen.getByRole('img', { name: 'Pillena' })).toBeInTheDocument();
+    const logins = screen.getAllByRole('link', { name: 'Log in' });
+    expect(logins.length).toBeGreaterThan(0);
+    for (const l of logins) expect(l).toHaveAttribute('href', '#/login');
   });
 
-  it('shows the Telegram chat demo with the real texts', () => {
+  it('every sign-up button is shown but cannot be pressed yet, and says Coming soon', () => {
     render(<Landing />);
-    expect(screen.getByText(/Hi Sena, it's Pillena\. Did you take your/)).toBeInTheDocument();
-    const buttons = screen.getByRole('group', { name: 'Buttons on the message' });
-    expect(buttons).toHaveTextContent('Taken ✅');
-    expect(buttons).toHaveTextContent('Later ⏰');
-    expect(screen.getByText(/Pillena is calling/)).toBeInTheDocument();
-    expect(screen.getByText('⚠️ Sena has not confirmed blue pill (due 09:00). Reason: no answer to the messages and the call.')).toBeInTheDocument();
+    const names = ['Sign up', 'Start free reminders', 'Set up a reminder', 'Sign up free'];
+    for (const name of names) {
+      const buttons = screen.getAllByRole('button', { name });
+      for (const b of buttons) {
+        expect(b).toHaveAttribute('aria-disabled', 'true');
+        expect(b).toHaveAccessibleDescription('Free for Telegram reminders. Coming soon.');
+      }
+    }
   });
 
-  it('Sign up cannot be pressed yet', () => {
+  it('only says true things', () => {
     render(<Landing />);
-    const signUp = screen.getByRole('button', { name: 'Sign up' });
-    // aria-disabled, not disabled: keyboard users can still reach it and hear "Coming soon".
-    expect(signUp).toHaveAttribute('aria-disabled', 'true');
-    expect(signUp).toHaveAccessibleDescription('Free for Telegram reminders. Coming soon.');
-    expect(screen.getByText('Free for Telegram reminders. Coming soon.')).toBeInTheDocument();
-  });
-
-  it('explains who it is for and that it is not medical advice', () => {
-    render(<Landing />);
-    expect(screen.getByRole('heading', { name: "For anyone who looks after someone's medicine" })).toBeInTheDocument();
-    expect(screen.getByText('Pillena reminds. It is not medical advice.')).toBeInTheDocument();
+    expect(screen.getByText('Your own timezone')).toBeInTheDocument();
+    expect(screen.getByText('Works in Telegram')).toBeInTheDocument();
+    expect(screen.getByText('Calls on any phone')).toBeInTheDocument();
+    expect(screen.queryByText(/60-second/)).toBeNull();
+    expect(screen.queryByText(/No app needed/)).toBeNull();
+    expect(screen.queryByText(/calls & caregiver alerts coming soon/i)).toBeNull();
+    expect(screen.queryByText(/under a minute/)).toBeNull();
     expect(screen.queryByText(/@/)).toBeNull();
+  });
+
+  it('shows the reminder flow with the real bot texts', () => {
+    render(<Landing />);
+    const demo = screen.getByRole('region', { name: 'Example: one missed dose' });
+    expect(within(demo).getByText(/Hi Sena, it's Pillena\. Did you take your/)).toBeInTheDocument();
+    expect(within(demo).getByText(/Reminder: did you have a chance to take your/)).toBeInTheDocument();
+    expect(within(demo).getByText(/Pillena is calling/)).toBeInTheDocument();
+    expect(within(demo).getByText(ALERT)).toBeInTheDocument();
+  });
+
+  it('Taken in the demo stops the flow; Reset brings it back', async () => {
+    const user = userEvent.setup();
+    render(<Landing />);
+    await user.click(screen.getByRole('button', { name: 'Taken' }));
+    expect(screen.getByText('✅ Taken at 09:02: blue pill.')).toBeInTheDocument();
+    expect(screen.queryByText(ALERT)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(screen.getByText(ALERT)).toBeInTheDocument();
+    expect(screen.queryByText('✅ Taken at 09:02: blue pill.')).toBeNull();
+  });
+
+  it('Later in the demo answers like the bot', async () => {
+    const user = userEvent.setup();
+    render(<Landing />);
+    await user.click(screen.getByRole('button', { name: 'Later' }));
+    expect(screen.getByText("OK. I'll remind you again in 20 minutes.")).toBeInTheDocument();
+    expect(screen.getByText(ALERT)).toBeInTheDocument();
+  });
+
+  it('has the how-it-works, caregivers and closing sections and the footer line', () => {
+    render(<Landing />);
+    expect(screen.getByRole('heading', { name: "Persistent when it matters, quiet when it's done." })).toBeInTheDocument();
+    for (const t of ['Gentle Telegram check-in', 'A real phone call', 'Alert sent to you']) expect(screen.getByRole('heading', { name: t })).toBeInTheDocument();
+    expect(screen.getByText('+60 min, no answer')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: "For anyone who looks after someone's medicine" })).toBeInTheDocument();
+    expect(screen.getByText('Daily care schedule')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: "Never wonder if they remembered today's dose." })).toBeInTheDocument();
+    expect(screen.getByText('Pillena reminds. It is not medical advice.')).toBeInTheDocument();
+  });
+
+  it('"See how it works" scrolls to the section without changing the address', async () => {
+    window.location.hash = '';
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    render(<Landing />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'See how it works' }));
+    expect(scrolled.map((e) => e.id)).toEqual(['how-it-works']);
+    expect(window.location.hash).toBe('');
   });
 });

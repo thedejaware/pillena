@@ -50,7 +50,7 @@ describe('login in dev mode', () => {
     mockFetch({ devMode: true, supabaseUrl: '', supabaseAnonKey: '', botUsername: 'b' });
     render(<App />);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('link', { name: 'Log in' }));
+    await user.click((await screen.findAllByRole('link', { name: 'Log in' }))[0]!);
     await user.click(await screen.findByRole('button', { name: 'Sign in (dev mode)' }));
     expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Main' });
@@ -113,7 +113,7 @@ describe('landing page', () => {
   it('Log in on the landing page opens the email form', async () => {
     mockFetch(cfg);
     render(<App />);
-    await userEvent.setup().click(await screen.findByRole('link', { name: 'Log in' }));
+    await userEvent.setup().click((await screen.findAllByRole('link', { name: 'Log in' }))[0]!);
     expect(await screen.findByLabelText('Email')).toBeInTheDocument();
   });
   it('a page link opened while logged out opens that page after login', async () => {
@@ -121,7 +121,7 @@ describe('landing page', () => {
     mockFetch({ devMode: true, supabaseUrl: '', supabaseAnonKey: '', botUsername: 'b' });
     render(<App />);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('link', { name: 'Log in' }));
+    await user.click((await screen.findAllByRole('link', { name: 'Log in' }))[0]!);
     await user.click(await screen.findByRole('button', { name: 'Sign in (dev mode)' }));
     expect(await screen.findByRole('heading', { name: 'Alerts' })).toBeInTheDocument();
     expect(window.location.hash).toBe('#/alerts');
