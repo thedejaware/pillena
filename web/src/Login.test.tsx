@@ -74,4 +74,9 @@ describe('Login', () => {
     await user.click(screen.getByRole('button', { name: 'Send code' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not send a code');
   });
+
+  it('the logo links back to the landing page', () => {
+    render(<Login config={cfg} onToken={vi.fn()} supabase={fakeSupabase() as never} />);
+    expect(screen.getByRole('link', { name: 'Pillena' })).toHaveAttribute('href', '#/');
+  });
 });

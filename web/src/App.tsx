@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alerts } from './Alerts';
 import { createApi, messageOf } from './api';
 import { currentToken } from './auth';
+import { Landing } from './Landing';
 import { Login } from './Login';
 import { Logo } from './Logo';
 import { People } from './People';
@@ -68,6 +69,8 @@ export function App() {
   const setToken = useCallback((t: string | null) => {
     tokenRef.current = t;
     setTokenState(t);
+    // Logged in from the login form: open Overview, so the address and the tab bar match.
+    if (t && window.location.hash === '#/login') window.location.hash = '#/overview';
   }, []);
 
   const signOut = useCallback(() => {
@@ -81,22 +84,24 @@ export function App() {
     api
       .get<PublicConfig>('/public-config')
       .then(async (c) => {
-        setConfig(c);
+        // Show nothing until we know about a saved session, so a logged-in user never sees the landing page flash.
         if (!c.devMode && c.supabaseUrl) {
           try {
             supabase.current = createClient(c.supabaseUrl, c.supabaseAnonKey);
             const { data } = await supabase.current.auth.getSession();
             if (data.session) setToken(data.session.access_token);
           } catch {
-            // no saved session: show the login form
+            // no saved session: show the landing page
           }
         }
+        setConfig(c);
       })
       .catch((e) => setLoadError(messageOf(e)));
   }, [api, setToken]);
 
   if (loadError) return <p role="alert" className="error pad">{loadError}</p>;
   if (!config) return <p className="pad muted">Loading…</p>;
+  if (!token && hash !== '#/login') return <Landing />;
   if (!token) return <Login config={config} onToken={setToken} supabase={supabase.current ?? undefined} />;
 
   const personMatch = /^#\/people\/(.+)$/.exec(hash);

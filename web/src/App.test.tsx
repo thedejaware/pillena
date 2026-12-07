@@ -22,6 +22,9 @@ function mockFetch(config: object) {
 }
 
 describe('login in dev mode', () => {
+  beforeEach(() => {
+    window.location.hash = '#/login';
+  });
   it('shows a dev sign-in button, then the Overview screen using token "dev"', async () => {
     const f = mockFetch({ devMode: true, supabaseUrl: '', supabaseAnonKey: '', botUsername: 'b' });
     render(<App />);
@@ -46,19 +49,28 @@ describe('login in dev mode', () => {
     window.location.hash = '#/today';
     mockFetch({ devMode: true, supabaseUrl: '', supabaseAnonKey: '', botUsername: 'b' });
     render(<App />);
-    await userEvent.setup().click(await screen.findByRole('button', { name: 'Sign in (dev mode)' }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('link', { name: 'Log in' }));
+    await user.click(await screen.findByRole('button', { name: 'Sign in (dev mode)' }));
     expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Main' });
     expect(within(nav).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
   });
-  it('signs out from Settings back to the login screen', async () => {
+  it('signs out from Settings back to the landing page', async () => {
     mockFetch({ devMode: true, supabaseUrl: '', supabaseAnonKey: '', botUsername: 'b' });
     render(<App />);
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Sign in (dev mode)' }));
     await user.click(await screen.findByRole('link', { name: 'Settings' }));
     await user.click(await screen.findByRole('button', { name: 'Sign out' }));
-    expect(await screen.findByRole('button', { name: 'Sign in (dev mode)' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: "Medicine reminders that don't give up." })).toBeInTheDocument();
+  });
+  it('after logging in from #/login the address becomes #/overview', async () => {
+    mockFetch({ devMode: true, supabaseUrl: '', supabaseAnonKey: '', botUsername: 'b' });
+    render(<App />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Sign in (dev mode)' }));
+    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/overview');
   });
   it('shows email and code login when not in dev mode', async () => {
     mockFetch({ devMode: false, supabaseUrl: 'https://x.supabase.co', supabaseAnonKey: 'anon', botUsername: 'b' });
@@ -86,5 +98,21 @@ describe('login in dev mode', () => {
     expect(await screen.findByText('No doses on this day.')).toBeInTheDocument();
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     expect(screen.getByRole('main')).toHaveAttribute('aria-busy', 'false');
+  });
+});
+
+describe('landing page', () => {
+  const cfg = { devMode: false, supabaseUrl: 'https://x.supabase.co', supabaseAnonKey: 'anon', botUsername: 'b' };
+  it('shows the landing page to a logged-out visitor', async () => {
+    mockFetch(cfg);
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: "Medicine reminders that don't give up." })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Email')).toBeNull();
+  });
+  it('Log in on the landing page opens the email form', async () => {
+    mockFetch(cfg);
+    render(<App />);
+    await userEvent.setup().click(await screen.findByRole('link', { name: 'Log in' }));
+    expect(await screen.findByLabelText('Email')).toBeInTheDocument();
   });
 });

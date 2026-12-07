@@ -21,7 +21,9 @@ export function Login({ config, onToken, supabase }: Props) {
     return (
       <main className="login stack">
         <h1 className="login-logo">
-          <Logo height={56} />
+          <a href="#/">
+            <Logo height={56} />
+          </a>
         </h1>
         <button type="button" onClick={() => onToken('dev')}>
           Sign in (dev mode)
@@ -52,7 +54,9 @@ export function Login({ config, onToken, supabase }: Props) {
   return (
     <main className="login stack">
       <h1 className="login-logo">
-          <Logo height={56} />
+          <a href="#/">
+            <Logo height={56} />
+          </a>
         </h1>
       <form
         className="stack"
