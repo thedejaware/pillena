@@ -71,3 +71,4 @@ Builder calls (mine):
 - Two columns from 1024px wide; one column on phones.
 
 Demo card (Mehmet, 2026-12-07, after v2 went live): keep the demo exactly as in his design image: its green card, green Taken, grey Later, brown call pill, red alert, monospace times; texts "Reminder: did you take your blue pill? …" and "Your phone (Caregiver alert)". The rest of the page keeps our colours.
+Demo card colours, later the same day: Mehmet disliked the green and the earlier peach. From 4 options (Berry screen, Clean white, Plum mist, Oat and ink) he chose **Clean white**: white card on the paper page, paper-coloured messages, berry Taken and call pill, red alert.

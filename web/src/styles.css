@@ -1204,40 +1204,37 @@ article.lp-msg-alert {
   white-space: normal;
 }
 
-/* Demo card: the look of Mehmet's design image (2026-12-07). Its green palette is used only inside this card. */
+/* Demo card: Mehmet's image layout in option B "Clean white" (chosen 2026-12-07): white card on the paper page, berry buttons. */
 .lp-demo {
-  --demo-green: #11562a;
-  --demo-tint: #eaf3e7;
-  --demo-line: #dce5d9;
+  --demo-line: var(--line);
   --demo-ink: #1b1c1a;
-  --demo-muted: #404940;
   gap: 12px;
   padding: 24px;
   color: var(--demo-ink);
-  background: var(--demo-tint);
+  background: #fffdfb;
   border-color: var(--demo-line);
 }
 .lp-demo .lp-demo-head {
   border-bottom-color: var(--demo-line);
 }
 .lp-demo .lp-demo-head > span {
-  color: #151e16;
+  color: var(--text);
   font-weight: 500;
 }
 .lp-demo .lp-demo-head .icon,
 .lp-demo button.lp-link-btn {
-  color: var(--demo-green);
+  color: var(--brand);
 }
 .lp-demo .lp-who {
   font-size: 0.8rem;
   font-weight: 400;
-  color: var(--demo-muted);
+  color: var(--muted);
 }
 .lp-demo .lp-time {
   font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 0.75rem;
   font-weight: 500;
-  color: var(--demo-muted);
+  color: var(--muted);
 }
 .lp-demo .lp-msg {
   gap: 16px;
@@ -1245,53 +1242,50 @@ article.lp-msg-alert {
   font-size: 0.95rem;
   line-height: 1.55;
   color: var(--demo-ink);
-  background: #fff;
-  border-color: var(--demo-line);
+  background: var(--paper);
+  border-color: #f1e4da;
   border-radius: 12px;
 }
 .lp-demo .lp-msg-buttons button {
   border-radius: 8px;
-  font-weight: 500;
 }
 .lp-demo button.lp-taken {
-  color: #0a381a;
-  background: #dcefe0;
-  border-color: #dcefe0;
+  color: #fff;
+  background: var(--brand);
+  border-color: var(--brand);
 }
 .lp-demo button.lp-later {
-  color: var(--demo-ink);
-  background: #f4f4f0;
-  border-color: var(--demo-line);
+  color: var(--brand);
+  background: #fffdfb;
+  border-color: var(--line-strong);
 }
 @media (hover: hover) {
   .lp-demo button.lp-taken:hover {
     color: #fff;
-    background: var(--demo-green);
+    background: var(--brand-dark);
   }
   .lp-demo button.lp-later:hover {
-    background: #efeeea;
+    background: var(--tint);
   }
 }
-.lp-demo .lp-reply {
-  color: var(--demo-ink);
-  background: #f4f4f0;
-}
+.lp-demo .lp-reply,
 .lp-demo .lp-reply-ok {
-  color: #0a381a;
-  background: #dcefe0;
+  color: var(--brand);
+  background: #fffdfb;
+  border: 1px solid var(--line);
 }
 .lp-demo .lp-call {
   font-weight: 500;
-  background: #99462a;
+  background: var(--brand);
 }
 .lp-demo .lp-call .lp-time {
   color: #fff;
 }
 .lp-demo article.lp-msg-alert {
-  color: #93000a;
-  background: #ffdad6;
-  border-color: rgba(186, 26, 26, 0.2);
+  color: var(--bad);
+  background: #fbe4df;
+  border-color: #f0c9c1;
 }
 .lp-demo .lp-msg-alert .lp-time {
-  color: #93000a;
+  color: var(--bad);
 }
