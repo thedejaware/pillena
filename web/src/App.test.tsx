@@ -64,6 +64,7 @@ describe('login in dev mode', () => {
     await user.click(await screen.findByRole('link', { name: 'Settings' }));
     await user.click(await screen.findByRole('button', { name: 'Sign out' }));
     expect(await screen.findByRole('heading', { name: "Medicine reminders that don't give up." })).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/');
   });
   it('after logging in from #/login the address becomes #/overview', async () => {
     mockFetch({ devMode: true, supabaseUrl: '', supabaseAnonKey: '', botUsername: 'b' });
@@ -114,5 +115,15 @@ describe('landing page', () => {
     render(<App />);
     await userEvent.setup().click(await screen.findByRole('link', { name: 'Log in' }));
     expect(await screen.findByLabelText('Email')).toBeInTheDocument();
+  });
+  it('a page link opened while logged out opens that page after login', async () => {
+    window.location.hash = '#/alerts';
+    mockFetch({ devMode: true, supabaseUrl: '', supabaseAnonKey: '', botUsername: 'b' });
+    render(<App />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('link', { name: 'Log in' }));
+    await user.click(await screen.findByRole('button', { name: 'Sign in (dev mode)' }));
+    expect(await screen.findByRole('heading', { name: 'Alerts' })).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/alerts');
   });
 });

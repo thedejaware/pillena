@@ -96,6 +96,11 @@ strong {
   margin: 0 0 8px;
   line-height: 0;
 }
+/* The focus ring goes around the logo, not a thin text line. */
+.login-logo a {
+  display: inline-block;
+  border-radius: var(--radius);
+}
 .tabbar {
   position: fixed;
   left: 0;
@@ -643,7 +648,8 @@ button.key-item[aria-pressed='true'] {
 .landing-top a {
   font-weight: 600;
   text-decoration: none;
-  padding: 8px 0 8px 12px;
+  /* 44px tall tap target */
+  padding: 12px 0 12px 12px;
 }
 .landing h1 {
   font-size: 2.4rem;
@@ -659,8 +665,10 @@ button.key-item[aria-pressed='true'] {
   width: 100%;
   margin-top: 20px;
 }
-.landing-signup:disabled {
+.landing-signup[aria-disabled='true'] {
   opacity: 0.6;
+  cursor: not-allowed;
+  background: var(--brand);
 }
 .landing-note {
   text-align: center;
@@ -719,7 +727,7 @@ button.key-item[aria-pressed='true'] {
   display: block;
   text-align: right;
   font-size: 0.65rem;
-  color: #9aa294;
+  color: #6f7869;
   margin-top: 2px;
 }
 .tg-buttons {

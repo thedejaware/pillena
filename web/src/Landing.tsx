@@ -20,7 +20,7 @@ export function Landing() {
         <p className="tg-bubble">
           Hi Sena, it's Pillena. Did you take your <b>blue pill</b>?<span className="tg-time">09:00</span>
         </p>
-        <div className="tg-buttons" aria-hidden="true">
+        <div className="tg-buttons" role="group" aria-label="Buttons on the message">
           <span>Taken ✅</span>
           <span>Later ⏰</span>
         </div>
@@ -36,10 +36,13 @@ export function Landing() {
         </p>
       </div>
 
-      <button type="button" className="landing-signup" disabled>
+      {/* aria-disabled, not disabled: keyboard users can still reach it and hear "Coming soon". Phase 1 makes it a link. */}
+      <button type="button" className="landing-signup" aria-disabled="true" aria-describedby="signup-note">
         Sign up
       </button>
-      <p className="landing-note">Free for Telegram reminders. Coming soon.</p>
+      <p id="signup-note" className="landing-note">
+        Free for Telegram reminders. Coming soon.
+      </p>
 
       <section className="landing-who">
         <h2>For anyone who looks after someone's medicine</h2>

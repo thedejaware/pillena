@@ -12,6 +12,14 @@ import { Settings } from './Settings';
 import { Today } from './Today';
 import type { PublicConfig } from './types';
 
+/** How long a returning visitor waits for the saved-login check before the landing page shows. */
+export const SESSION_WAIT_MS = 4000;
+
+/** An app page someone can open by link, e.g. #/alerts. Not the landing page or the login form. */
+function isAppPage(hash: string): boolean {
+  return hash.startsWith('#/') && hash !== '#/' && hash !== '#/login';
+}
+
 function useHash(): string {
   const [hash, setHash] = useState(window.location.hash || '#/overview');
   useEffect(() => {
@@ -66,19 +74,38 @@ export function App() {
   const [running, setRunning] = useState(0);
   const hash = useHash();
 
+  // The page to open after logging in: a page link opened while logged out, else Overview.
+  const afterLogin = useRef(isAppPage(window.location.hash) ? window.location.hash : '#/overview');
+
   const setToken = useCallback((t: string | null) => {
     tokenRef.current = t;
     setTokenState(t);
-    // Logged in from the login form: open Overview, so the address and the tab bar match.
-    if (t && window.location.hash === '#/login') window.location.hash = '#/overview';
+    // Logged in from the login form: open the page they came for, so the address and the tab bar match.
+    if (t && window.location.hash === '#/login') {
+      window.location.hash = afterLogin.current;
+      afterLogin.current = '#/overview';
+    }
   }, []);
 
-  const signOut = useCallback(() => {
+  const endSession = useCallback(() => {
     void supabase.current?.auth.signOut().catch(() => {});
     setToken(null);
   }, [setToken]);
 
-  const api = useMemo(() => createApi({ getToken: () => currentToken(supabase.current, tokenRef.current), onUnauthorized: signOut, onBusyChange: setRunning }), [signOut]);
+  /** Sign out button: back to the landing page. */
+  const signOut = useCallback(() => {
+    endSession();
+    window.location.hash = '#/';
+  }, [endSession]);
+
+  /** Login expired (401): straight to the login form, and back to this page after logging in. */
+  const loginExpired = useCallback(() => {
+    if (isAppPage(window.location.hash)) afterLogin.current = window.location.hash;
+    endSession();
+    window.location.hash = '#/login';
+  }, [endSession]);
+
+  const api = useMemo(() => createApi({ getToken: () => currentToken(supabase.current, tokenRef.current), onUnauthorized: loginExpired, onBusyChange: setRunning }), [loginExpired]);
 
   useEffect(() => {
     api
@@ -88,10 +115,18 @@ export function App() {
         if (!c.devMode && c.supabaseUrl) {
           try {
             supabase.current = createClient(c.supabaseUrl, c.supabaseAnonKey);
-            const { data } = await supabase.current.auth.getSession();
-            if (data.session) setToken(data.session.access_token);
+            const check = supabase.current.auth
+              .getSession()
+              .then(({ data }) => {
+                if (data.session) setToken(data.session.access_token);
+              })
+              .catch(() => {
+                // no saved session: show the landing page
+              });
+            // A slow network must not leave "Loading…" for long. A session that comes later still opens the app.
+            await Promise.race([check, new Promise((r) => setTimeout(r, SESSION_WAIT_MS))]);
           } catch {
-            // no saved session: show the landing page
+            // no Supabase client: show the landing page
           }
         }
         setConfig(c);
