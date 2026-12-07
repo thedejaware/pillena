@@ -8,6 +8,8 @@ import { Landing } from './Landing';
 afterEach(cleanup);
 
 const ALERT = 'Sena has not confirmed blue pill (due 09:00). Reason: no answer to the messages and the call.';
+/** Text split by <strong> tags still matches as one sentence. */
+const whole = (text: string) => (_: string, el: Element | null) => el?.tagName === 'P' && el.textContent === text;
 
 describe('Landing (version 2, Mehmet design)', () => {
   it('shows our logo, the title, subtitle and Log in links to the login form', () => {
@@ -48,9 +50,10 @@ describe('Landing (version 2, Mehmet design)', () => {
     render(<Landing />);
     const demo = screen.getByRole('region', { name: 'Example: one missed dose' });
     expect(within(demo).getByText(/Hi Sena, it's Pillena\. Did you take your/)).toBeInTheDocument();
-    expect(within(demo).getByText(/Reminder: did you have a chance to take your/)).toBeInTheDocument();
+    expect(within(demo).getByText(whole('Reminder: did you take your blue pill? If not, Pillena will call you soon.'))).toBeInTheDocument();
+    expect(within(demo).getByText('Your phone (Caregiver alert)')).toBeInTheDocument();
     expect(within(demo).getByText(/Pillena is calling/)).toBeInTheDocument();
-    expect(within(demo).getByText(ALERT)).toBeInTheDocument();
+    expect(within(demo).getByText(whole(ALERT))).toBeInTheDocument();
   });
 
   it('Taken in the demo stops the flow; Reset brings it back', async () => {
@@ -58,9 +61,9 @@ describe('Landing (version 2, Mehmet design)', () => {
     render(<Landing />);
     await user.click(screen.getByRole('button', { name: 'Taken' }));
     expect(screen.getByText('✅ Taken at 09:02: blue pill.')).toBeInTheDocument();
-    expect(screen.queryByText(ALERT)).toBeNull();
+    expect(screen.queryByText(whole(ALERT))).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Reset' }));
-    expect(screen.getByText(ALERT)).toBeInTheDocument();
+    expect(screen.getByText(whole(ALERT))).toBeInTheDocument();
     expect(screen.queryByText('✅ Taken at 09:02: blue pill.')).toBeNull();
   });
 
@@ -69,7 +72,7 @@ describe('Landing (version 2, Mehmet design)', () => {
     render(<Landing />);
     await user.click(screen.getByRole('button', { name: 'Later' }));
     expect(screen.getByText("OK. I'll remind you again in 20 minutes.")).toBeInTheDocument();
-    expect(screen.getByText(ALERT)).toBeInTheDocument();
+    expect(screen.getByText(whole(ALERT))).toBeInTheDocument();
   });
 
   it('has the how-it-works, caregivers and closing sections and the footer line', () => {

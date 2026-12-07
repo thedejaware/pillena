@@ -69,3 +69,5 @@ Builder calls (mine):
 - The chat demo is interactive as in the design (Taken hides the call and alert; Reset brings them back). The replies use the real bot texts: Taken → "✅ Taken at 09:02: blue pill."; Later → "OK. I'll remind you again in 20 minutes."
 - "How it works" and "For caregivers" scroll to their section without changing the address.
 - Two columns from 1024px wide; one column on phones.
+
+Demo card (Mehmet, 2026-12-07, after v2 went live): keep the demo exactly as in his design image: its green card, green Taken, grey Later, brown call pill, red alert, monospace times; texts "Reminder: did you take your blue pill? …" and "Your phone (Caregiver alert)". The rest of the page keeps our colours.

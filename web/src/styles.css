@@ -1203,3 +1203,95 @@ article.lp-msg-alert {
 .lp-schedule-who .lp-time {
   white-space: normal;
 }
+
+/* Demo card: the look of Mehmet's design image (2026-12-07). Its green palette is used only inside this card. */
+.lp-demo {
+  --demo-green: #11562a;
+  --demo-tint: #eaf3e7;
+  --demo-line: #dce5d9;
+  --demo-ink: #1b1c1a;
+  --demo-muted: #404940;
+  gap: 12px;
+  padding: 24px;
+  color: var(--demo-ink);
+  background: var(--demo-tint);
+  border-color: var(--demo-line);
+}
+.lp-demo .lp-demo-head {
+  border-bottom-color: var(--demo-line);
+}
+.lp-demo .lp-demo-head > span {
+  color: #151e16;
+  font-weight: 500;
+}
+.lp-demo .lp-demo-head .icon,
+.lp-demo button.lp-link-btn {
+  color: var(--demo-green);
+}
+.lp-demo .lp-who {
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--demo-muted);
+}
+.lp-demo .lp-time {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--demo-muted);
+}
+.lp-demo .lp-msg {
+  gap: 16px;
+  padding: 16px;
+  font-size: 0.95rem;
+  line-height: 1.55;
+  color: var(--demo-ink);
+  background: #fff;
+  border-color: var(--demo-line);
+  border-radius: 12px;
+}
+.lp-demo .lp-msg-buttons button {
+  border-radius: 8px;
+  font-weight: 500;
+}
+.lp-demo button.lp-taken {
+  color: #0a381a;
+  background: #dcefe0;
+  border-color: #dcefe0;
+}
+.lp-demo button.lp-later {
+  color: var(--demo-ink);
+  background: #f4f4f0;
+  border-color: var(--demo-line);
+}
+@media (hover: hover) {
+  .lp-demo button.lp-taken:hover {
+    color: #fff;
+    background: var(--demo-green);
+  }
+  .lp-demo button.lp-later:hover {
+    background: #efeeea;
+  }
+}
+.lp-demo .lp-reply {
+  color: var(--demo-ink);
+  background: #f4f4f0;
+}
+.lp-demo .lp-reply-ok {
+  color: #0a381a;
+  background: #dcefe0;
+}
+.lp-demo .lp-call {
+  font-weight: 500;
+  background: #99462a;
+}
+.lp-demo .lp-call .lp-time {
+  color: #fff;
+}
+.lp-demo article.lp-msg-alert {
+  color: #93000a;
+  background: #ffdad6;
+  border-color: rgba(186, 26, 26, 0.2);
+}
+.lp-demo .lp-msg-alert .lp-time {
+  color: #93000a;
+}

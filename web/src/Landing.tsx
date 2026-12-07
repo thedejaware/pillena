@@ -1,5 +1,6 @@
 /**
  * The page logged-out visitors see at pillena.com.
+ * The demo card keeps the look of Mehmet's design image (green card, its own colours), 2026-12-07.
  * Version 2: Mehmet's own design, in our logo, colours and fonts (docs/superpowers/specs/2026-12-07-landing-page-design.md).
  * The demo copies the real bot texts in src/domain/messages.ts. Only true claims: sign-up is not built yet (Phase 1).
  */
@@ -60,6 +61,12 @@ const PATHS = {
     </>
   ),
   heart: <path d="M19.5 12.572L12 20l-7.5-7.428A5 5 0 1 1 12 6.006a5 5 0 1 1 7.5 6.572" />,
+  messages: (
+    <>
+      <path d="M21 14l-3-3h-7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v10" />
+      <path d="M14 15v2a1 1 0 0 1-1 1H6l-3 3V11a1 1 0 0 1 1-1h2" />
+    </>
+  ),
 };
 
 function Icon({ name, size = 20 }: { name: keyof typeof PATHS; size?: number }) {
@@ -94,7 +101,7 @@ function Demo() {
     <section className="lp-demo" aria-label="Example: one missed dose">
       <div className="lp-demo-head">
         <span>
-          <Icon name="chat" /> Live escalation preview
+          <Icon name="messages" /> Live escalation preview
         </span>
         {state !== 'open' && (
           <button type="button" className="lp-link-btn" onClick={() => setState('open')}>
@@ -139,7 +146,7 @@ function Demo() {
         <>
           <article className="lp-msg lp-msg-row">
             <p>
-              Reminder: did you have a chance to take your <strong>blue pill</strong>? If not, Pillena will call you soon.
+              Reminder: did you take your <strong>blue pill</strong>? If not, Pillena will call you soon.
             </p>
             <span className="lp-time">09:40</span>
           </article>
@@ -147,12 +154,14 @@ function Demo() {
             <Icon name="phone" size={18} /> Pillena is calling… <span className="lp-time">10:00</span>
           </p>
           <div className="lp-who">
-            <span>Your phone (carer alert)</span>
+            <span>Your phone (Caregiver alert)</span>
             <span className="lp-time">10:20</span>
           </div>
           <article className="lp-msg lp-msg-alert">
             <Icon name="alert" />
-            <p>Sena has not confirmed blue pill (due 09:00). Reason: no answer to the messages and the call.</p>
+            <p>
+              Sena has not confirmed <strong>blue pill</strong> (due 09:00). Reason: no answer to the messages and the call.
+            </p>
             <span className="lp-time">10:20</span>
           </article>
         </>
