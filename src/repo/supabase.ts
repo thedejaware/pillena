@@ -21,6 +21,7 @@ import type {
   ScheduleContext,
   SchedulePatch,
   ScheduleRow,
+  Signup,
 } from '../types.js';
 import {
   alertContactFromRow,
@@ -106,6 +107,22 @@ export class SupabaseRepo implements Repo {
     const r = await this.one(this.db.from('alert_contacts').insert({ name: input.name }).select().single(), 'createAlertContact');
     return alertContactFromRow(r!);
   }
+
+  // ----- sign-ups -----
+  async addSignup(email: string, at: Date): Promise<boolean> {
+    const rows = await this.many(
+      this.db.from('signups').upsert({ email: email.toLowerCase(), created_at: at.toISOString() }, { onConflict: 'email', ignoreDuplicates: true }).select('email'),
+      'addSignup',
+    );
+    return rows.length > 0;
+  }
+  async listSignups(): Promise<Signup[]> {
+    return (await this.many(this.db.from('signups').select('email, created_at').order('created_at'), 'listSignups')).map((r) => ({
+      email: String(r.email),
+      createdAt: new Date(String(r.created_at)),
+    }));
+  }
+
   async deleteAlertContact(id: string): Promise<void> {
     const { error } = await this.db.from('alert_contacts').delete().eq('id', id);
     check(error, 'deleteAlertContact');

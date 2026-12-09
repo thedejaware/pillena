@@ -8,6 +8,7 @@ import { localTime } from '../domain/messages.js';
 import { DAILY, validateDayRule, type DayRule } from '../domain/days.js';
 import { dosesOnDay } from '../engine/generate.js';
 import type { Deps, LadderConfig, NewDose, Schedule } from '../types.js';
+import { registerSignupRoute } from './signups.js';
 
 export interface AdminHooks {
   onScheduleChanged(scheduleId: string): Promise<void>;
@@ -117,6 +118,9 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
       botUsername: config.telegramBotUsername,
     }),
   );
+
+  // The public sign-up box (waiting list). No login needed.
+  registerSignupRoute(app, deps);
 
   // Everything below needs the admin.
   app.use('*', async (c, next) => {

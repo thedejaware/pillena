@@ -22,16 +22,15 @@ describe('Landing (version 2, Mehmet design)', () => {
     for (const l of logins) expect(l).toHaveAttribute('href', '#/login');
   });
 
-  it('every sign-up button is shown but cannot be pressed yet, and says Coming soon', () => {
+  it('every sign-up button opens the sign-up page', () => {
     render(<Landing />);
-    const names = ['Sign up', 'Start free reminders', 'Set up a reminder', 'Sign up free'];
-    for (const name of names) {
-      const buttons = screen.getAllByRole('button', { name });
-      for (const b of buttons) {
-        expect(b).toHaveAttribute('aria-disabled', 'true');
-        expect(b).toHaveAccessibleDescription('Free for Telegram reminders. Coming soon.');
-      }
+    for (const name of ['Sign up', 'Start free reminders', 'Set up a reminder', 'Sign up free']) {
+      const links = screen.getAllByRole('link', { name });
+      expect(links.length).toBeGreaterThan(0);
+      for (const l of links) expect(l).toHaveAttribute('href', '#/signup');
     }
+    expect(screen.queryByText(/coming soon/i)).toBeNull();
+    expect(screen.getByText("Free for Telegram reminders. Join the list and we'll let you in soon.")).toBeInTheDocument();
   });
 
   it('only says true things', () => {

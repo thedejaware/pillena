@@ -22,6 +22,7 @@ import type {
   ScheduleContext,
   SchedulePatch,
   ScheduleRow,
+  Signup,
 } from '../types.js';
 
 interface LinkToken {
@@ -93,6 +94,18 @@ export class MemoryRepo implements Repo {
   }
   async deleteAlertContact(id: string) {
     this.alertContacts.delete(id);
+  }
+
+  // ----- sign-ups -----
+  private signups = new Map<string, Signup>();
+  async addSignup(email: string, at: Date) {
+    const key = email.toLowerCase();
+    if (this.signups.has(key)) return false;
+    this.signups.set(key, { email: key, createdAt: new Date(at) });
+    return true;
+  }
+  async listSignups() {
+    return [...this.signups.values()].map((s) => ({ ...s, createdAt: new Date(s.createdAt) }));
   }
 
   // ----- linking -----

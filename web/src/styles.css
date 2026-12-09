@@ -1289,3 +1289,27 @@ article.lp-msg-alert {
 .lp-demo .lp-msg-alert .lp-time {
   color: var(--bad);
 }
+
+/* Sign-up page (#/signup, waiting list, 2026-12-10). Same frame as the login page. */
+.signup .signup-title {
+  font-size: 2rem;
+}
+.signup h2 {
+  font-family: var(--serif);
+  font-weight: 500;
+  color: var(--brand);
+  font-size: 1.8rem;
+  margin: 0;
+}
+.signup-privacy {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+/* The bot trap: off screen, not just invisible, so people and screen readers never meet it. */
+.signup-trap {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}

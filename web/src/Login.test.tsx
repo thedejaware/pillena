@@ -79,4 +79,12 @@ describe('Login', () => {
     render(<Login config={cfg} onToken={vi.fn()} supabase={fakeSupabase() as never} />);
     expect(screen.getByRole('link', { name: 'Pillena' })).toHaveAttribute('href', '#/');
   });
+  it('with an email from the sign-up page, sends the code at once and asks for it', async () => {
+    const sb = fakeSupabase();
+    render(<Login config={cfg} onToken={vi.fn()} supabase={sb as never} initialEmail="me@example.com" />);
+    expect(await screen.findByLabelText('Code from the email')).toBeInTheDocument();
+    expect(sb.auth.signInWithOtp).toHaveBeenCalledTimes(1);
+    expect(sb.auth.signInWithOtp).toHaveBeenCalledWith({ email: 'me@example.com', options: { shouldCreateUser: false } });
+    expect(screen.getByLabelText('Email')).toHaveValue('me@example.com');
+  });
 });

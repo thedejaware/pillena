@@ -126,4 +126,19 @@ describe('landing page', () => {
     expect(await screen.findByRole('heading', { name: 'Alerts' })).toBeInTheDocument();
     expect(window.location.hash).toBe('#/alerts');
   });
+  it('a sign-up link opens the sign-up page; your own email goes on to the login form', async () => {
+    window.location.hash = '#/signup';
+    const f = vi.fn(async (url: string) => {
+      if (url === '/api/public-config') return new Response(JSON.stringify({ devMode: true, supabaseUrl: '', supabaseAnonKey: '', botUsername: 'b' }));
+      if (url === '/api/signups') return new Response(JSON.stringify({ status: 'login' }));
+      return new Response(JSON.stringify([]));
+    });
+    vi.stubGlobal('fetch', f);
+    render(<App />);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('Email address'), 'admin@example.com');
+    await user.click(screen.getByRole('button', { name: 'Sign up' }));
+    expect(await screen.findByRole('button', { name: 'Sign in (dev mode)' })).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/login');
+  });
 });

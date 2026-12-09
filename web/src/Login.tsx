@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Logo } from './Logo';
 import type { PublicConfig } from './types';
 
@@ -7,15 +7,25 @@ interface Props {
   config: PublicConfig;
   onToken(token: string): void;
   supabase?: Pick<SupabaseClient, 'auth'>;
+  /** From the sign-up page: Mehmet's email. The code is sent at once. */
+  initialEmail?: string;
 }
 
-export function Login({ config, onToken, supabase }: Props) {
-  const [email, setEmail] = useState('');
+export function Login({ config, onToken, supabase, initialEmail }: Props) {
+  const [email, setEmail] = useState(initialEmail ?? '');
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const client = useMemo(() => supabase ?? (config.devMode ? null : createClient(config.supabaseUrl, config.supabaseAnonKey)), [supabase, config]);
+
+  // Send the code once for an email that came from the sign-up page (StrictMode runs effects twice).
+  const autoSent = useRef(false);
+  useEffect(() => {
+    if (!initialEmail || config.devMode || autoSent.current) return;
+    autoSent.current = true;
+    void sendCode();
+  }, []);
 
   if (config.devMode) {
     return (

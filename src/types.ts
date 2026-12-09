@@ -132,6 +132,12 @@ export interface ScheduleContext {
 // ---------- Ports ----------
 
 /** All storage. Implemented by repo/memory.ts (tests, dev mode) and repo/supabase.ts (production). */
+/** One email from the public sign-up box. */
+export interface Signup {
+  email: string;
+  createdAt: Date;
+}
+
 export interface Repo {
   // people
   listPeople(): Promise<Person[]>;
@@ -144,6 +150,11 @@ export interface Repo {
   listAlertContacts(): Promise<AlertContact[]>;
   createAlertContact(input: { name: string }): Promise<AlertContact>;
   deleteAlertContact(id: string): Promise<void>;
+
+  // sign-ups: the public waiting list on pillena.com (email only, no account yet)
+  /** Saves a lowercased email. true if it is new, false if it was already on the list. */
+  addSignup(email: string, at: Date): Promise<boolean>;
+  listSignups(): Promise<Signup[]>;
 
   // Telegram linking with one-time codes (t.me/<bot>?start=<token>)
   setLinkToken(target: { kind: 'person' | 'alert_contact'; id: string }, token: string, expiresAt: Date): Promise<void>;

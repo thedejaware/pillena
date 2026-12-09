@@ -5,6 +5,7 @@ import { createApi, messageOf } from './api';
 import { currentToken } from './auth';
 import { Landing } from './Landing';
 import { Login } from './Login';
+import { SignUp } from './SignUp';
 import { Logo } from './Logo';
 import { People } from './People';
 import { PersonDetail } from './PersonDetail';
@@ -17,7 +18,7 @@ export const SESSION_WAIT_MS = 4000;
 
 /** An app page someone can open by link, e.g. #/alerts. Not the landing page or the login form. */
 function isAppPage(hash: string): boolean {
-  return hash.startsWith('#/') && hash !== '#/' && hash !== '#/login';
+  return hash.startsWith('#/') && hash !== '#/' && hash !== '#/login' && hash !== '#/signup';
 }
 
 function useHash(): string {
@@ -73,6 +74,8 @@ export function App() {
   const supabase = useRef<SupabaseClient | null>(null);
   const [running, setRunning] = useState(0);
   const hash = useHash();
+  // Mehmet's email from the sign-up page, for the login form.
+  const [loginEmail, setLoginEmail] = useState<string | undefined>(undefined);
 
   // The page to open after logging in: a page link opened while logged out, else Overview.
   const afterLogin = useRef(isAppPage(window.location.hash) ? window.location.hash : '#/overview');
@@ -136,8 +139,19 @@ export function App() {
 
   if (loadError) return <p role="alert" className="error pad">{loadError}</p>;
   if (!config) return <p className="pad muted">Loading…</p>;
+  if (!token && hash === '#/signup') {
+    return (
+      <SignUp
+        api={api}
+        onLogin={(email) => {
+          setLoginEmail(email);
+          window.location.hash = '#/login';
+        }}
+      />
+    );
+  }
   if (!token && hash !== '#/login') return <Landing />;
-  if (!token) return <Login config={config} onToken={setToken} supabase={supabase.current ?? undefined} />;
+  if (!token) return <Login config={config} onToken={setToken} supabase={supabase.current ?? undefined} initialEmail={loginEmail} />;
 
   const personMatch = /^#\/people\/(.+)$/.exec(hash);
   let screen;

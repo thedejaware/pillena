@@ -93,6 +93,18 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
       });
     });
 
+    describe('sign-ups (waiting list)', () => {
+      it('adds an email once and lists it', async () => {
+        const email = `contract-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`;
+        const at = new Date('2026-12-10T08:00:00Z');
+        expect(await repo.addSignup(email, at)).toBe(true);
+        expect(await repo.addSignup(email, at)).toBe(false);
+        const found = (await repo.listSignups()).filter((s) => s.email === email);
+        expect(found).toHaveLength(1);
+        expect(found[0]!.createdAt).toBeInstanceOf(Date);
+      });
+    });
+
     describe('alert contacts and linking', () => {
       it('creates, lists and deletes alert contacts', async () => {
         const a = await repo.createAlertContact({ name: 'Contract Alert' });

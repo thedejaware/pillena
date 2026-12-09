@@ -2,7 +2,7 @@
  * The page logged-out visitors see at pillena.com.
  * The demo card keeps the look of Mehmet's design image (green card, its own colours), 2026-12-07.
  * Version 2: Mehmet's own design, in our logo, colours and fonts (docs/superpowers/specs/2026-12-07-landing-page-design.md).
- * The demo copies the real bot texts in src/domain/messages.ts. Only true claims: sign-up is not built yet (Phase 1).
+ * The demo copies the real bot texts in src/domain/messages.ts. Sign-up buttons open #/signup (a waiting list for now).
  */
 import { useState, type ReactNode } from 'react';
 import { Logo } from './Logo';
@@ -77,14 +77,12 @@ function Icon({ name, size = 20 }: { name: keyof typeof PATHS; size?: number }) 
   );
 }
 
-const NOTE_ID = 'signup-note';
-
-/** A sign-up button that cannot be pressed until Phase 1. aria-disabled keeps it reachable by keyboard. */
+/** A sign-up button: opens the sign-up page (a waiting list for now). */
 function SignUp({ children }: { children: ReactNode }) {
   return (
-    <button type="button" className="lp-btn lp-primary" aria-disabled="true" aria-describedby={NOTE_ID}>
+    <a href="#/signup" className="lp-btn lp-primary">
       {children}
-    </button>
+    </a>
   );
 }
 
@@ -239,9 +237,7 @@ export function Landing() {
                 See how it works <Icon name="arrowDown" />
               </button>
             </div>
-            <p id={NOTE_ID} className="lp-note">
-              Free for Telegram reminders. Coming soon.
-            </p>
+            <p className="lp-note">Free for Telegram reminders. Join the list and we'll let you in soon.</p>
             <ul className="lp-features">
               <li>
                 <Icon name="clock" /> Your own timezone
@@ -314,7 +310,7 @@ export function Landing() {
           <div className="lp-closing">
             <div>
               <h2>Never wonder if they remembered today's dose.</h2>
-              <p>Free for Telegram reminders. Sign-up is coming soon.</p>
+              <p>Free for Telegram reminders. Join the list today.</p>
             </div>
             <SignUp>Sign up free</SignUp>
           </div>
