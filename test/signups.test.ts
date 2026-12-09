@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { adminRoutes } from '../src/http/admin.js';
-import { SIGNUP_NOTICES_PER_DAY, SIGNUP_TRIES_PER_HOUR } from '../src/http/signups.js';
+import { SIGNUP_NEW_PER_HOUR, SIGNUP_NOTICES_PER_DAY, SIGNUP_TRIES_PER_HOUR } from '../src/http/signups.js';
 import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, testConfig } from '../src/fakes.js';
 import { MemoryRepo } from '../src/repo/memory.js';
 import type { Deps, Logger } from '../src/types.js';
@@ -40,12 +40,12 @@ async function setup() {
 }
 beforeEach(setup);
 
-/** No Authorization header: the sign-up box is public. */
-const signup = (body: unknown, ip = '1.2.3.4') =>
+/** No Authorization header: the sign-up box is public. Railway sets X-Real-IP to the visitor's address. */
+const signup = (body: unknown, ip = '1.2.3.4', extra: Record<string, string> = {}) =>
   app.request('/signups', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-forwarded-for': `${ip}, 10.0.0.1` },
-    body: JSON.stringify(body),
+    headers: { 'content-type': 'application/json', 'x-real-ip': ip, ...extra },
+    body: typeof body === 'string' ? body : JSON.stringify(body),
   });
 const json = async (r: Response) => (await r.json()) as any;
 
@@ -56,7 +56,8 @@ describe('POST /signups (public waiting list)', () => {
     expect(await json(r)).toEqual({ status: 'listed' });
     expect((await repo.listSignups()).map((s) => s.email)).toEqual(['new.person@example.com']);
     expect(telegram.sent).toHaveLength(1);
-    expect(telegram.sent[0]).toMatchObject({ chatId: MEHMET_CHAT, text: '🆕 New Pillena sign-up: new.person@example.com' });
+    // The email is code, so Telegram shows it as text, not as a link to click.
+    expect(telegram.sent[0]).toMatchObject({ chatId: MEHMET_CHAT, text: '🆕 New Pillena sign-up: <code>new.person@example.com</code>' });
   });
 
   it('the same email twice is saved once and sends one message', async () => {
@@ -119,5 +120,27 @@ describe('POST /signups (public waiting list)', () => {
     await signup({ email: 'secret.person@example.com' });
     expect(logged.length).toBeGreaterThan(0);
     expect(logged.join('\n')).not.toContain('secret.person');
+  });
+
+  it('a faked X-Forwarded-For header does not get around the limit', async () => {
+    for (let i = 0; i < SIGNUP_TRIES_PER_HOUR; i++) await signup({ email: `f${i}@example.com` }, '1.2.3.4', { 'x-forwarded-for': `10.0.0.${i}` });
+    const r = await signup({ email: 'f-late@example.com' }, '1.2.3.4', { 'x-forwarded-for': '10.9.9.9' });
+    expect(r.status).toBe(429);
+  });
+
+  it(`accepts at most ${SIGNUP_NEW_PER_HOUR} new emails an hour from everyone together`, async () => {
+    for (let i = 0; i < SIGNUP_NEW_PER_HOUR; i++) expect((await signup({ email: `g${i}@example.com` }, `8.8.${Math.floor(i / 5)}.${i % 5}`)).status).toBe(200);
+    const r = await signup({ email: 'g-late@example.com' }, '7.7.7.7');
+    expect(r.status).toBe(429);
+    expect((await json(r)).error).toBe('Too many sign-ups right now. Please try again in an hour.');
+    expect(await repo.listSignups()).toHaveLength(SIGNUP_NEW_PER_HOUR);
+    now = new Date(now.getTime() + 61 * 60_000);
+    expect((await signup({ email: 'g-late@example.com' }, '7.7.7.7')).status).toBe(200);
+  });
+
+  it('refuses a body larger than 4 KB', async () => {
+    const r = await signup(JSON.stringify({ email: 'big@example.com', website: '', pad: 'x'.repeat(5000) }));
+    expect(r.status).toBe(413);
+    expect(await repo.listSignups()).toHaveLength(0);
   });
 });
