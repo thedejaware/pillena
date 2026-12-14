@@ -1,6 +1,7 @@
 /** Starts Pillena: HTTP server + every-minute reminder timer. */
 import { serve } from '@hono/node-server';
 import { createClient } from '@supabase/supabase-js';
+import { CALL_TIMEOUT_MS, DATABASE_TIMEOUT_MS, TTS_TIMEOUT_MS, withTimeout } from './net/timeoutFetch.js';
 import { loadEnv } from './env.js';
 import { buildApp } from './server.js';
 import { regenerateSchedule } from './engine/generate.js';
@@ -45,6 +46,7 @@ async function main() {
   } else {
     const supabase = createClient(config.supabaseUrl, secrets.supabaseServiceKey, {
       auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: withTimeout(globalThis.fetch, DATABASE_TIMEOUT_MS) },
     });
     deps = {
       repo: new SupabaseRepo(supabase),
@@ -53,8 +55,13 @@ async function main() {
         apiKey: secrets.elevenLabsApiKey,
         agentId: secrets.elevenLabsAgentId,
         phoneNumberId: secrets.elevenLabsPhoneNumberId,
+        fetch: withTimeout(globalThis.fetch, CALL_TIMEOUT_MS),
       }),
-      tts: new ElevenLabsTts({ apiKey: secrets.elevenLabsApiKey, voiceId: secrets.elevenLabsVoiceId }),
+      tts: new ElevenLabsTts({
+        apiKey: secrets.elevenLabsApiKey,
+        voiceId: secrets.elevenLabsVoiceId,
+        fetch: withTimeout(globalThis.fetch, TTS_TIMEOUT_MS),
+      }),
       auth: SupabaseAuthVerifier.fromKeys(config.supabaseUrl, config.supabaseAnonKey),
       config,
       log,

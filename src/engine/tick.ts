@@ -2,7 +2,8 @@
  * The every-minute job. Looks at all pending doses that are due, decides the next ladder step
  * for each, groups them per person, and sends the Telegram voice notes, starts the call,
  * or marks the dose missed and alerts the contacts.
- * An error never blocks the ladder: the step still counts as sent, so the next step comes on time.
+ * A failed Telegram message is tried again every minute, up to TELEGRAM_MINUTE_TRIES times; then
+ * the step counts as sent, so the call and the alert still come. Other errors never block the ladder.
  */
 import { DateTime } from 'luxon';
 import { groupDueWork, type DueWork, type WorkGroup } from '../domain/group.js';
@@ -38,7 +39,13 @@ interface DoseCtx {
 /** Dose has null for "not set"; the ladder logic wants undefined. Only the fields it reads. */
 const toState = (d: Dose): DoseState => ({ status: d.status, dueAt: d.dueAt, stepIndex: d.stepIndex, lastStepAt: d.lastStepAt });
 
-const errText =(e: unknown): string => (e instanceof Error ? e.message : String(e));
+const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** How many minutes in a row one Telegram message may fail before the ladder moves on. */
+export const TELEGRAM_MINUTE_TRIES = 5;
+
+/** True when trying again cannot help (Telegram said no for good, for example "bot was blocked"). */
+const failsForGood = (e: unknown): boolean => (e as { retryable?: unknown } | null)?.retryable === false;
 
 /** Memoises lookups for one tick (many doses share a schedule, medicine or person). */
 class Cache {
@@ -159,10 +166,35 @@ async function sendTelegram(group: WorkGroup, members: DoseCtx[], deps: Deps): P
     }
     log.info('Reminder sent', { doseIds: group.doseIds, medicines: nicknames, attempt });
   } catch (e) {
-    log.error('Telegram send failed', { personId: person.id, error: errText(e) });
-    for (const { dose } of members) await repo.addEvent({ doseId: dose.id, type: 'error', payload: { step: 'telegram', message: errText(e) } });
+    const message = errText(e);
+    for (const { dose } of members) {
+      await repo.addEvent({ doseId: dose.id, type: 'error', payload: { step: 'telegram', attempt: dose.stepIndex + 1, message } });
+    }
+    // Leave the others as they are: the next tick (one minute later) tries them again.
+    const moveOn = failsForGood(e) ? members : await outOfMinuteTries(members, deps);
+    log.error('Telegram send failed', {
+      personId: person.id,
+      error: message,
+      next: moveOn.length === members.length ? 'next step' : 'try again next minute',
+    });
+    await advanceLadder(moveOn, deps);
+    return;
   }
   await advanceLadder(members, deps);
+}
+
+/** Members whose current message already failed TELEGRAM_MINUTE_TRIES times (this time included). */
+async function outOfMinuteTries(members: DoseCtx[], deps: Deps): Promise<DoseCtx[]> {
+  const out: DoseCtx[] = [];
+  for (const m of members) {
+    const attempt = m.dose.stepIndex + 1;
+    const fails = (await deps.repo.listEvents(m.dose.id)).filter((ev) => {
+      const p = ev.payload as { step?: unknown; attempt?: unknown } | null;
+      return ev.type === 'error' && p?.step === 'telegram' && p.attempt === attempt;
+    }).length;
+    if (fails >= TELEGRAM_MINUTE_TRIES) out.push(m);
+  }
+  return out;
 }
 
 async function startCall(members: DoseCtx[], deps: Deps): Promise<void> {

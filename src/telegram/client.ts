@@ -7,6 +7,7 @@ interface TgResponse<T> {
   ok: boolean;
   result?: T;
   description?: string;
+  error_code?: number;
 }
 
 function keyboard(buttons?: InlineButton[][]) {
@@ -14,35 +15,93 @@ function keyboard(buttons?: InlineButton[][]) {
   return { inline_keyboard: buttons.map((row) => row.map((b) => ({ text: b.text, callback_data: b.callbackData }))) };
 }
 
-async function call<T>(fetchFn: FetchFn, token: string, method: string, body: Record<string, unknown> | FormData): Promise<T> {
+/** Each request is stopped after this long, so one stuck request cannot freeze the minute timer. */
+export const TELEGRAM_TIMEOUT_MS = 15_000;
+/** Waits before the 2nd and 3rd try when the network or Telegram has a short problem. */
+export const TELEGRAM_RETRY_DELAYS_MS = [3_000, 10_000];
+
+/** A Telegram error. `retryable` is false when trying again will not help (for example 400 or 403). */
+export class TelegramError extends Error {
+  constructor(
+    message: string,
+    readonly retryable: boolean,
+  ) {
+    super(message);
+    this.name = 'TelegramError';
+  }
+}
+
+/** A short, safe reason for a network failure: "timed out" or a code like ECONNRESET. Never the URL. */
+function networkReason(e: unknown): string {
+  if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')) return 'timed out';
+  const code = (e as { cause?: { code?: unknown } } | null)?.cause?.code;
+  return typeof code === 'string' && /^[A-Z0-9_]{2,40}$/.test(code) ? code : 'unknown';
+}
+
+const busy = (status: number) => status === 429 || status >= 500;
+
+interface CallOpts {
+  timeoutMs: number;
+  /** Delays before each extra try; empty means one try only. */
+  retryDelaysMs: number[];
+  sleep: (ms: number) => Promise<void>;
+}
+
+async function callOnce<T>(fetchFn: FetchFn, token: string, method: string, body: Record<string, unknown> | FormData, timeoutMs: number): Promise<T> {
+  const signal = AbortSignal.timeout(timeoutMs);
   const init: RequestInit =
     body instanceof FormData
-      ? { method: 'POST', body }
-      : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
+      ? { method: 'POST', body, signal }
+      : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal };
   let res: Response;
-  try {
-    res = await fetchFn(`https://api.telegram.org/bot${token}/${method}`, init);
-  } catch {
-    // The original error text may contain the URL (and so the token). Do not pass it on.
-    throw new Error(`Telegram ${method} request failed (network error)`);
-  }
   let data: TgResponse<T>;
   try {
-    data = (await res.json()) as TgResponse<T>;
-  } catch {
-    throw new Error(`Telegram ${method} returned an unreadable answer (HTTP ${res.status})`);
+    res = await fetchFn(`https://api.telegram.org/bot${token}/${method}`, init);
+  } catch (e) {
+    // The original error text may contain the URL (and so the token). Pass on only a safe reason.
+    throw new TelegramError(`Telegram ${method} request failed (network error: ${networkReason(e)})`, true);
   }
-  if (!data.ok) throw new Error(`Telegram ${method} failed: ${data.description ?? `HTTP ${res.status}`}`);
+  try {
+    data = (await res.json()) as TgResponse<T>;
+  } catch (e) {
+    if (signal.aborted) throw new TelegramError(`Telegram ${method} request failed (network error: timed out)`, true);
+    throw new TelegramError(`Telegram ${method} returned an unreadable answer (HTTP ${res.status})`, busy(res.status));
+  }
+  if (!data.ok) {
+    const status = data.error_code ?? res.status;
+    throw new TelegramError(`Telegram ${method} failed: ${data.description ?? `HTTP ${res.status}`}`, busy(status));
+  }
   return data.result as T;
 }
+
+/** Calls Telegram; on a network problem or a busy answer it tries again after each delay. */
+async function call<T>(fetchFn: FetchFn, token: string, method: string, body: Record<string, unknown> | FormData, opts: CallOpts): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await callOnce<T>(fetchFn, token, method, body, opts.timeoutMs);
+    } catch (e) {
+      const delay = opts.retryDelaysMs[i];
+      if (delay === undefined || !(e instanceof TelegramError) || !e.retryable) throw e;
+      await opts.sleep(delay);
+    }
+  }
+}
+
+const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export class HttpTelegramClient implements TelegramClient {
   private token: string;
   private fetchFn: FetchFn;
+  private withRetry: CallOpts;
+  private once: CallOpts;
 
-  constructor(opts: { token: string; fetch?: FetchFn }) {
+  constructor(opts: { token: string; fetch?: FetchFn; timeoutMs?: number; sleep?: (ms: number) => Promise<void> }) {
     this.token = opts.token;
     this.fetchFn = opts.fetch ?? globalThis.fetch;
+    const timeoutMs = opts.timeoutMs ?? TELEGRAM_TIMEOUT_MS;
+    const sleep = opts.sleep ?? realSleep;
+    this.withRetry = { timeoutMs, retryDelaysMs: TELEGRAM_RETRY_DELAYS_MS, sleep };
+    this.once = { timeoutMs, retryDelaysMs: [], sleep };
   }
 
   async sendVoice(chatId: number, voice: VoiceSource, opts?: { caption?: string; buttons?: InlineButton[][] }) {
@@ -60,7 +119,7 @@ export class HttpTelegramClient implements TelegramClient {
       if (markup) form.set('reply_markup', JSON.stringify(markup));
       body = form;
     }
-    const msg = await call<{ message_id: number; voice?: { file_id?: string } }>(this.fetchFn, this.token, 'sendVoice', body);
+    const msg = await call<{ message_id: number; voice?: { file_id?: string } }>(this.fetchFn, this.token, 'sendVoice', body, this.withRetry);
     return { messageId: msg.message_id, fileId: msg.voice?.file_id ?? null };
   }
 
@@ -69,7 +128,7 @@ export class HttpTelegramClient implements TelegramClient {
     if (opts?.html) body.parse_mode = 'HTML';
     const markup = keyboard(opts?.buttons);
     if (markup) body.reply_markup = markup;
-    const msg = await call<{ message_id: number }>(this.fetchFn, this.token, 'sendMessage', body);
+    const msg = await call<{ message_id: number }>(this.fetchFn, this.token, 'sendMessage', body, this.withRetry);
     return { messageId: msg.message_id };
   }
 
@@ -78,13 +137,13 @@ export class HttpTelegramClient implements TelegramClient {
     body[isCaption ? 'caption' : 'text'] = text;
     if (html) body.parse_mode = 'HTML';
     body.reply_markup = { inline_keyboard: [] };
-    await call<unknown>(this.fetchFn, this.token, isCaption ? 'editMessageCaption' : 'editMessageText', body);
+    await call<unknown>(this.fetchFn, this.token, isCaption ? 'editMessageCaption' : 'editMessageText', body, this.withRetry);
   }
 
   async answerCallbackQuery(callbackQueryId: string, text?: string) {
     const body: Record<string, unknown> = { callback_query_id: callbackQueryId };
     if (text !== undefined) body.text = text;
-    await call<unknown>(this.fetchFn, this.token, 'answerCallbackQuery', body);
+    await call<unknown>(this.fetchFn, this.token, 'answerCallbackQuery', body, this.once);
   }
 }
 
@@ -116,5 +175,5 @@ export async function setWebhook(opts: { token: string; url: string; secret: str
     url: opts.url,
     secret_token: opts.secret,
     allowed_updates: ['message', 'callback_query'],
-  });
+  }, { timeoutMs: TELEGRAM_TIMEOUT_MS, retryDelaysMs: TELEGRAM_RETRY_DELAYS_MS, sleep: realSleep });
 }

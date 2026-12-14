@@ -109,7 +109,7 @@ describe('HttpTelegramClient', () => {
     const f = (async () => {
       throw new Error('boom https://api.telegram.org/botSECRET-TOKEN/sendMessage');
     }) as typeof fetch;
-    const c = new HttpTelegramClient({ token: 'SECRET-TOKEN', fetch: f });
+    const c = new HttpTelegramClient({ token: 'SECRET-TOKEN', fetch: f, sleep: async () => {} });
     const err = (await c.sendMessage(1, 'x').catch((e: Error) => e)) as Error;
     expect(err.message).not.toContain('SECRET-TOKEN');
   });
@@ -155,5 +155,97 @@ describe('registerWebhook (on server start)', () => {
     expect(ok).toBe(false);
     expect(lines.join(' ')).toContain('Unauthorized');
     expect(lines.join(' ')).not.toContain('TOKEN123');
+  });
+});
+
+describe('HttpTelegramClient: retries and time limit', () => {
+  const ok = (result: unknown) => new Response(JSON.stringify({ ok: true, result }), { status: 200 });
+  const netError = (code: string) => Object.assign(new TypeError('fetch failed https://api.telegram.org/botSECRET-TOKEN/x'), { cause: { code } });
+
+  /** A fetch that answers from a list; an Error in the list is thrown. */
+  function scripted(steps: (Response | Error)[]) {
+    const calls: Call[] = [];
+    const f = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      const s = steps.shift() ?? ok(true);
+      if (s instanceof Error) throw s;
+      return s;
+    }) as typeof fetch;
+    return { f, calls };
+  }
+  function client(f: typeof fetch, extra: { timeoutMs?: number } = {}) {
+    const sleeps: number[] = [];
+    const c = new HttpTelegramClient({ token: 'SECRET-TOKEN', fetch: f, sleep: async (ms) => void sleeps.push(ms), ...extra });
+    return { c, sleeps };
+  }
+
+  it('tries a network error again after 3 s and 10 s, then succeeds', async () => {
+    const { f, calls } = scripted([netError('ECONNRESET'), netError('ECONNRESET'), ok({ message_id: 7 })]);
+    const { c, sleeps } = client(f);
+    expect(await c.sendMessage(1, 'x')).toEqual({ messageId: 7 });
+    expect(calls.length).toBe(3);
+    expect(sleeps).toEqual([3000, 10000]);
+  });
+
+  it('gives up after 3 tries; the error names the network reason, never the token', async () => {
+    const { f, calls } = scripted([netError('ECONNRESET'), netError('ETIMEDOUT'), netError('UND_ERR_SOCKET')]);
+    const { c } = client(f);
+    const err = (await c.sendMessage(1, 'x').catch((e: unknown) => e)) as Error & { retryable?: boolean };
+    expect(calls.length).toBe(3);
+    expect(err.message).toBe('Telegram sendMessage request failed (network error: UND_ERR_SOCKET)');
+    expect(err.retryable).toBe(true);
+    expect(err.message).not.toContain('SECRET-TOKEN');
+  });
+
+  it('a reason that is not a plain code is not copied into the error', async () => {
+    const { f } = scripted([netError('see https://x/botSECRET-TOKEN'), netError('a b'), netError('')]);
+    const { c } = client(f);
+    const err = (await c.sendMessage(1, 'x').catch((e: unknown) => e)) as Error;
+    expect(err.message).toBe('Telegram sendMessage request failed (network error: unknown)');
+  });
+
+  it('stops a request that takes longer than the time limit', async () => {
+    const hang = (async (_url: string | URL | Request, init?: RequestInit) =>
+      new Promise<Response>((_res, rej) => init?.signal?.addEventListener('abort', () => rej(init.signal!.reason)))) as typeof fetch;
+    const { c, sleeps } = client(hang, { timeoutMs: 20 });
+    const err = (await c.sendMessage(1, 'x').catch((e: unknown) => e)) as Error;
+    expect(err.message).toBe('Telegram sendMessage request failed (network error: timed out)');
+    expect(sleeps).toEqual([3000, 10000]);
+  });
+
+  it('uses a 15 s time limit by default', async () => {
+    const { f, calls } = scripted([ok({ message_id: 1 })]);
+    await new HttpTelegramClient({ token: 'T', fetch: f }).sendMessage(1, 'x');
+    expect(calls[0]!.init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('tries again when Telegram is busy or broken (429, 5xx)', async () => {
+    const { f, calls } = scripted([
+      new Response(JSON.stringify({ ok: false, error_code: 429, description: 'Too Many Requests' }), { status: 429 }),
+      new Response('<html>bad gateway</html>', { status: 502 }),
+      ok({ message_id: 9 }),
+    ]);
+    const { c } = client(f);
+    expect(await c.sendMessage(1, 'x')).toEqual({ messageId: 9 });
+    expect(calls.length).toBe(3);
+  });
+
+  it('does not try again when Telegram says no (400, 403): it will not change', async () => {
+    const { f, calls } = scripted([
+      new Response(JSON.stringify({ ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' }), { status: 403 }),
+    ]);
+    const { c, sleeps } = client(f);
+    const err = (await c.sendMessage(1, 'x').catch((e: unknown) => e)) as Error & { retryable?: boolean };
+    expect(calls.length).toBe(1);
+    expect(sleeps).toEqual([]);
+    expect(err.retryable).toBe(false);
+    expect(err.message).toContain('blocked by the user');
+  });
+
+  it('answerCallbackQuery is tried only once (the button answer is not worth a wait)', async () => {
+    const { f, calls } = scripted([netError('ECONNRESET')]);
+    const { c } = client(f);
+    await expect(c.answerCallbackQuery('q1')).rejects.toThrow('network error: ECONNRESET');
+    expect(calls.length).toBe(1);
   });
 });

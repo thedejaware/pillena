@@ -3,6 +3,7 @@ import { generateDoses } from '../src/engine/generate.js';
 import { runTick, startScheduler } from '../src/engine/tick.js';
 import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, testConfig } from '../src/fakes.js';
 import { MemoryRepo } from '../src/repo/memory.js';
+import { TelegramError } from '../src/telegram/client.js';
 import type { AppConfig, Deps, Logger } from '../src/types.js';
 
 // Dose time: 09:00 Dubai on 2026-12-05 = 05:00Z.
@@ -71,6 +72,9 @@ async function run(ctx: Ctx, from: number, to: number) {
 const voices = (c: Ctx) => c.telegram.sent.filter((s) => s.kind === 'message' && s.buttons);
 const alerts = (c: Ctx) => c.telegram.sent.filter((s) => s.kind === 'message' && !s.buttons);
 const onlyDose = (c: Ctx) => [...c.repo.doses.values()][0]!;
+/** The attempt number of each reminder that went out for the only dose. */
+const sentAttempts = async (c: Ctx) =>
+  (await c.repo.listEvents(onlyDose(c).id)).filter((e) => e.type === 'tg_sent').map((e) => (e.payload as { attempt: number }).attempt);
 
 describe('runTick: the full default ladder', () => {
   it('3 text messages 20 minutes apart, call at +60, missed and alert at +80', async () => {
@@ -364,21 +368,77 @@ describe('runTick: special cases', () => {
 });
 
 describe('runTick: errors never stop the ladder', () => {
-  it('a failed Telegram send still counts as a step', async () => {
+  it('a failed Telegram send is tried again the next minute, not 20 minutes later', async () => {
     const ctx = setup();
     await seedPerson(ctx);
     await generateDoses(ctx.deps);
     ctx.telegram.failNext = new Error('telegram down');
     ctx.setNow(at(0));
     await runTick(ctx.deps);
-    expect(onlyDose(ctx).stepIndex).toBe(1);
+    expect(onlyDose(ctx).stepIndex).toBe(0);
+    expect(voices(ctx).length).toBe(0);
     expect(ctx.errors.length).toBe(1);
-    const types = (await ctx.repo.listEvents(onlyDose(ctx).id)).map((e) => e.type);
-    expect(types).toEqual(['error']);
-    // Next message comes 20 minutes later as planned.
-    await run(ctx, 1, 20);
+    const events = await ctx.repo.listEvents(onlyDose(ctx).id);
+    expect(events.map((e) => e.type)).toEqual(['error']);
+    expect(events[0]!.payload).toMatchObject({ step: 'telegram', attempt: 1 });
+    // One minute later the first message goes out, as attempt 1.
+    await run(ctx, 1, 1);
     expect(voices(ctx).length).toBe(1);
+    expect(await sentAttempts(ctx)).toEqual([1]);
+    expect(onlyDose(ctx).stepIndex).toBe(1);
+    // The next message counts its 20 minutes from the message that went out.
+    await run(ctx, 2, 20);
+    expect(voices(ctx).length).toBe(1);
+    await run(ctx, 21, 21);
+    expect(voices(ctx).length).toBe(2);
+  });
+
+  it('after 5 failed minutes it moves on, so the call and the alert still come on time', async () => {
+    const ctx = setup();
+    await seedPerson(ctx);
+    await generateDoses(ctx.deps);
+    for (let m = 0; m < 4; m++) {
+      ctx.telegram.failNext = new Error('telegram down');
+      await run(ctx, m, m);
+      expect(onlyDose(ctx).stepIndex).toBe(0);
+    }
+    ctx.telegram.failNext = new Error('telegram down');
+    await run(ctx, 4, 4);
+    expect(onlyDose(ctx).stepIndex).toBe(1);
+    expect(onlyDose(ctx).lastStepAt).toEqual(at(4));
+    expect(voices(ctx).length).toBe(0);
+    // Message 2 then comes 20 minutes after the step moved on.
+    await run(ctx, 5, 24);
+    expect(voices(ctx).length).toBe(1);
+    expect(await sentAttempts(ctx)).toEqual([2]);
+  });
+
+  it('the 5 failed minutes are counted per message: message 2 gets its own 5 tries', async () => {
+    const ctx = setup();
+    await seedPerson(ctx);
+    await generateDoses(ctx.deps);
+    for (let m = 0; m < 5; m++) {
+      ctx.telegram.failNext = new Error('telegram down');
+      await run(ctx, m, m);
+    }
+    expect(onlyDose(ctx).stepIndex).toBe(1);
+    ctx.telegram.failNext = new Error('still down');
+    await run(ctx, 24, 24);
+    expect(onlyDose(ctx).stepIndex).toBe(1);
+    await run(ctx, 25, 25);
     expect(onlyDose(ctx).stepIndex).toBe(2);
+    expect(voices(ctx).length).toBe(1);
+  });
+
+  it('when Telegram says no for good (for example blocked), it moves on at once', async () => {
+    const ctx = setup();
+    await seedPerson(ctx);
+    await generateDoses(ctx.deps);
+    ctx.telegram.failNext = new TelegramError('Telegram sendMessage failed: Forbidden: bot was blocked by the user', false);
+    ctx.setNow(at(0));
+    await runTick(ctx.deps);
+    expect(onlyDose(ctx).stepIndex).toBe(1);
+    expect(voices(ctx).length).toBe(0);
   });
 
   it('a failed call still moves to missed', async () => {
@@ -393,17 +453,6 @@ describe('runTick: errors never stop the ladder', () => {
     expect(types).toContain('call_failed');
     expect(onlyDose(ctx).status).toBe('missed');
     expect(alerts(ctx).length).toBe(1);
-  });
-
-  it('a failed Telegram send still counts as a step', async () => {
-    const ctx = setup();
-    await seedPerson(ctx);
-    await generateDoses(ctx.deps);
-    ctx.telegram.failNext = new Error('telegram down');
-    ctx.setNow(at(0));
-    await runTick(ctx.deps);
-    expect(onlyDose(ctx).stepIndex).toBe(1);
-    expect(voices(ctx).length).toBe(0);
   });
 
   it('a failing alert does not stop the other contacts', async () => {
@@ -431,7 +480,8 @@ describe('runTick: errors never stop the ladder', () => {
     expect(voices(ctx).length).toBe(1);
     const due = [...ctx.repo.doses.values()].filter((d) => d.dueAt <= at(0));
     expect(due.length).toBe(2);
-    expect(due.every((d) => d.stepIndex === 1)).toBe(true);
+    // The failed one waits for the next minute; the other moved on.
+    expect(due.map((d) => d.stepIndex).sort()).toEqual([0, 1]);
   });
 
   it('a repo failure in one group is logged and the next group still runs', async () => {
