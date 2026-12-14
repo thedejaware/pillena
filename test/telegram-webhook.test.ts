@@ -108,6 +108,11 @@ describe('Taken button', () => {
     expect(events.filter((e) => e.type === 'tg_button')).toHaveLength(1);
   });
 
+  it('answers the button before it edits the message, so the button never hangs while Telegram is slow', async () => {
+    await press(`tk:${reminder.id}`);
+    expect(tg.sent.map((s) => s.kind)).toEqual(['answer', 'edit']);
+  });
+
   it('pressing twice is harmless', async () => {
     await press(`tk:${reminder.id}`);
     const res = await press(`tk:${reminder.id}`);

@@ -430,6 +430,37 @@ describe('runTick: errors never stop the ladder', () => {
     expect(voices(ctx).length).toBe(1);
   });
 
+  it('moves on 5 minutes after the first failure even if fewer ticks ran (a slow tick must not delay the call)', async () => {
+    const ctx = setup();
+    await seedPerson(ctx);
+    await generateDoses(ctx.deps);
+    ctx.telegram.failNext = new Error('telegram down');
+    await run(ctx, 0, 0);
+    ctx.telegram.failNext = new Error('telegram down');
+    await run(ctx, 3, 3);
+    expect(onlyDose(ctx).stepIndex).toBe(0);
+    ctx.telegram.failNext = new Error('telegram down');
+    await run(ctx, 5, 5);
+    expect(onlyDose(ctx).stepIndex).toBe(1);
+  });
+
+  it('a message that went out but could not be saved counts as sent (no second copy next minute)', async () => {
+    const ctx = setup();
+    await seedPerson(ctx);
+    await generateDoses(ctx.deps);
+    const orig = ctx.repo.updateReminder.bind(ctx.repo);
+    let n = 0;
+    ctx.repo.updateReminder = async (id, patch) => {
+      if (n++ === 0) throw new Error('database timed out');
+      return orig(id, patch);
+    };
+    await run(ctx, 0, 0);
+    expect(voices(ctx).length).toBe(1);
+    expect(onlyDose(ctx).stepIndex).toBe(1);
+    await run(ctx, 1, 19);
+    expect(voices(ctx).length).toBe(1);
+  });
+
   it('when Telegram says no for good (for example blocked), it moves on at once', async () => {
     const ctx = setup();
     await seedPerson(ctx);

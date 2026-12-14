@@ -144,6 +144,7 @@ async function sendTelegram(group: WorkGroup, members: DoseCtx[], deps: Deps): P
   const attempt = Math.max(...members.map((m) => m.dose.stepIndex)) + 1;
   const { telegramCount, callEnabled } = members[0]!.schedule.ladder;
 
+  let delivered = false;
   try {
     const reminder = await repo.createReminder({
       personId: person.id,
@@ -160,6 +161,7 @@ async function sendTelegram(group: WorkGroup, members: DoseCtx[], deps: Deps): P
       ],
       html: true,
     });
+    delivered = true;
     await repo.updateReminder(reminder.id, { telegramMessageId: sent.messageId });
     for (const { dose } of members) {
       await repo.addEvent({ doseId: dose.id, type: 'tg_sent', payload: { reminderId: reminder.id, attempt } });
@@ -167,6 +169,12 @@ async function sendTelegram(group: WorkGroup, members: DoseCtx[], deps: Deps): P
     log.info('Reminder sent', { doseIds: group.doseIds, medicines: nicknames, attempt });
   } catch (e) {
     const message = errText(e);
+    if (delivered) {
+      // The person has the message; only saving it failed. Sending it again would be a second copy.
+      log.error('Reminder sent but not saved', { personId: person.id, error: message });
+      await advanceLadder(members, deps);
+      return;
+    }
     for (const { dose } of members) {
       await repo.addEvent({ doseId: dose.id, type: 'error', payload: { step: 'telegram', attempt: dose.stepIndex + 1, message } });
     }
@@ -183,16 +191,22 @@ async function sendTelegram(group: WorkGroup, members: DoseCtx[], deps: Deps): P
   await advanceLadder(members, deps);
 }
 
-/** Members whose current message already failed TELEGRAM_MINUTE_TRIES times (this time included). */
+/**
+ * Members whose current message failed TELEGRAM_MINUTE_TRIES times (this time included), or whose
+ * first failure is TELEGRAM_MINUTE_TRIES minutes old. The time rule matters when Telegram is down:
+ * a tick then takes longer than a minute, and the call must not come later because of that.
+ */
 async function outOfMinuteTries(members: DoseCtx[], deps: Deps): Promise<DoseCtx[]> {
+  const now = deps.now().getTime();
   const out: DoseCtx[] = [];
   for (const m of members) {
     const attempt = m.dose.stepIndex + 1;
     const fails = (await deps.repo.listEvents(m.dose.id)).filter((ev) => {
       const p = ev.payload as { step?: unknown; attempt?: unknown } | null;
       return ev.type === 'error' && p?.step === 'telegram' && p.attempt === attempt;
-    }).length;
-    if (fails >= TELEGRAM_MINUTE_TRIES) out.push(m);
+    });
+    const firstAt = Math.min(...fails.map((ev) => ev.createdAt.getTime()));
+    if (fails.length >= TELEGRAM_MINUTE_TRIES || now - firstAt >= TELEGRAM_MINUTE_TRIES * 60_000) out.push(m);
   }
   return out;
 }

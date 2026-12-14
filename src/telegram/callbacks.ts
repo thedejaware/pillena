@@ -40,6 +40,11 @@ export async function handleCallback(q: CallbackQuery, deps: Deps): Promise<void
   const { confirmed } = await confirmDoses(reminder.doseIds, 'telegram', deps);
   for (const d of confirmed) await repo.addEvent({ doseId: d.id, type: 'tg_button', payload: { kind: 'taken' } });
 
+  // Answer first: Telegram stops showing the spinner, and the edit below may wait on retries.
+  await telegram.answerCallbackQuery(q.id, 'Thanks! ✅').catch((e: unknown) => {
+    deps.log.warn('telegram answer failed', { error: e instanceof Error ? e.message : String(e) });
+  });
+
   // Second press: nothing changed, buttons are already gone.
   if (confirmed.length > 0 && q.message) {
     const person = await repo.getPerson(reminder.personId);
@@ -53,5 +58,4 @@ export async function handleCallback(q: CallbackQuery, deps: Deps): Promise<void
       deps.log.warn('telegram edit failed', { error: e instanceof Error ? e.message : String(e) });
     });
   }
-  await telegram.answerCallbackQuery(q.id, 'Thanks! ✅');
 }
