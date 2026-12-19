@@ -26,3 +26,4 @@ npm run build && npm start   # production mode, needs every variable in .env.exa
 - ElevenLabs agent: [docs/ELEVENLABS-AGENT.md](docs/ELEVENLABS-AGENT.md)
 
 Secrets go in `.env` (copy `.env.example`). `.env` is never committed.
+
