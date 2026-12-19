@@ -3,7 +3,7 @@
 Status: **design for review. Nothing is built.** Part of docs/PRODUCT-PLAN.md.
 
 ## Why
-Pillena works for one family today (Mehmet and Sena). Mehmet wants other people to sign up and run it for their own family. Before anything else, every account's data must stay its own. One leak of someone's medicines or phone number to another family would end the product.
+Pillena works for one family today (the developer's own family). Mehmet wants other people to sign up and run it for their own family. Before anything else, every account's data must stay its own. One leak of someone's medicines or phone number to another family would end the product.
 
 ## Goals
 - **Real sign-up**, like Hookvio: email + password (with email confirmation and "Forgot password") and **Sign in with Google**. A new login creates its own account.
@@ -12,7 +12,7 @@ Pillena works for one family today (Mehmet and Sena). Mehmet wants other people 
 - An account's people, medicines, schedules, doses, reminders, events and alert contacts are seen and changed **only** by that account's carers.
 - The reminder engine (timer, Telegram, calls, alerts) keeps working for all accounts at once. Each account's alerts go only to that account, and call minutes are counted per account.
 - **Nobody is called without saying Yes first.** A person taps Yes on Telegram before Pillena may call them.
-- Mehmet's live data moves into "Mehmet's account" **without a gap in Sena's reminders**.
+- Mehmet's live data moves into "Mehmet's account" **without a gap in the user's reminders**.
 
 ## Non-goals (later phases)
 - No invites, billing, landing page, operator dashboard or database row rules (approach B).
@@ -24,7 +24,7 @@ Pillena works for one family today (Mehmet and Sena). Mehmet wants other people 
 - An alert or a call-minute charge crosses accounts.
 - Pillena calls a phone number whose person has not tapped Yes.
 - A stranger's account can run up a large call bill.
-- Sena misses a reminder during the move.
+- The user misses a reminder during the move.
 
 ## Decisions (Mehmet, 2026-12-06)
 1. **Approach A:** one gate in our code, plus database links that cannot cross accounts. Approach B (Supabase row rules with the carer's own login) is kept for later.
@@ -149,7 +149,7 @@ Pages on the website (Hookvio's `hookai-analyzer/src/pages/SignUp.tsx`, `SignIn.
 - **"Call me now" (test call)** is refused unless the chosen person's consent is `yes`.
 - **Website:** each person shows "Calls: agreed / waiting for answer / said no / not asked". A button "Ask again" re-sends the question (at most once a day).
 - **Person not on Telegram:** they can't be asked, so they are never called. The page says so.
-- **Sena:** the migration sets her (and every person already in Mehmet's account) to `yes`, because Mehmet confirms she agreed. She gets no new message, and her calls never stop during the move (my call; see the list at the end).
+- **The user:** the migration sets her (and every person already in Mehmet's account) to `yes`, because Mehmet confirms she agreed. She gets no new message, and her calls never stop during the move (my call; see the list at the end).
 
 ### The account gate (the core of approach A)
 - `Repo` is split into two views:
@@ -193,13 +193,13 @@ Pages on the website (Hookvio's `hookai-analyzer/src/pages/SignUp.tsx`, `SignIn.
 - A brand-new account sees an empty page with one clear next step: "Add the first person you care for".
 - Nothing else changes. Each carer simply sees only their own account.
 
-## Moving the live data (no gap for Sena)
+## Moving the live data (no gap for the user)
 1. **Migration 1 (in one transaction):**
    1. Create `accounts` and `carers`.
    2. Insert "Mehmet's account" (15 minutes, Asia/Dubai). Insert its owner carer, with the `auth_user_id` taken from `auth.users` by Mehmet's email. The email and the 15 are written into the SQL file; the repo is private, and migrations can't read Railway variables. **The migration fails** if no such user exists. Otherwise Mehmet's next login would silently create a new, empty account, and his live data would seem to vanish.
    3. Add `account_id` to every table with a **temporary default = Mehmet's account id**. Backfill, then set `not null`.
    4. Add the pair uniques, the pair links and the per-account Telegram uniques.
-   5. Add `call_consent` to `people`. Set every existing person to `yes` (Mehmet confirms they agreed), so Sena's calls never stop.
+   5. Add `call_consent` to `people`. Set every existing person to `yes` (Mehmet confirms they agreed), so the user's calls never stop.
    6. Mehmet's account gets status `approved`.
    - The old code still runs fine (the default fills `account_id`; it never reads `call_consent`).
    - **Before the new code goes live,** Mehmet sets the Supabase settings above (Google, SMTP, Confirm email) and checks he can log in with "Forgot password" or Google. The old code login keeps working until the deploy.
@@ -256,13 +256,13 @@ Pages on the website (Hookvio's `hookai-analyzer/src/pages/SignUp.tsx`, `SignIn.
 
 ## Done when
 - All tests pass, including the cross-account suite.
-- Mehmet's data is in his account on production, Sena's reminders ran through the move, and migration 2 is applied.
+- Mehmet's data is in his account on production, the user's reminders ran through the move, and migration 2 is applied.
 - Supabase: sign-up ON, Confirm email ON, Google ON, custom SMTP working.
 - By hand on production: a new email + password account (confirmation email arrives, link works) and a new Google account each send Mehmet an approval message; after he approves, each gets the "ready" email and they are used side by side with Mehmet's. Neither sees the other's people, doses or alerts.
 - A test person in the new account gets the consent question, says Yes, and only then can get a test call.
 
 ## Calls I made (check these)
-1. **Sena keeps calling without a new question.** The migration marks existing people as `yes`. The alternative (send her the question) risks a gap until she taps Yes.
+1. **The user keeps calling without a new question.** The migration marks existing people as `yes`. The alternative (send her the question) risks a gap until she taps Yes.
 2. **At most 5 people per account,** to limit abuse.
 3. **"Ask again" at most once a day,** so a carer can't spam a person.
 4. **A person not on Telegram is never called,** because we can't ask them.

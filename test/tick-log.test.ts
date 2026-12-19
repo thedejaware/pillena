@@ -38,7 +38,7 @@ type Ctx = ReturnType<typeof setup>;
 async function seed(ctx: Ctx, days?: DayRule) {
   const person = await ctx.repo.createPerson({ name: 'Mum', phone: '+971500000001', timezone: 'Asia/Dubai' });
   await ctx.repo.updatePerson(person.id, { telegramChatId: 111 });
-  const medicine = await ctx.repo.createMedicine({ personId: person.id, nickname: 'Revlimid' });
+  const medicine = await ctx.repo.createMedicine({ personId: person.id, nickname: 'Revive' });
   const schedule = await ctx.repo.createSchedule({
     medicineId: medicine.id,
     schedule: { kind: 'fixed', times: ['09:00'] },
@@ -63,11 +63,11 @@ describe('timer log lines', () => {
     }
     const dose = [...ctx.repo.doses.values()][0]!;
     expect(ctx.infos).toEqual([
-      { msg: 'Reminder sent', data: { doseIds: [dose.id], medicines: ['Revlimid'], attempt: 1 } },
-      { msg: 'Reminder sent', data: { doseIds: [dose.id], medicines: ['Revlimid'], attempt: 2 } },
-      { msg: 'Reminder sent', data: { doseIds: [dose.id], medicines: ['Revlimid'], attempt: 3 } },
-      { msg: 'Call started', data: { doseIds: [dose.id], medicines: ['Revlimid'] } },
-      { msg: 'Dose missed', data: { doseIds: [dose.id], medicines: ['Revlimid'], reason: 'no_answer', alertsSent: 1 } },
+      { msg: 'Reminder sent', data: { doseIds: [dose.id], medicines: ['Revive'], attempt: 1 } },
+      { msg: 'Reminder sent', data: { doseIds: [dose.id], medicines: ['Revive'], attempt: 2 } },
+      { msg: 'Reminder sent', data: { doseIds: [dose.id], medicines: ['Revive'], attempt: 3 } },
+      { msg: 'Call started', data: { doseIds: [dose.id], medicines: ['Revive'] } },
+      { msg: 'Dose missed', data: { doseIds: [dose.id], medicines: ['Revive'], reason: 'no_answer', alertsSent: 1 } },
     ]);
   });
 
@@ -110,8 +110,8 @@ describe('timer log lines', () => {
     ctx.setNow(day('2026-12-25 20:00'));
     await sendBlockNotices(ctx.deps);
     expect(ctx.infos).toEqual([
-      { msg: 'Block end note sent', data: { scheduleId: schedule.id, medicine: 'Revlimid', nextStart: '2026-12-26' } },
-      { msg: 'Block start note sent', data: { scheduleId: schedule.id, medicine: 'Revlimid', date: '2026-12-26' } },
+      { msg: 'Block end note sent', data: { scheduleId: schedule.id, medicine: 'Revive', nextStart: '2026-12-26' } },
+      { msg: 'Block start note sent', data: { scheduleId: schedule.id, medicine: 'Revive', date: '2026-12-26' } },
     ]);
   });
 });

@@ -8,8 +8,8 @@ import { dayDots, MED_COLOURS, MonthCalendar, shortCodes } from './MonthCalendar
 
 afterEach(cleanup);
 
-const rev = { medicineId: 'm1', personName: 'Sena', medicineNickname: 'Revlimid' };
-const vit = { medicineId: 'm2', personName: 'Sena', medicineNickname: 'D Vitamin' };
+const rev = { medicineId: 'm1', personName: 'Demo', medicineNickname: 'Revive' };
+const vit = { medicineId: 'm2', personName: 'Demo', medicineNickname: 'D Vitamin' };
 
 function month(days: Record<string, { medicineId: string; personName: string; medicineNickname: string; status: string }[]>) {
   const out = [];
@@ -33,11 +33,11 @@ describe('dayDots', () => {
         { ...vit, status: 'taken' },
       ]),
     ).toEqual([
-      { medicineId: 'm1', label: 'Sena · Revlimid', state: 'missed' },
-      { medicineId: 'm2', label: 'Sena · D Vitamin', state: 'taken' },
+      { medicineId: 'm1', label: 'Demo · Revive', state: 'missed' },
+      { medicineId: 'm2', label: 'Demo · D Vitamin', state: 'taken' },
     ]);
-    expect(dayDots([{ ...rev, status: 'taken' }, { ...rev, status: 'pending' }])).toEqual([{ medicineId: 'm1', label: 'Sena · Revlimid', state: 'open' }]);
-    expect(dayDots([{ ...vit, status: 'planned' }])).toEqual([{ medicineId: 'm2', label: 'Sena · D Vitamin', state: 'open' }]);
+    expect(dayDots([{ ...rev, status: 'taken' }, { ...rev, status: 'pending' }])).toEqual([{ medicineId: 'm1', label: 'Demo · Revive', state: 'open' }]);
+    expect(dayDots([{ ...vit, status: 'planned' }])).toEqual([{ medicineId: 'm2', label: 'Demo · D Vitamin', state: 'open' }]);
   });
 });
 
@@ -52,12 +52,12 @@ describe('MED_COLOURS', () => {
 
 describe('shortCodes', () => {
   it('two words: their first letters; one word: its first two letters', () => {
-    expect(shortCodes(['D Vitamin', 'Ostrojen Krem', 'Revlimid', 'Cholesterol'])).toEqual(['DV', 'OK', 'Re', 'Ch']);
+    expect(shortCodes(['D Vitamin', 'Olive Krem', 'Revive', 'Calcium'])).toEqual(['DV', 'OK', 'Re', 'Ca']);
     expect(shortCodes(['  iron  pill '])).toEqual(['IP']);
     expect(shortCodes(['x'])).toEqual(['X']);
   });
   it('two medicines with the same code get three letters instead', () => {
-    expect(shortCodes(['Revlimid', 'Rest', 'Iron'])).toEqual(['Rev', 'Res', 'Ir']);
+    expect(shortCodes(['Revive', 'Rest', 'Iron'])).toEqual(['Rev', 'Res', 'Ir']);
   });
 });
 
@@ -78,8 +78,8 @@ describe('MonthCalendar', () => {
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
     const grid = screen.getByRole('grid', { name: 'December 2026' });
     await waitFor(() => expect(within(grid).getByRole('button', { name: /^Mon 7 December: / })).toBeInTheDocument());
-    expect(within(grid).getByRole('button', { name: 'Mon 7 December: Sena · Revlimid, Sena · D Vitamin' })).toBeInTheDocument();
-    expect(within(grid).getByRole('button', { name: 'Fri 4 December: Sena · Revlimid taken' })).toBeInTheDocument();
+    expect(within(grid).getByRole('button', { name: 'Mon 7 December: Demo · Revive, Demo · D Vitamin' })).toBeInTheDocument();
+    expect(within(grid).getByRole('button', { name: 'Fri 4 December: Demo · Revive taken' })).toBeInTheDocument();
     expect(within(grid).getByRole('button', { name: 'Tue 1 December' })).toBeInTheDocument();
     expect(within(grid).getAllByRole('button')).toHaveLength(31);
     expect(within(grid).getByRole('button', { name: /^Sat 5 December/ })).toHaveAttribute('aria-current', 'date');
@@ -88,7 +88,7 @@ describe('MonthCalendar', () => {
     const day4 = within(grid).getByRole('button', { name: /^Fri 4 December/ });
     expect(day4.querySelector('.cal-tag')).toHaveClass('taken');
     const key = screen.getByRole('list', { name: 'Colour key' });
-    expect(within(key).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['DVSena · D Vitamin', 'ReSena · Revlimid', 'Taken', 'Missed']);
+    expect(within(key).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['DVDemo · D Vitamin', 'ReDemo · Revive', 'Taken', 'Missed']);
     expect(within(key).getByText('Taken')).toHaveClass('cal-tag', 'taken');
     expect(within(key).getByText('Missed')).toHaveClass('cal-tag', 'missed');
   });
@@ -105,15 +105,15 @@ describe('MonthCalendar', () => {
       }),
     );
     render(<MonthCalendar api={api} month="2026-12" today="2026-12-05" onMonthChange={vi.fn()} onPickDay={vi.fn()} />);
-    const only = await screen.findByRole('button', { name: 'Show only Sena · Revlimid' });
+    const only = await screen.findByRole('button', { name: 'Show only Demo · Revive' });
     await user.click(only);
     expect(only).toHaveAttribute('aria-pressed', 'true');
     const grid = screen.getByRole('grid', { name: 'December 2026' });
-    expect(within(grid).getByRole('button', { name: 'Mon 7 December: Sena · Revlimid' })).toBeInTheDocument();
+    expect(within(grid).getByRole('button', { name: 'Mon 7 December: Demo · Revive' })).toBeInTheDocument();
     expect(within(grid).getByRole('button', { name: 'Tue 8 December' })).toBeInTheDocument();
     await user.click(only);
     expect(only).toHaveAttribute('aria-pressed', 'false');
-    expect(within(grid).getByRole('button', { name: 'Tue 8 December: Sena · D Vitamin' })).toBeInTheDocument();
+    expect(within(grid).getByRole('button', { name: 'Tue 8 December: Demo · D Vitamin' })).toBeInTheDocument();
   });
 
   it('1 December 2026 is a Tuesday: one empty cell before it', async () => {

@@ -33,9 +33,9 @@ function setup() {
 type Ctx = ReturnType<typeof setup>;
 
 async function seed(ctx: Ctx, opts: { days?: DayRule; nickname?: string; linked?: boolean; times?: string[]; day?: string } = {}) {
-  const person = await ctx.repo.createPerson({ name: 'Sena', phone: '+971500000001', timezone: 'Asia/Dubai' });
+  const person = await ctx.repo.createPerson({ name: 'Demo', phone: '+971500000001', timezone: 'Asia/Dubai' });
   if (opts.linked !== false) await ctx.repo.updatePerson(person.id, { telegramChatId: 555 });
-  const medicine = await ctx.repo.createMedicine({ personId: person.id, nickname: opts.nickname ?? 'Revlimid' });
+  const medicine = await ctx.repo.createMedicine({ personId: person.id, nickname: opts.nickname ?? 'Revive' });
   const times = opts.times ?? ['12:00'];
   const schedule = await ctx.repo.createSchedule({
     medicineId: medicine.id,
@@ -50,7 +50,7 @@ async function seed(ctx: Ctx, opts: { days?: DayRule; nickname?: string; linked?
 }
 
 const messages = (t: FakeTelegram) => t.sent.filter((s) => s.kind === 'message');
-const TEXT = 'Today was the last day of your <b>Revlimid</b> block. The next block starts on Sat 26/12, after a 7-day break.';
+const TEXT = 'Today was the last day of your <b>Revive</b> block. The next block starts on Sat 26/12, after a 7-day break.';
 
 describe('nextTakingDay', () => {
   it('finds the first day of the next block', () => {
@@ -62,7 +62,7 @@ describe('nextTakingDay', () => {
 
 describe('blockEndText', () => {
   it('names the medicine in bold, the next start day and the break length', () => {
-    expect(blockEndText('Revlimid', '2026-12-26', 7)).toBe(TEXT);
+    expect(blockEndText('Revive', '2026-12-26', 7)).toBe(TEXT);
     expect(blockEndText('a<b', '2027-01-04', 1)).toBe(
       'Today was the last day of your <b>a&lt;b</b> block. The next block starts on Mon 04/01, after a 1-day break.',
     );

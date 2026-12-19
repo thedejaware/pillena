@@ -3,7 +3,7 @@
 Approved by Mehmet on 2026-12-05.
 
 ## Why
-Sena takes vitamin D on Monday, Wednesday and Friday. "Every 2 days" cannot express this: it gives Mon, Wed, Fri, **Sun**, Tue…
+The user takes vitamin D on Monday, Wednesday and Friday. "Every 2 days" cannot express this: it gives Mon, Wed, Fri, **Sun**, Tue…
 
 ## Design
 - A fourth Days option, **Days of the week**: 7 toggle buttons, Mon–Sun. At least one day must be chosen. It repeats every week until paused, and it has no start date.

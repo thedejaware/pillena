@@ -29,7 +29,7 @@ function setup() {
 }
 
 async function seed(ctx: ReturnType<typeof setup>, opts: { days?: DayRule; nickname?: string; linked?: boolean } = {}) {
-  const person = await ctx.repo.createPerson({ name: 'Sena', phone: '+971500000001', timezone: 'Asia/Dubai' });
+  const person = await ctx.repo.createPerson({ name: 'Demo', phone: '+971500000001', timezone: 'Asia/Dubai' });
   if (opts.linked !== false) await ctx.repo.updatePerson(person.id, { telegramChatId: 555 });
   const medicine = await ctx.repo.createMedicine({ personId: person.id, nickname: opts.nickname ?? 'D Vitamin' });
   const schedule = await ctx.repo.createSchedule({

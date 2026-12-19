@@ -30,7 +30,7 @@ export interface Dot {
 
 /**
  * Short tags for medicine names: two words → their first letters ("D Vitamin" → "DV");
- * one word → its first two letters ("Revlimid" → "Re"). Names that would share a tag get three letters.
+ * one word → its first two letters ("Revive" → "Re"). Names that would share a tag get three letters.
  */
 export function shortCodes(names: string[]): string[] {
   const two = names.map((n) => {

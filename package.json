@@ -1,6 +1,7 @@
 {
   "name": "pillena",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "description": "Medicine reminder: Telegram voice notes first, AI phone call last.",
   "type": "module",

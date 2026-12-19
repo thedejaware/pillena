@@ -3,8 +3,8 @@ import { blockStartText, reminderText, takenEditText } from '../src/domain/messa
 
 describe('her messages: medicine names in bold, safe for Telegram HTML', () => {
   it('bold medicine name in every reminder', () => {
-    expect(reminderText('Sena', ['D Vitamin'], 1, 3, true)).toBe("Hi Sena, it's Pillena. Did you take your <b>D Vitamin</b>?");
-    expect(reminderText('Sena', ['D Vitamin', 'iron'], 3, 3, true)).toBe(
+    expect(reminderText('Demo', ['D Vitamin'], 1, 3, true)).toBe("Hi Demo, it's Pillena. Did you take your <b>D Vitamin</b>?");
+    expect(reminderText('Demo', ['D Vitamin', 'iron'], 3, 3, true)).toBe(
       'Reminder: did you have a chance to take your <b>D Vitamin</b> and <b>iron</b>? If not, Pillena will call you soon.',
     );
   });

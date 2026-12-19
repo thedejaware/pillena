@@ -8,7 +8,7 @@ Anyone can sign up. They add the people they care for (a wife, a husband, a pare
 ## Words used in this plan
 - **Account:** one sign-up, e.g. Mehmet.
 - **Carer:** a person who uses the website and gets alerts. An account has one or more carers.
-- **Person:** someone who gets reminders on Telegram and phone calls, e.g. Sena. A person belongs to one account.
+- **Person:** someone who gets reminders on Telegram and phone calls, e.g. a wife, a parent or yourself. A person belongs to one account.
 
 ## What is single-user today (what must change)
 | Today | Why it blocks other users |
@@ -28,7 +28,7 @@ What already works for many users with no change:
 ## Phases
 
 ### Phase 0 — Prove it first (2–4 weeks, almost no code)
-- Use Pillena every day with Sena: Revlimid 21/7, vitamin D, Ostrojen. Write down every problem.
+- Use Pillena every day in our own family: a 21-on/7-off medicine, a weekday vitamin and an every-3-days cream. Write down every problem.
 - Talk to 5–10 people who look after a parent or partner's medicine. Ask: would you use it, and would you pay?
 - Put a one-page site on pillena.com with a waiting list (email only).
 - **Done when:** 3 or more people say "I want this now", and our own use has run 2 weeks without surprises.
