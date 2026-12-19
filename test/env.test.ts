@@ -67,3 +67,22 @@ describe('loadEnv: dev mode', () => {
     expect(() => loadEnv({ ...full, DEV_MODE: '1', NODE_ENV: 'production' })).toThrow(/DEV_MODE/);
   });
 });
+
+describe('loadEnv: CALL_FROM_NUMBER', () => {
+  it('is optional: missing or empty gives null', () => {
+    expect(loadEnv(full).config.callFromNumber).toBeNull();
+    expect(loadEnv({ ...full, CALL_FROM_NUMBER: '  ' }).config.callFromNumber).toBeNull();
+    expect(loadEnv({ DEV_MODE: '1' }).config.callFromNumber).toBeNull();
+  });
+
+  it('reads and trims the number, in production and dev mode', () => {
+    expect(loadEnv({ ...full, CALL_FROM_NUMBER: ' +1 555 010 0000 ' }).config.callFromNumber).toBe('+1 555 010 0000');
+    expect(loadEnv({ DEV_MODE: '1', CALL_FROM_NUMBER: '+1 (555) 010-0000' }).config.callFromNumber).toBe('+1 (555) 010-0000');
+  });
+
+  it('refuses anything that is not a phone number', () => {
+    expect(() => loadEnv({ ...full, CALL_FROM_NUMBER: 'call me' })).toThrow(/CALL_FROM_NUMBER/);
+    expect(() => loadEnv({ ...full, CALL_FROM_NUMBER: '+1 555 <b>' })).toThrow(/CALL_FROM_NUMBER/);
+    expect(() => loadEnv({ ...full, CALL_FROM_NUMBER: '+' })).toThrow(/CALL_FROM_NUMBER/);
+  });
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blockStartText, reminderText, takenEditText } from '../src/domain/messages.js';
+import { LINKED_PERSON, blockStartText, linkedPersonText, reminderText, takenEditText } from '../src/domain/messages.js';
 
 describe('her messages: medicine names in bold, safe for Telegram HTML', () => {
   it('bold medicine name in every reminder', () => {
@@ -12,5 +12,19 @@ describe('her messages: medicine names in bold, safe for Telegram HTML', () => {
     expect(reminderText('A&B', ['x<y>'], 1, 3, true)).toBe("Hi A&amp;B, it's Pillena. Did you take your <b>x&lt;y&gt;</b>?");
     expect(takenEditText(['a&b'], new Date('2026-12-07T11:02:00Z'), 'Asia/Dubai')).toBe('✅ Taken at 15:02: <b>a&amp;b</b>.');
     expect(blockStartText('<pill>')).toBe('Tomorrow your <b>&lt;pill&gt;</b> starts again.');
+  });
+});
+
+describe('linkedPersonText', () => {
+  it('without a call number: the plain linked message', () => {
+    expect(linkedPersonText(null)).toBe(LINKED_PERSON);
+  });
+
+  it('with a call number: tells which number calls and to save it', () => {
+    expect(linkedPersonText('+1 555 010 0000')).toBe(
+      `${LINKED_PERSON}\n\n` +
+        'If you miss a reminder, Pillena may call you from +1 555 010 0000.\n' +
+        'Save this number as "Pillena" so you know it\'s us.',
+    );
   });
 });

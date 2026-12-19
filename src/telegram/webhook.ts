@@ -2,7 +2,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Hono } from 'hono';
 import { handleCallback } from './callbacks.js';
-import { LINKED_ALERT, LINKED_PERSON, LINK_INVALID } from '../domain/messages.js';
+import { LINKED_ALERT, LINK_INVALID, linkedPersonText } from '../domain/messages.js';
 import type { Deps } from '../types.js';
 
 /** Constant-time string compare (hash first so lengths do not leak). */
@@ -52,5 +52,5 @@ async function handleMessage(msg: NonNullable<TgUpdate['message']>, deps: Deps):
     return;
   }
   await deps.repo.addEvent({ type: 'tg_linked', payload: { kind: target.kind, id: target.id } });
-  await deps.telegram.sendMessage(chat.id, target.kind === 'person' ? LINKED_PERSON : LINKED_ALERT);
+  await deps.telegram.sendMessage(chat.id, target.kind === 'person' ? linkedPersonText(deps.config.callFromNumber) : LINKED_ALERT);
 }

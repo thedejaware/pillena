@@ -76,6 +76,15 @@ export function laterAnswer(waitMinutes: number): string {
 }
 
 export const LINKED_PERSON = `You're linked ✅ ${BOT_NAME} will send your medicine reminders here.`;
+/** The linked message for the person; names the call number when CALL_FROM_NUMBER is set. */
+export function linkedPersonText(callFromNumber: string | null): string {
+  if (!callFromNumber) return LINKED_PERSON;
+  return (
+    `${LINKED_PERSON}\n\n` +
+    `If you miss a reminder, ${BOT_NAME} may call you from ${callFromNumber}.\n` +
+    `Save this number as "${BOT_NAME}" so you know it's us.`
+  );
+}
 export const LINKED_ALERT = `You're linked ✅ You'll get an alert here when a dose is missed.`;
 export const LINK_INVALID = `This link has expired or was already used. Ask for a new one.`;
 

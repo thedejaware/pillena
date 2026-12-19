@@ -36,6 +36,10 @@ For each dose, Pillena climbs a ladder. One tap on **Taken ✅** stops it at any
 
 You choose the number of messages (at least 3), the wait between them, and whether to call.
 
+The call always comes from one number: your Twilio number. Save it in the person's contacts as "Pillena",
+so they know who is calling and answer. Set `CALL_FROM_NUMBER`, and the bot tells the person this number
+when they link Telegram.
+
 ## Features
 
 - **Day rules for real treatments**: every day, every N days, days of the week (Mon, Wed, Fri),

@@ -3,7 +3,7 @@ import { telegramRoutes } from '../src/telegram/webhook.js';
 import { MemoryRepo } from '../src/repo/memory.js';
 import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, silentLog, testConfig } from '../src/fakes.js';
 import { DEFAULT_LADDER } from '../src/domain/ladder.js';
-import { LINKED_ALERT, LINKED_PERSON, LINK_INVALID } from '../src/domain/messages.js';
+import { LINKED_ALERT, LINKED_PERSON, LINK_INVALID, linkedPersonText } from '../src/domain/messages.js';
 import type { Deps, Dose, Person, Reminder } from '../src/types.js';
 
 const NOW = new Date('2026-12-04T10:00:00Z');
@@ -68,6 +68,24 @@ describe('linking', () => {
     expect(res.status).toBe(200);
     expect(tg.sent).toEqual([{ kind: 'message', chatId: 999, messageId: 1000, text: LINKED_PERSON, buttons: undefined }]);
     expect((await repo.getPerson(person.id))!.telegramChatId).toBe(999);
+  });
+
+  it('tells a linked person which number will call, when CALL_FROM_NUMBER is set', async () => {
+    deps.config = testConfig({ telegramWebhookSecret: SECRET, callFromNumber: '+1 555 010 0000' });
+    app = telegramRoutes(deps);
+    await repo.setLinkToken({ kind: 'person', id: person.id }, 'tok1', new Date('2027-01-01'));
+    await post({ message: { text: '/start tok1', chat: { id: 999, type: 'private' } } });
+    expect(tg.sent[0]!.text).toBe(linkedPersonText('+1 555 010 0000'));
+    expect(tg.sent[0]!.text).toContain('+1 555 010 0000');
+  });
+
+  it('alert contacts never get the call number (they are never called)', async () => {
+    deps.config = testConfig({ telegramWebhookSecret: SECRET, callFromNumber: '+1 555 010 0000' });
+    app = telegramRoutes(deps);
+    const a = await repo.createAlertContact({ name: 'Helper' });
+    await repo.setLinkToken({ kind: 'alert_contact', id: a.id }, 'tok2', new Date('2027-01-01'));
+    await post({ message: { text: '/start tok2', chat: { id: 777, type: 'private' } } });
+    expect(tg.sent[0]!.text).toBe(LINKED_ALERT);
   });
 
   it('links an alert contact', async () => {

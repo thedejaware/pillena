@@ -101,6 +101,7 @@ export function testConfig(over: Partial<AppConfig> = {}): AppConfig {
     telegramWebhookSecret: 'tg-secret',
     elevenLabsWebhookSecret: 'el-secret',
     callMinutesPerMonth: 15,
+    callFromNumber: null,
     defaultTimezone: 'Asia/Dubai',
     supabaseUrl: '',
     supabaseAnonKey: '',

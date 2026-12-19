@@ -39,7 +39,11 @@ function common(env: Env) {
   if (!DateTime.now().setZone(defaultTimezone).isValid) {
     throw new Error(`DEFAULT_TIMEZONE is not a valid timezone: "${defaultTimezone}"`);
   }
-  return { callMinutesPerMonth, defaultTimezone };
+  const callFromNumber = env.CALL_FROM_NUMBER?.trim() || null;
+  if (callFromNumber && !/^\+?[0-9][0-9 ()-]{5,24}$/.test(callFromNumber)) {
+    throw new Error('CALL_FROM_NUMBER must be a phone number, e.g. +1 555 010 0000.');
+  }
+  return { callMinutesPerMonth, defaultTimezone, callFromNumber };
 }
 
 /**

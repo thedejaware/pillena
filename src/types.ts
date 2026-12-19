@@ -252,6 +252,8 @@ export interface AppConfig {
   elevenLabsWebhookSecret: string;
   /** Free ElevenLabs call minutes per month (CALL_MINUTES_PER_MONTH, default 15). */
   callMinutesPerMonth: number;
+  /** The number the call comes from, shown when a person links (CALL_FROM_NUMBER, optional). */
+  callFromNumber: string | null;
   /** Default timezone for new people (DEFAULT_TIMEZONE, default Asia/Dubai). */
   defaultTimezone: string;
   /** For the admin page login (sent to the browser; anon key is public by design). */
