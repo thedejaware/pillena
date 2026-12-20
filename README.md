@@ -89,12 +89,52 @@ Pillena runs as one small Node server with a database. For your own family it co
 | [Twilio](https://www.twilio.com) | The phone number the call comes from | About $1.15 a month + call minutes |
 | [Railway](https://railway.com) (or any Node host) | Runs the server | About $5 a month |
 
+Everything runs on **your own accounts and keys**, so the bills are yours and the data stays in your
+own database. Nothing goes through pillena.com.
+
+### Two ways to run it
+
+- **On a server (for real use).** Deploy to [Railway](https://railway.com) or any Node host. It runs
+  all day, also when your laptop is off. This is what you want for real reminders.
+- **On your laptop (to try it).** `npm run dev` runs it with fake Telegram, fake calls and demo data.
+  No keys needed, nothing is sent. Real reminders don't work from a laptop: the laptop must stay on, and
+  Telegram and ElevenLabs need a public `https` address to send button presses and call results to.
+
+### Keys you need
+
+Put these in the server's environment variables (on Railway: the service's **Variables** tab).
+For a local file, copy [.env.example](.env.example) to `.env`. Keys never go in git.
+
+| Variable | Where to get it |
+| --- | --- |
+| `PUBLIC_BASE_URL` | Your server's https address, e.g. Railway → Settings → Networking → **Generate domain** |
+| `ADMIN_EMAIL` | The email you log in with. Also add it as a user in Supabase → Authentication → Users |
+| `TELEGRAM_BOT_TOKEN` | Telegram → **@BotFather** → `/newbot` |
+| `TELEGRAM_BOT_USERNAME` | Your bot's username from BotFather, e.g. `my_pills_bot` |
+| `TELEGRAM_WEBHOOK_SECRET` | Make one yourself: `openssl rand -hex 24` |
+| `SUPABASE_URL` | Supabase → Project Settings → Data API → Project URL |
+| `SUPABASE_SERVICE_KEY` | Supabase → Project Settings → API Keys → the **secret** (`service_role`) key. Server only |
+| `SUPABASE_ANON_KEY` | Supabase → Project Settings → API Keys → the **publishable** (`anon`) key. Used by the login page |
+| `ELEVENLABS_API_KEY` | ElevenLabs → Developers → API keys |
+| `ELEVENLABS_AGENT_ID`, `ELEVENLABS_PHONE_NUMBER_ID`, `ELEVENLABS_VOICE_ID`, `ELEVENLABS_WEBHOOK_SECRET` | From the voice agent setup: [docs/ELEVENLABS-AGENT.md](docs/ELEVENLABS-AGENT.md) |
+
+Optional:
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `NODE_ENV` | — | Set to `production` on the server |
+| `DEFAULT_TIMEZONE` | `Asia/Dubai` | Timezone for new people and for the web page's views |
+| `CALL_MINUTES_PER_MONTH` | `15` | The call step is skipped when this month's minutes are used up |
+| `CALL_FROM_NUMBER` | — | Your Twilio number; the bot shows it when a person links, so they save it |
+
+Your Twilio number and its keys are not Pillena variables. You import the number into ElevenLabs once,
+and ElevenLabs makes the calls through it.
+
+### Step by step
+
 1. Create the accounts and keys: [docs/SETUP.md](docs/SETUP.md).
 2. Set up the voice agent: [docs/ELEVENLABS-AGENT.md](docs/ELEVENLABS-AGENT.md).
-3. Create the tables, deploy, and link Telegram: [docs/DEPLOY.md](docs/DEPLOY.md).
-
-Keys and server settings go in environment variables; [.env.example](.env.example) lists them all. Keys
-never go in git.
+3. Deploy and run the first test: [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## How it's built
 

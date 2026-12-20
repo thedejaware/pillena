@@ -1,47 +1,64 @@
-# Pillena — your setup guide
+# Pillena — accounts and keys
 
+This guide creates every account Pillena needs and tells you where each key comes from.
+The full list of variables is in the [README](../README.md#keys-you-need).
 
-**Key rule:** you create every account and copy every key yourself. Keep keys in your password manager for now. When the repo exists, paste them into its `.env` file. `.env` is never committed to git.
+**Keep keys safe:** copy each key into your password manager as you go. Later you paste them into
+your server's variables. Keys never go in git, in an issue or in a chat.
 
-## Do now (needed on evening 1)
+## 1. Telegram bot (5 min)
 
-### 1. Telegram bot (5 min)
-1. In Telegram, open **@BotFather**. Send `/newbot`.
-2. Display name: `Pillena`.
-3. Username: must end in `bot`, for example `pillena_bot` (if taken: `pillena_meds_bot`).
-4. Copy the **bot token** → `TELEGRAM_BOT_TOKEN`.
-5. Turn on **2-step verification** in Telegram (Settings → Privacy and Security). Ask your wife to do the same.
+1. In Telegram, open **@BotFather** and send `/newbot`.
+2. Pick a display name (for example `Pillena`) and a username that ends in `bot` (for example `my_pills_bot`).
+3. Copy the **bot token** → `TELEGRAM_BOT_TOKEN`. The username → `TELEGRAM_BOT_USERNAME`.
+4. Make a random secret → `TELEGRAM_WEBHOOK_SECRET`: run `openssl rand -hex 24`.
+5. Turn on **2-step verification** in Telegram (Settings → Privacy and Security). Ask the person
+   who gets the reminders to do the same.
 
-### 2. Supabase project (5 min)
-1. supabase.com → New project. Name: `pillena`. Free plan.
-2. Region: near Dubai (for example Mumbai). Save the database password.
-3. Copy: **Project URL** → `SUPABASE_URL`, **secret / service_role key** → `SUPABASE_SERVICE_KEY`, **anon / publishable key** → `SUPABASE_ANON_KEY`.
-4. Authentication → Users → **Add user** → your email. This is the only login for the admin page (`ADMIN_EMAIL`).
-5. Authentication → Email Templates → Magic Link: add the line `Your code: {{ .Token }}`. You log in with this code (Supabase sends 8 digits).
+## 2. Supabase project (10 min)
 
-### 3. (Removed) Quiet hours
-- Removed on 2026-12-05. Reminders and calls follow the times you set, at any hour. There is no `QUIET_HOURS` variable.
+1. [supabase.com](https://supabase.com) → **New project**. The free plan is enough. Pick a region near you
+   and save the database password.
+2. Copy the keys:
+   - Project Settings → Data API → **Project URL** → `SUPABASE_URL`
+   - Project Settings → API Keys:
+     - the **secret** (`service_role`) key → `SUPABASE_SERVICE_KEY` (server only, never in the browser)
+     - the **publishable** (`anon`) key → `SUPABASE_ANON_KEY`
+3. **Create the tables.** With the [Supabase CLI](https://supabase.com/docs/guides/cli):
+   ```bash
+   supabase link --project-ref <your-project-ref>
+   supabase db push
+   ```
+   Without the CLI: SQL Editor → run **every** file in `supabase/migrations/`, one by one, in name order
+   (oldest first).
+4. **Your login.** Authentication → Users → **Add user** → your email. Put the same email in `ADMIN_EMAIL`.
+   Only this email can open the web page.
+5. **Login code in the email.** Authentication → Email Templates → **Magic Link**: add the line
+   `Your code: {{ .Token }}`. On the web page you type your email, then this code.
 
-## Do later (needed on evening 2)
+## 3. Twilio phone number (15 min)
 
-### 4. Twilio (15 min)
-1. twilio.com → sign up. A trial account plays a "trial" message and can only call verified numbers, so **upgrade** (add a small balance).
-2. Buy a **US number with Voice** ($1.15 per month).
-3. Voice → Settings → **Geo permissions** → turn on **United Arab Emirates**. Without this, calls to her phone fail.
-4. Copy **Account SID** and **Auth Token** (you need them in step 5).
+1. [twilio.com](https://www.twilio.com) → sign up. A trial account plays a "trial" message and can only
+   call verified numbers, so **upgrade** (add a small balance).
+2. Buy a number with **Voice** (a US number is about $1.15 a month).
+3. Voice → Settings → **Geo permissions** → turn on the country of the phone you will call. Without this,
+   the calls fail.
+4. Copy the **Account SID** and **Auth Token**. You need them once, in step 4. They are not Pillena variables.
+5. Optional: put the number in `CALL_FROM_NUMBER`, so the bot tells people which number will call.
 
-### 5. ElevenLabs (10 min)
-1. elevenlabs.io → sign up, **free plan**.
-2. Agents → Phone numbers → **Import from Twilio**: paste the US number, Account SID and Auth Token.
-3. Profile → API keys → new key → `ELEVENLABS_API_KEY`. It is used for the call. (Reminders are Telegram text messages since 2026-12-05, so no text-to-speech is needed.)
-4. Create the agent: follow [ELEVENLABS-AGENT.md](ELEVENLABS-AGENT.md). It also says where to find `ELEVENLABS_AGENT_ID`, `ELEVENLABS_PHONE_NUMBER_ID`, `ELEVENLABS_VOICE_ID` and the webhook secret.
+## 4. ElevenLabs voice agent (20 min)
 
-## Do at deploy (evening 3)
+1. [elevenlabs.io](https://elevenlabs.io) → sign up. The free plan has 15 call minutes a month.
+2. Follow [ELEVENLABS-AGENT.md](ELEVENLABS-AGENT.md). It creates the agent, imports your Twilio number,
+   and gives you `ELEVENLABS_API_KEY`, `ELEVENLABS_AGENT_ID`, `ELEVENLABS_PHONE_NUMBER_ID`,
+   `ELEVENLABS_VOICE_ID` and `ELEVENLABS_WEBHOOK_SECRET`.
 
-### 6. Railway
-- Follow [DEPLOY.md](DEPLOY.md). You paste the keys into Railway variables yourself.
+## 5. Deploy
 
-## Ask your wife
-- Is it OK that a bot messages and calls her?
-- Telegram installed, bot notifications **on**.
-- Save the US number in her contacts as "Pillena — medicine".
+Follow [DEPLOY.md](DEPLOY.md). You paste the keys into the server's variables yourself.
+
+## Before you add someone
+
+- Ask them first: is it OK that a bot messages them and an AI calls them?
+- They need Telegram installed, with notifications **on** for your bot.
+- Ask them to save your Twilio number in their contacts as "Pillena", so they pick up the call.
