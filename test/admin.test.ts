@@ -127,8 +127,8 @@ describe('medicines', () => {
     expect(m).not.toHaveProperty('note');
     expect(m).not.toHaveProperty('voiceFileId');
     expect((await json(await call('GET', `/people/${person.id}/medicines`))).length).toBe(2);
-    const u = await json(await call('PATCH', `/medicines/${med.id}`, { nickname: 'blue pill' }));
-    expect(u).toMatchObject({ nickname: 'blue pill' });
+    const u = await json(await call('PATCH', `/medicines/${med.id}`, { nickname: 'vitamin D' }));
+    expect(u).toMatchObject({ nickname: 'vitamin D' });
   });
   it('active change calls the hook for each schedule', async () => {
     const { med, sch } = await seed();

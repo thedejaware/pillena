@@ -7,7 +7,7 @@ import { Landing } from './Landing';
 
 afterEach(cleanup);
 
-const ALERT = 'Sena has not confirmed blue pill (due 09:00). Reason: no answer to the messages and the call.';
+const ALERT = 'Sena has not confirmed vitamin D (due 09:00). Reason: no answer to the messages and the call.';
 /** Text split by <strong> tags still matches as one sentence. */
 const whole = (text: string) => (_: string, el: Element | null) => el?.tagName === 'P' && el.textContent === text;
 
@@ -49,7 +49,7 @@ describe('Landing (version 2, Mehmet design)', () => {
     render(<Landing />);
     const demo = screen.getByRole('region', { name: 'Example: one missed dose' });
     expect(within(demo).getByText(/Hi Sena, it's Pillena\. Did you take your/)).toBeInTheDocument();
-    expect(within(demo).getByText(whole('Reminder: did you take your blue pill? If not, Pillena will call you soon.'))).toBeInTheDocument();
+    expect(within(demo).getByText(whole('Reminder: did you take your vitamin D? If not, Pillena will call you soon.'))).toBeInTheDocument();
     expect(within(demo).getByText('Your phone (Caregiver alert)')).toBeInTheDocument();
     expect(within(demo).getByText(/Pillena is calling/)).toBeInTheDocument();
     expect(within(demo).getByText(whole(ALERT))).toBeInTheDocument();
@@ -59,11 +59,11 @@ describe('Landing (version 2, Mehmet design)', () => {
     const user = userEvent.setup();
     render(<Landing />);
     await user.click(screen.getByRole('button', { name: 'Taken' }));
-    expect(screen.getByText('✅ Taken at 09:02: blue pill.')).toBeInTheDocument();
+    expect(screen.getByText('✅ Taken at 09:02: vitamin D.')).toBeInTheDocument();
     expect(screen.queryByText(whole(ALERT))).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(screen.getByText(whole(ALERT))).toBeInTheDocument();
-    expect(screen.queryByText('✅ Taken at 09:02: blue pill.')).toBeNull();
+    expect(screen.queryByText('✅ Taken at 09:02: vitamin D.')).toBeNull();
   });
 
   it('Later in the demo answers like the bot', async () => {

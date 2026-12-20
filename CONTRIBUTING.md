@@ -20,7 +20,7 @@ npm run typecheck && npm run typecheck:web
 - Write the test first, then the code. Tests run without any account or network.
 - Keep the reminder engine safe: a failure in one dose or one person must never stop the others.
 - Never log or commit keys, tokens, phone numbers, emails or real names. Use made-up data in tests
-  ("Demo", "+971500000000", "blue pill").
+  ("Demo", "+971500000000", "vitamin D").
 - Use medicine nicknames in examples, not real drug names.
 - Keep text short and plain. Many people who get these reminders read English as a second
   language.

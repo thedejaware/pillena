@@ -28,10 +28,10 @@ For each dose, Pillena climbs a ladder. One tap on **Taken ✅** stops it at any
 
 | When | What happens |
 | --- | --- |
-| 09:00 | A Telegram message: *"Hi Sena, it's Pillena. Did you take your **blue pill**?"* with **Taken ✅** and **Later ⏰** buttons |
+| 09:00 | A Telegram message: *"Hi Sena, it's Pillena. Did you take your **vitamin D**?"* with **Taken ✅** and **Later ⏰** buttons |
 | 09:20 | A second message |
 | 09:40 | A third message: *"…If not, Pillena will call you soon."* |
-| 10:00 | **An AI phone call** asks: *"Did you take your blue pill?"* A "yes" on the call counts too. |
+| 10:00 | **An AI phone call** asks: *"Did you take your vitamin D?"* A "yes" on the call counts too. |
 | 10:20 | **An alert to you** on Telegram: who missed which medicine, and why (no answer, or said no on the call). |
 
 You choose the number of messages (at least 3), the wait between them, and whether to call.
@@ -44,7 +44,7 @@ when they link Telegram.
 
 - **Day rules for real treatments**: every day, every N days, days of the week (Mon, Wed, Fri),
   or *N days on, M days off* (for example 21 on, 7 off). The evening before a new block, Pillena
-  says *"Tomorrow your blue pill starts again."*
+  says *"Tomorrow your vitamin D starts again."*
 - **Times**: fixed times (09:00, 21:00), or every N hours inside a window (every 4 hours from 08:00
   to 20:00).
 - **One message for many pills**: doses for the same person at the same time come together.
@@ -57,7 +57,7 @@ when they link Telegram.
 - **Each person in their own timezone.**
 - **Reliable**: a failed Telegram message is tried again after 3 and 10 seconds, then every
   minute, so a short network problem does not make a reminder 20 minutes late.
-- **Private by default**: medicines have nicknames ("blue pill"), so no drug name has to be
+- **Private by default**: medicines have nicknames you choose, so no drug name has to be
   written anywhere. Your data stays in your own database.
 
 <p align="center"><img src="docs/images/app.png" alt="The admin page on a phone: today's doses, the month calendar, a person's medicines, and the schedule form with day rules." width="900"></p>

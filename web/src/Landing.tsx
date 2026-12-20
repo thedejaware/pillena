@@ -115,13 +115,13 @@ function Demo() {
       <article className="lp-msg">
         <div className="lp-msg-row">
           <p>
-            Hi Sena, it's Pillena. Did you take your <strong>blue pill</strong>?
+            Hi Sena, it's Pillena. Did you take your <strong>vitamin D</strong>?
           </p>
           <span className="lp-time">09:00</span>
         </div>
         {state === 'taken' ? (
           <p className="lp-reply lp-reply-ok" role="status">
-            ✅ Taken at 09:02: blue pill.
+            ✅ Taken at 09:02: vitamin D.
           </p>
         ) : (
           <div className="lp-msg-buttons">
@@ -144,7 +144,7 @@ function Demo() {
         <>
           <article className="lp-msg lp-msg-row">
             <p>
-              Reminder: did you take your <strong>blue pill</strong>? If not, Pillena will call you soon.
+              Reminder: did you take your <strong>vitamin D</strong>? If not, Pillena will call you soon.
             </p>
             <span className="lp-time">09:40</span>
           </article>
@@ -158,7 +158,7 @@ function Demo() {
           <article className="lp-msg lp-msg-alert">
             <Icon name="alert" />
             <p>
-              Sena has not confirmed <strong>blue pill</strong> (due 09:00). Reason: no answer to the messages and the call.
+              Sena has not confirmed <strong>vitamin D</strong> (due 09:00). Reason: no answer to the messages and the call.
             </p>
             <span className="lp-time">10:20</span>
           </article>
@@ -195,7 +195,7 @@ const STEPS = [
 const SCHEDULE = [
   { icon: 'user' as const, who: 'Mom · Morning meds', when: '08:30 CET · Madrid', status: 'Taken', tone: 'ok' },
   { icon: 'heart' as const, who: 'Partner · Magnesium', when: '21:00 GMT · London', status: 'Scheduled', tone: 'plain' },
-  { icon: 'user' as const, who: 'You · Blue pill', when: '09:00 EST · New York', status: 'Follow-up', tone: 'sand' },
+  { icon: 'user' as const, who: 'You · Vitamin D', when: '09:00 EST · New York', status: 'Follow-up', tone: 'sand' },
 ];
 
 export function Landing() {
