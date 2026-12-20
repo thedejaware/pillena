@@ -22,14 +22,15 @@ describe('Landing (version 2, Mehmet design)', () => {
     for (const l of logins) expect(l).toHaveAttribute('href', '#/login');
   });
 
-  it('has no sign-up buttons and no waiting-list text (the #/signup page itself still works)', () => {
+  it('every sign-up button opens the sign-up page', () => {
     render(<Landing />);
     for (const name of ['Sign up', 'Start free reminders', 'Set up a reminder', 'Sign up free']) {
-      expect(screen.queryByRole('link', { name })).toBeNull();
+      const links = screen.getAllByRole('link', { name });
+      expect(links.length).toBeGreaterThan(0);
+      for (const l of links) expect(l).toHaveAttribute('href', '#/signup');
     }
-    for (const l of screen.queryAllByRole('link')) expect(l).not.toHaveAttribute('href', '#/signup');
-    expect(screen.queryByText(/join the list/i)).toBeNull();
-    expect(screen.getByRole('button', { name: /See how it works/ })).toBeInTheDocument();
+    expect(screen.queryByText(/coming soon/i)).toBeNull();
+    expect(screen.getByText("Free for Telegram reminders. Join the list and we'll let you in soon.")).toBeInTheDocument();
   });
 
   it('only says true things', () => {

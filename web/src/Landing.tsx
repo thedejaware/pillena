@@ -2,10 +2,9 @@
  * The page logged-out visitors see at pillena.com.
  * The demo card keeps the look of Mehmet's design image (green card, its own colours), 2026-12-07.
  * Version 2: Mehmet's own design, in our logo, colours and fonts (docs/superpowers/specs/2026-12-07-landing-page-design.md).
- * The demo copies the real bot texts in src/domain/messages.ts. No sign-up buttons for now (2026-12-20);
- * the #/signup waiting-list page still works for anyone who has the link.
+ * The demo copies the real bot texts in src/domain/messages.ts. Sign-up buttons open #/signup (a waiting list for now).
  */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Logo } from './Logo';
 
 /** Tabler outline icons (MIT), inlined so there is no icon package or font. */
@@ -75,6 +74,15 @@ function Icon({ name, size = 20 }: { name: keyof typeof PATHS; size?: number }) 
     <svg className="icon" viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {PATHS[name]}
     </svg>
+  );
+}
+
+/** A sign-up button: opens the sign-up page (a waiting list for now). */
+function SignUp({ children }: { children: ReactNode }) {
+  return (
+    <a href="#/signup" className="lp-btn lp-primary">
+      {children}
+    </a>
   );
 }
 
@@ -208,6 +216,7 @@ export function Landing() {
             <a href="#/login" className="lp-btn lp-secondary">
               Log in
             </a>
+            <SignUp>Sign up</SignUp>
           </div>
         </div>
       </header>
@@ -221,10 +230,14 @@ export function Landing() {
             <h1>Medicine reminders that don't give up.</h1>
             <p className="lp-lead">Telegram messages first, a phone call if needed, and an alert to you if a dose is missed.</p>
             <div className="lp-actions">
+              <SignUp>
+                <Icon name="bell" /> Start free reminders
+              </SignUp>
               <button type="button" className="lp-btn lp-secondary" onClick={() => scrollTo('how-it-works')}>
                 See how it works <Icon name="arrowDown" />
               </button>
             </div>
+            <p className="lp-note">Free for Telegram reminders. Join the list and we'll let you in soon.</p>
             <ul className="lp-features">
               <li>
                 <Icon name="clock" /> Your own timezone
@@ -267,6 +280,9 @@ export function Landing() {
           <div className="lp-split-text">
             <h2>For anyone who looks after someone's medicine</h2>
             <p>A parent, a partner, or yourself. Add their medicines and times once. Pillena does the asking every day, in their own timezone.</p>
+            <SignUp>
+              Set up a reminder <Icon name="arrowRight" />
+            </SignUp>
           </div>
           <div className="lp-card lp-schedule">
             <div className="lp-schedule-head">
@@ -294,7 +310,9 @@ export function Landing() {
           <div className="lp-closing">
             <div>
               <h2>Never wonder if they remembered today's dose.</h2>
+              <p>Free for Telegram reminders. Join the list today.</p>
             </div>
+            <SignUp>Sign up free</SignUp>
           </div>
         </section>
       </main>
