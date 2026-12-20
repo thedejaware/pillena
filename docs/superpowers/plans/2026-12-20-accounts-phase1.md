@@ -14,8 +14,11 @@
 
 1. **The repo is public.** No email, phone number or real name may appear in any repo file, migration included. Migration 1 finds Mehmet's login as **the only row in `auth.users`**. It raises an error if there are 0 or 2+ rows. (Today there is exactly 1.)
 2. **"Sign up" opens the real Create-an-account page.** The waiting list is removed: the `/api/signup` route, `src/http/signups.ts`, its tests, the `addSignup` / `listSignups` repo methods and the old email-only `web/src/SignUp.tsx` form. The `signups` table and its rows stay in the database, untouched.
-3. **Mehmet will approve anyone**, before Phase 4's privacy policy exists. This is his decision. It makes Phase 4 (privacy policy, delete my account) more urgent; say so in the final report.
+3. **Mehmet will approve anyone.** The privacy page and "Delete my account" are now part of Phase 1 (change 7, Task 11), so a public launch is allowed.
 4. **`CALL_FROM_NUMBER`** (added 2026-12-19) stays. After linking, the person gets the linked message (with the number) first, then the consent question.
+5. **New families are Telegram-only (evening change).** `NEW_ACCOUNT_CALL_MINUTES` defaults to **0**. An account with `callMinutesPerMonth = 0` never calls; its missed doses get the new reason `calls_off` and the alert says `no call: calls are not on for this family`. Mehmet raises minutes by SQL (runbook).
+6. **The `waiting list` lines on the landing page go** (they were restored this evening only so visitors could leave an email until accounts exist).
+7. **Privacy page and "Delete my account"** (spec "Changes on 2026-12-20", items 2–3): Task 11.
 
 ## Global Constraints
 
@@ -25,7 +28,7 @@
 - Never run `test/repo.supabase.test.ts` against production. Only a local or throwaway database.
 - Every `/api` data route answers **404** for another account's id (never 403: don't reveal that the row exists).
 - Text the user sees is short, plain English.
-- Values fixed by the spec: new accounts get `NEW_ACCOUNT_CALL_MINUTES` (default **2**) minutes; Mehmet's account **15**; at most **5** people per account; "Ask again" at most once per **24 hours**; at most **3** test calls per account per local day; password rules: at least 8 characters, one capital letter, one number, one special character.
+- Values fixed by the spec: new accounts get `NEW_ACCOUNT_CALL_MINUTES` (default **0**) minutes; Mehmet's account **15**; at most **5** people per account; "Ask again" at most once per **24 hours**; at most **3** test calls per account per local day; password rules: at least 8 characters, one capital letter, one number, one special character.
 - Commit after each task on branch `accounts-phase1`. Never push. Never merge to main.
 
 ## Review Focus
@@ -150,13 +153,13 @@ export interface Repo {
 - Consumes: Task 1's `Repo` / `AccountRepo` / row types (implement exactly the same contract).
 
 - [ ] **Step 1: Write the migration SQL**, in one transaction, following spec "Moving the live data" step 1, with these fixed choices:
-  - `accounts` and `carers` as in the spec, plus `alter table … enable row level security` on both (no policies, like every other table).
+  - `accounts` and `carers` as in the spec (`carers.account_id … references accounts(id) on delete cascade`), plus `alter table … enable row level security` on both (no policies, like every other table).
   - Operator account: `name 'Pillena'`, `call_minutes_per_month 15`, `timezone 'Asia/Dubai'`, `status 'approved'`, `status_at now()`. Its owner carer: `auth_user_id` and `email` from **the only row** of `auth.users`; a `DO` block raises `exception 'Expected exactly one login in auth.users, found %'` when the count is not 1. No email literal in the file.
   - `account_id uuid not null references accounts(id) on delete cascade` on `people, medicines, schedules, doses, reminders, events, alert_contacts`, with a temporary default = the operator account id (set with `execute format(... %L ...)` inside the `DO` block), backfilled, then `not null`; an index on each.
   - `unique (id, account_id)` on `people, medicines, schedules, doses`; pair foreign keys exactly as the spec lists, `on delete cascade`.
   - Drop the global `unique (telegram_chat_id)` on `people` and `alert_contacts`; add `unique (account_id, telegram_chat_id)` on both.
   - `people`: `call_consent text not null default 'none' check (call_consent in ('none','asked','yes','no'))`, `call_consent_at timestamptz`, `call_consent_asked_at timestamptz`; then `update people set call_consent = 'yes', call_consent_at = now()`.
-  - `doses.missed_reason` check: drop and re-add with `'no_answer','no_call_minutes','no_call_consent','quiet_hours'`.
+  - `doses.missed_reason` check: drop and re-add with `'no_answer','no_call_minutes','no_call_consent','calls_off','quiet_hours'`.
 - [ ] **Step 2: Write the failing tests:** `test/mappers.test.ts` covers the new columns (`account_id`, `call_consent*`, account and carer rows). `test/migration-accounts.test.ts` (skipped without a test database) checks: every old row gets the operator account; every existing person has `call_consent = 'yes'`; an insert without `account_id` (old code path) still works; the migration fails when `auth.users` has 2 rows.
 - [ ] **Step 3: Run** `npx vitest run test/mappers.test.ts` — Expected: FAIL.
 - [ ] **Step 4: Implement** `SupabaseRepo.forAccount` and the account methods. Every `AccountRepo` query adds `.eq('account_id', accountId)`; updates match `id` and `account_id`; a missing row returns `null` / `false`. `createAccountWithOwner`: insert the account, then the carer; on unique violation `23505` for `auth_user_id`, delete the new account and return the existing carer's account with `created: false`.
@@ -171,10 +174,11 @@ export interface Repo {
 
 **Interfaces:**
 - Consumes: Task 1 (`Repo.getAccount`, `listAlertContacts(accountId)`, `callSecondsSince(accountId, since)`).
-- Produces: `MissedReason = 'no_answer' | 'no_call_minutes' | 'no_call_consent'`; `LadderContext = { callMinutesLeft: number; callConsent: boolean }`.
+- Produces: `MissedReason = 'no_answer' | 'no_call_minutes' | 'no_call_consent' | 'calls_off'`; `LadderContext = { callsOn: boolean; callMinutesLeft: number; callConsent: boolean }` (`callsOn` = `account.callMinutesPerMonth > 0`).
 
 - [ ] **Step 1: Write the failing tests:**
-  - ladder: at the call step, `callConsent: false` → `{ type: 'mark_missed', reason: 'no_call_consent' }` (checked before minutes); `callConsent: true` and minutes left → `{ type: 'call' }`.
+  - ladder: at the call step, `callsOn: false` → `{ type: 'mark_missed', reason: 'calls_off' }` (checked first); `callConsent: false` → `{ type: 'mark_missed', reason: 'no_call_consent' }` (checked before minutes); `callConsent: true` and minutes left → `{ type: 'call' }`.
+  - tick: an account with `callMinutesPerMonth: 0` and a person with consent `yes` → no call; the dose is missed with `calls_off`, and the alert text contains `no call: calls are not on for this family`.
   - tick: a missed dose in account A alerts only A's linked contacts; B's contacts get nothing.
   - tick: A has used all its 2 minutes, B has 15 → B's due call starts, A's dose is marked missed with `no_call_minutes`.
   - tick: month start in the account timezone — an `Asia/Dubai` account with a call of 600 s created at `2026-12-31T21:30:00Z`: at `2027-01-01T06:00:00Z` the used minutes this month are 10.
@@ -182,7 +186,7 @@ export interface Repo {
   - confirm: the "took it after all" alert goes only to the dose's account contacts.
   - doses made by generate and the block notices keep their account (`accountId` of new doses and events = the schedule's account).
 - [ ] **Step 2: Run** `npx vitest run test/ladder.test.ts test/tick.test.ts test/confirm.test.ts` — Expected: FAIL.
-- [ ] **Step 3: Implement.** In `runTick`, compute minutes left per account lazily (cache by account id): `account.callMinutesPerMonth - callSecondsSince(account.id, monthStartIn(account.timezone)) / 60`. Pass `callConsent: person.callConsent === 'yes'`. Add `no_call_consent` to `REASON_TEXT` with the text `no answer to the messages; no call: the person has not agreed to calls yet`. Remove `config.callMinutesPerMonth` and `CALL_MINUTES_PER_MONTH` (the account column replaces them; update `env.ts`, `fakes.ts`, `.env.example`, `test/env.test.ts`).
+- [ ] **Step 3: Implement.** In `runTick`, compute minutes left per account lazily (cache by account id): `account.callMinutesPerMonth - callSecondsSince(account.id, monthStartIn(account.timezone)) / 60`. Pass `callConsent: person.callConsent === 'yes'`. Add to `REASON_TEXT`: `no_call_consent` → `no answer to the messages; no call: the person has not agreed to calls yet`, and `calls_off` → `no answer to the messages; no call: calls are not on for this family`. Remove `config.callMinutesPerMonth` and `CALL_MINUTES_PER_MONTH` (the account column replaces them; update `env.ts`, `fakes.ts`, `.env.example`, `test/env.test.ts`).
 - [ ] **Step 4: Run** `npm test && npm run typecheck` — Expected: pass.
 - [ ] **Step 5: Commit** `git commit -m "Engine per account: minutes and alerts per account, no call without consent"`
 
@@ -196,7 +200,7 @@ export interface Repo {
 - Produces:
   - `AuthVerifier.verify(token): Promise<{ userId: string; email: string; provider: 'email' | 'google' } | null>` (`provider` from the Supabase user's `app_metadata.provider`; anything not `google` is `email`).
   - `FakeAuth(users: Record<string, { userId: string; email: string; provider?: 'email' | 'google' }>)`: a token maps to a user. Dev mode uses `{ dev: { userId: 'dev-user', email: config.adminEmail } }`.
-  - `AppConfig` gains `approvalRequired: boolean` (`APPROVAL_REQUIRED`, default `true`; only `false`/`0` turn it off) and `newAccountCallMinutes: number` (`NEW_ACCOUNT_CALL_MINUTES`, default `2`, a number ≥ 0).
+  - `AppConfig` gains `approvalRequired: boolean` (`APPROVAL_REQUIRED`, default `true`; only `false`/`0` turn it off) and `newAccountCallMinutes: number` (`NEW_ACCOUNT_CALL_MINUTES`, default `0`, a number ≥ 0).
   - `sessionMiddleware(deps: Deps, hooks: { onNewAccount(account: Account, carer: Carer, provider: 'email' | 'google'): Promise<void> })` — Hono middleware. Sets `c.set('repo', AccountRepo)` and `c.set('account', Account)`.
   - Route `GET /api/me` → `{ email: string; account: { id, name, status, timezone, callMinutesPerMonth } }`, allowed in every status.
   - Constant `MAX_PEOPLE_PER_ACCOUNT = 5` in `src/http/admin.ts`.
@@ -204,7 +208,7 @@ export interface Repo {
 
 - [ ] **Step 1: Write the failing tests** (`test/session.test.ts`, with `FakeAuth` and `MemoryRepo`):
   - no token / bad token → 401 `{ error: 'Please sign in.' }`.
-  - first request of an unknown user with `X-Timezone: Europe/Berlin` → creates one account (`status 'pending'`, `timezone 'Europe/Berlin'`, `callMinutesPerMonth 2`, `name` = the part of the email before `@`) and one owner carer; `onNewAccount` called once with provider.
+  - first request of an unknown user with `X-Timezone: Europe/Berlin` → creates one account (`status 'pending'`, `timezone 'Europe/Berlin'`, `callMinutesPerMonth 0`, `name` = the part of the email before `@`) and one owner carer; `onNewAccount` called once with provider.
   - a second request reuses it; two first requests at the same time (`Promise.all`) make one account and one `onNewAccount` call.
   - missing or invalid `X-Timezone` (`'Mars/Olympus'`) → account timezone = `config.defaultTimezone`; never 500.
   - **Mehmet's login:** a carer that already exists (seeded like the migration does, account `approved`) → that account, no new account, no `onNewAccount`.
@@ -271,7 +275,7 @@ export interface Repo {
   - a consent button pressed from another chat → ignored, consent unchanged.
   - `PATCH /api/people/:id` with a new phone → consent `none` and the question is sent again (if linked); a patch without a phone change keeps consent.
   - ask-consent: works once; a second call within 24 h → 400 `You can ask again tomorrow.`; after 24 h → works.
-  - test call: another account's person → 404; consent not `yes` → 400 `This person has not agreed to calls yet.`; no minutes left → 400 `No call minutes left this month.`; the 4th call in one local day (account timezone) → 400 `Only 3 test calls a day.`; a successful call adds a `test_call` event and calls the person's own phone.
+  - test call: another account's person → 404; an account with `callMinutesPerMonth: 0` → 400 `Calls are not on for this family.` (checked first); consent not `yes` → 400 `This person has not agreed to calls yet.`; no minutes left → 400 `No call minutes left this month.`; the 4th call in one local day (account timezone) → 400 `Only 3 test calls a day.`; a successful call adds a `test_call` event and calls the person's own phone.
 - [ ] **Step 2: Run** `npx vitest run test/consent.test.ts test/admin.test.ts test/telegram-webhook.test.ts` — Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** `npm test && npm run typecheck` — Expected: pass.
@@ -315,9 +319,9 @@ export interface Repo {
 - [ ] **Step 1: Write the failing tests:**
   - each person shows `Calls: agreed` / `Calls: waiting for answer` / `Calls: said no` / `Calls: not asked`; a person without Telegram shows `Not on Telegram: Pillena can't ask, so it never calls.`
   - "Ask again" posts to ask-consent and shows the server's error text when refused; it is hidden for `yes` and for people without Telegram.
-  - Settings "Call me now": a select of the account's people whose consent is `yes`; with none, the text `Nobody has agreed to calls yet.` and the button is disabled; the request sends `{ personId }`.
+  - Settings "Call me now": a select of the account's people whose consent is `yes`; with none, the text `Nobody has agreed to calls yet.` and the button is disabled; when `/api/me` shows `callMinutesPerMonth: 0`, the section shows only `Calls are not on for this family yet. Reminders and alerts work on Telegram.`; the request sends `{ personId }`.
   - An account with no people: the overview shows one next step `Add the first person you care for` linking to `#/people`.
-  - Landing: the two "Join the list" lines become `Free to start. Every new account is checked by hand.`
+  - Landing: the two "Join the list" lines become `Free to start. Every new account is checked by hand.`; every sign-up button opens `#/signup` (now Create an account).
 - [ ] **Step 2: Run** `npx vitest run --config web/vite.config.ts` — Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** `npx vitest run --config web/vite.config.ts && npm run typecheck:web` — Expected: pass.
@@ -348,16 +352,52 @@ export interface Repo {
 - [ ] **Step 1:** Dev mode: `FakeAuth` with `dev` (the seeded approved operator) and `dev-b` (`b@example.com`, new → pending); the dev login page shows both buttons (`Sign in (dev mode)`, `Sign in as a new user (dev mode)`). Test: `test/server.test.ts` — `dev-b` gets 403 pending, `dev` gets people.
 - [ ] **Step 2:** `.env.example` and docs: `APPROVAL_REQUIRED`, `NEW_ACCOUNT_CALL_MINUTES`, `RESEND_API_KEY`; remove `CALL_MINUTES_PER_MONTH`.
 - [ ] **Step 3:** `docs/RUNBOOK-PHASE1.md`, in order:
-  1. Mehmet's dashboard steps (he does them himself; no secret in chat or git): Resend account, add domain `pillena.com`, add its DNS records in Cloudflare; Supabase → Authentication: sign-up ON, Confirm email ON, minimum password 8, custom SMTP with Resend, Google provider (Google Cloud OAuth client; redirect URI `https://pvnnbzbumfrfwkvvhmhw.supabase.co/auth/v1/callback`), URL config (Site URL `https://pillena.com`, redirects `https://pillena.com/**`, `http://localhost:5173/**`, `http://localhost:3000/**`); Railway `RESEND_API_KEY`.
+  1. Mehmet's dashboard steps (he does them himself; no secret in chat or git): Resend account, add domain `pillena.com`, add its DNS records in Cloudflare; Supabase → Authentication: sign-up ON, Confirm email ON, minimum password 8, custom SMTP with Resend, Google provider (Google Cloud OAuth client; redirect URI `https://pvnnbzbumfrfwkvvhmhw.supabase.co/auth/v1/callback`), URL config (Site URL `https://pillena.com`, redirects `https://pillena.com/**`, `http://localhost:5173/**`, `http://localhost:3000/**`); Railway `RESEND_API_KEY`; Cloudflare Email Routing so `hello@pillena.com` forwards to his inbox (the privacy page's contact address).
   2. Mehmet checks his login still works with the old code, then sets a password with "Forgot password" (it uses the new SMTP).
   3. Backup: Supabase daily backup exists + manual `pg_dump` of the public tables.
-  4. Check `open_now = 0`, then `supabase db push` (migration 1). Check: every row has the operator account; Sena's person has consent `yes`.
+  4. Check `open_now = 0`, then `supabase db push` (migration 1). Check: every row has the operator account; the existing people have consent `yes`.
   5. Merge and push the code; wait for `/health` to show the commit; check a reminder still flows.
   6. Add migration 2 and push it after the first real tick on the new code.
   7. The manual checks from the spec's "Done when".
   8. One SQL line to approve by hand: `update accounts set status = 'approved', status_at = now() where id = '<account id>';`
+  9. One SQL line to turn calls on for a family: `update accounts set call_minutes_per_month = <n> where id = '<account id>';` (0 turns them off again).
 - [ ] **Step 4: Run** `npm test && npm run typecheck && npm run typecheck:web && npx vitest run --config web/vite.config.ts && npm run build` — Expected: all pass.
 - [ ] **Step 5: Commit** `git commit -m "Dev mode with two users, docs for accounts and email, Phase 1 runbook"`
+
+### Task 11: Privacy page and "Delete my account"
+
+Spec: "Changes on 2026-12-20", items 2 and 3.
+
+**Files:**
+- Create: `web/src/Privacy.tsx`, `web/src/Privacy.test.tsx`, `test/delete-account.test.ts`
+- Modify: `src/types.ts` (`Repo.deleteAccount`, `AuthAdmin`, `Deps.authAdmin`), `src/repo/memory.ts`, `src/repo/supabase.ts`, `src/fakes.ts` (`FakeAuthAdmin`), `src/http/auth.ts` (production `AuthAdmin`), `src/http/session.ts` (`/api/me` gains `isOperator`; `DELETE /api/account` allowed in every status), `src/http/admin.ts` or `session.ts` (the route), `src/elevenlabs/webhook.ts` + `src/telegram/callbacks.ts` only if a test shows a crash on a deleted reminder, `test/cross-account.test.ts` (add the route to its list), `web/src/App.tsx` (route `#/privacy`, public), `web/src/Landing.tsx` (footer link), `web/src/auth/CreateAccount.tsx` (agree line), `web/src/Settings.tsx` (link + Delete section), their tests
+
+**Interfaces:**
+- Produces:
+  - `Repo.deleteAccount(accountId: string): Promise<void>` — memory: removes every row with that `accountId` (all tables, carers, the account); Supabase: one `delete from accounts where id = …` (migration 1's `on delete cascade` removes the rest).
+  - `interface AuthAdmin { deleteUser(userId: string): Promise<void> }` (throws on failure); production uses `supabase.auth.admin.deleteUser`; `FakeAuthAdmin` records `deleted: string[]` and has `failNext: boolean`. `Deps.authAdmin: AuthAdmin`.
+  - `GET /api/me` gains `isOperator: boolean` (true when the account's owner email = `config.adminEmail`).
+  - `DELETE /api/account` with body `{ confirm: 'DELETE' }` → `200 { ok: true }`.
+- Consumes: Task 4's session middleware and `/api/me`; Task 9's route list.
+
+- [ ] **Step 1: Write the failing server tests** (`test/delete-account.test.ts`):
+  - account B (approved, with a person, medicine, schedule, doses, a reminder, events, an alert contact) deletes itself → every B row is gone, A's rows are all still there, `FakeAuthAdmin.deleted` = `[B's userId]`.
+  - body without `confirm: 'DELETE'` (missing, `'delete'`, `'yes'`) → 400 `{ error: 'Type DELETE to confirm.' }`, nothing deleted.
+  - the operator account → 400 `{ error: "This account can't be deleted here." }`, nothing deleted, no `deleteUser`.
+  - a `pending` and a `rejected` account can delete themselves (no 403).
+  - `deleteUser` fails → rows are still deleted, answer 200, an error log with the account id (no email).
+  - after delete, a tick has nothing to send for B, and a Telegram button press or an ElevenLabs webhook for B's old reminder id is ignored without an error.
+  - the same token after delete → a brand-new pending account (that is fine: the login was only kept because `deleteUser` failed).
+  - `GET /api/me` → `isOperator: true` for the operator, `false` for others.
+- [ ] **Step 2: Write the failing web tests:**
+  - `#/privacy` renders without login and contains the headings `What we store`, `Why`, `Who processes it`, `How long we keep it`, `How to delete it`, `Contact`, and the names `Supabase`, `Railway`, `Telegram`, `Twilio`, `ElevenLabs`, `Resend`, and `hello@pillena.com`.
+  - Landing footer and Settings have a `Privacy` link to `#/privacy`; Create an account shows `By creating an account you agree to the privacy page.` with the link.
+  - Settings, non-operator: a `Delete my account` section; the button stays disabled until the box holds exactly `DELETE`; pressing it sends `DELETE /api/account` with `{ confirm: 'DELETE' }`, then signs out and goes to the landing page; a server error shows its text.
+  - Settings, operator (`isOperator: true`): no Delete section.
+- [ ] **Step 3: Run** `npx vitest run test/delete-account.test.ts && npx vitest run --config web/vite.config.ts` — Expected: FAIL.
+- [ ] **Step 4: Implement.** Privacy text: the spec's item 2, in short plain sentences; no personal name or home address. Delete order: rows first (`repo.deleteAccount`), then `authAdmin.deleteUser`, so a failed login delete never leaves health data behind. Add `DELETE /api/account` to the cross-account suite's route list (B can only ever delete B).
+- [ ] **Step 5: Run** `npm test && npm run typecheck && npm run typecheck:web && npx vitest run --config web/vite.config.ts` — Expected: all pass.
+- [ ] **Step 6: Commit** `git commit -m "Privacy page and Delete my account (the operator account can't be deleted)"`
 
 ---
 

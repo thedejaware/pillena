@@ -1,6 +1,24 @@
 # Phase 1 — Many accounts, safely (design)
 
-Status: **design for review. Nothing is built.** Part of docs/PRODUCT-PLAN.md.
+Status: **approved, updated 2026-12-20. Being built on branch `accounts-phase1`.** Part of docs/PRODUCT-PLAN.md.
+
+## Changes on 2026-12-20 (Mehmet) — these win over the text below
+
+Why now: a LinkedIn post (reshared by Mehmet's director) brings visitors to pillena.com. They should be able to create an account, log in and add the people they care for.
+
+Phase 1 was paused the same morning because strangers would spend Mehmet's API money (Twilio + ElevenLabs calls). All families also share one ElevenLabs plan, so strangers could use up the minutes that the family's own calls need. Mehmet resumed it with these changes:
+
+1. **New families are Telegram-only.** `NEW_ACCOUNT_CALL_MINUTES` defaults to **0** (was 2). With 0 minutes the call step is skipped, and the missed alert says `no call: calls are not on for this family`. Mehmet turns calls on for a family he trusts with one SQL line (in the runbook): `update accounts set call_minutes_per_month = <n> where id = '<id>';`. The consent step stays, so even a family with minutes only calls people who said Yes.
+2. **Privacy page** at `#/privacy`, linked from the landing page footer, the Create-an-account page ("By creating an account you agree to the privacy page") and Settings. Plain English. It says:
+   - what we store: the carer's email; names, Telegram chats and phone numbers of the people and alert contacts; medicine nicknames, schedules and dose history; call records (length, outcome);
+   - why: only to send the reminders, calls and alerts the family set up. No ads, no selling, no sharing beyond the services below;
+   - the services that process it: Supabase (database), Railway (server), Telegram, Twilio (phone calls), ElevenLabs (the AI voice; it keeps call transcripts under its own policy), Resend (email);
+   - how long: until the family deletes its account; then it is deleted from our database at once (backups roll off within 7 days);
+   - how to delete: the "Delete my account" button, or email `hello@pillena.com`;
+   - who runs it and the contact address `hello@pillena.com`. No personal name or home address in the repo.
+3. **"Delete my account"** in Settings. The carer types `DELETE` to confirm. The server deletes every row of that account (events, reminders, doses, schedules, medicines, people, alert contacts, carers, the account) and the Supabase login (admin API with the service key), then the page logs out. Reminders for that family stop at once. **The operator account (Mehmet's) can't be deleted this way**: the button is hidden and the route answers 400, so the family's own reminders can never vanish by mistake. A rejected or pending account can also delete itself.
+4. **Public launch is allowed now.** The "No public launch until Phase 4" non-goal below is replaced: the privacy page and account deletion are part of Phase 1.
+5. **Unchanged from the morning plan:** the repo is public (no email in the migration); "Sign up" opens the real Create-an-account page and the waiting list form goes (the `signups` rows stay; Mehmet emails those people himself); Mehmet approves everyone who signs up.
 
 ## Why
 Pillena works for one family today (the developer's own family). Mehmet wants other people to sign up and run it for their own family. Before anything else, every account's data must stay its own. One leak of someone's medicines or phone number to another family would end the product.
