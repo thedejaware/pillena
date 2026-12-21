@@ -97,6 +97,18 @@ describe('Today', () => {
     expect(screen.getByLabelText('Date')).toHaveValue('2026-12-07');
     await waitFor(() => expect(get).toHaveBeenCalledWith('/doses?date=2026-12-07'));
   });
+  it('an account with no people shows one next step to add the first person', async () => {
+    const api = { get: vi.fn(async (path: string) => (path === '/people' ? [] : [])) } as unknown as Api;
+    render(<Today api={api} />);
+    const link = await screen.findByRole('link', { name: 'Add the first person you care for' });
+    expect(link).toHaveAttribute('href', '#/people');
+  });
+  it('shows no next step when the account has people', async () => {
+    const api = { get: vi.fn(async (path: string) => (path === '/people' ? [{ id: 'p1' }] : [])) } as unknown as Api;
+    render(<Today api={api} />);
+    await screen.findByText('No doses on this day.');
+    expect(screen.queryByRole('link', { name: 'Add the first person you care for' })).toBeNull();
+  });
   it('shows an empty state', async () => {
     const api = { get: vi.fn(async () => []) } as unknown as Api;
     render(<Today api={api} />);

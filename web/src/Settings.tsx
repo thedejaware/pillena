@@ -1,14 +1,25 @@
 import { useEffect, useState } from 'react';
-import { messageOf, type Api } from './api';
+import { messageOf, type Api, type Me } from './api';
+import type { Person } from './types';
 
 export function Settings({ api, onSignOut }: { api: Api; onSignOut?: () => void }) {
   const [usage, setUsage] = useState<{ callMinutesUsed: number; callMinutesLimit: number } | null>(null);
-  const [phone, setPhone] = useState('');
+  const [account, setAccount] = useState<Me['account'] | null>(null);
+  const [people, setPeople] = useState<Person[] | null>(null);
+  const [personId, setPersonId] = useState('');
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
     api.get<{ callMinutesUsed: number; callMinutesLimit: number }>('/usage').then(setUsage, (e) => setError(messageOf(e)));
+    api.me().then(
+      (m) => setAccount(m?.account ?? null),
+      (e) => setError(messageOf(e)),
+    );
+    api.get<Person[]>('/people').then(
+      (p) => setPeople(Array.isArray(p) ? p : []),
+      (e) => setError(messageOf(e)),
+    );
   }, [api]);
 
   async function run(fn: () => Promise<string>) {
@@ -21,9 +32,18 @@ export function Settings({ api, onSignOut }: { api: Api; onSignOut?: () => void 
     }
   }
 
+  const agreed = (people ?? []).filter((p) => p.callConsent === 'yes');
+  const chosen = agreed.some((p) => p.id === personId) ? personId : (agreed[0]?.id ?? '');
+
   return (
     <section className="stack">
       <h1>Settings</h1>
+      {account && (
+        <div className="card stack">
+          <h3>Plan</h3>
+          <p>{`Plan: ${account.plan.name}${account.plan.callsEnabled ? '' : ' (Telegram only)'}`}</p>
+        </div>
+      )}
       <div className="card stack">
         <h3>Call minutes this month</h3>
         <p className="big">{usage ? `${usage.callMinutesUsed} of ${usage.callMinutesLimit}` : '…'}</p>
@@ -41,23 +61,38 @@ export function Settings({ api, onSignOut }: { api: Api; onSignOut?: () => void 
         >
           Send me a Telegram test
         </button>
-        <label>
-          Your phone
-          <input type="tel" placeholder="+971501234567" value={phone} onChange={(e) => setPhone(e.target.value)} />
-        </label>
-        <button
-          type="button"
-          disabled={!phone}
-          onClick={() =>
-            run(async () => {
-              await api.post('/test/call', { toNumber: phone });
-              return 'Calling now.';
-            })
-          }
-        >
-          Call me now
-        </button>
-        <p className="hint">A test call uses call minutes.</p>
+        {account && account.callMinutesPerMonth === 0 && <p className="hint">Calls are not on for this family yet. Reminders and alerts work on Telegram.</p>}
+        {account && account.callMinutesPerMonth !== 0 && people && (
+          <>
+            {agreed.length > 0 ? (
+              <label>
+                Person to call
+                <select value={chosen} onChange={(e) => setPersonId(e.target.value)}>
+                  {agreed.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <p className="hint">Nobody has agreed to calls yet.</p>
+            )}
+            <button
+              type="button"
+              disabled={!chosen}
+              onClick={() =>
+                run(async () => {
+                  await api.post('/test/call', { personId: chosen });
+                  return 'Calling now.';
+                })
+              }
+            >
+              Call me now
+            </button>
+            <p className="hint">A test call uses call minutes.</p>
+          </>
+        )}
         {msg && <p role="status">{msg}</p>}
         {error && (
           <p role="alert" className="error">

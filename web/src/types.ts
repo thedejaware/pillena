@@ -22,6 +22,9 @@ export interface Person {
   telegramChatId: number | null;
   timezone: string;
   active: boolean;
+  callConsent: 'none' | 'asked' | 'yes' | 'no';
+  callConsentAt: string | null;
+  callConsentAskedAt: string | null;
 }
 
 export interface Medicine {

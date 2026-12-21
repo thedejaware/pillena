@@ -30,7 +30,8 @@ describe('Landing (version 2, Mehmet design)', () => {
       for (const l of links) expect(l).toHaveAttribute('href', '#/signup');
     }
     expect(screen.queryByText(/coming soon/i)).toBeNull();
-    expect(screen.getByText("Free for Telegram reminders. Join the list and we'll let you in soon.")).toBeInTheDocument();
+    expect(screen.getAllByText('Free to start. Reminders come on Telegram.')).toHaveLength(2);
+    expect(screen.queryByText(/join the list/i)).toBeNull();
   });
 
   it('only says true things', () => {

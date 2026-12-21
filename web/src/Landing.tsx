@@ -2,7 +2,7 @@
  * The page logged-out visitors see at pillena.com.
  * The demo card keeps the look of Mehmet's design image (green card, its own colours), 2026-12-07.
  * Version 2: Mehmet's own design, in our logo, colours and fonts (docs/superpowers/specs/2026-12-07-landing-page-design.md).
- * The demo copies the real bot texts in src/domain/messages.ts. Sign-up buttons open #/signup (a waiting list for now).
+ * The demo copies the real bot texts in src/domain/messages.ts. Sign-up buttons open #/signup (Create an account).
  */
 import { useState, type ReactNode } from 'react';
 import { Logo } from './Logo';
@@ -77,7 +77,7 @@ function Icon({ name, size = 20 }: { name: keyof typeof PATHS; size?: number }) 
   );
 }
 
-/** A sign-up button: opens the sign-up page (a waiting list for now). */
+/** A sign-up button: opens the Create an account page. */
 function SignUp({ children }: { children: ReactNode }) {
   return (
     <a href="#/signup" className="lp-btn lp-primary">
@@ -237,7 +237,7 @@ export function Landing() {
                 See how it works <Icon name="arrowDown" />
               </button>
             </div>
-            <p className="lp-note">Free for Telegram reminders. Join the list and we'll let you in soon.</p>
+            <p className="lp-note">Free to start. Reminders come on Telegram.</p>
             <ul className="lp-features">
               <li>
                 <Icon name="clock" /> Your own timezone
@@ -310,7 +310,7 @@ export function Landing() {
           <div className="lp-closing">
             <div>
               <h2>Never wonder if they remembered today's dose.</h2>
-              <p>Free for Telegram reminders. Join the list today.</p>
+              <p>Free to start. Reminders come on Telegram.</p>
             </div>
             <SignUp>Sign up free</SignUp>
           </div>

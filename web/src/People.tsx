@@ -9,6 +9,13 @@ interface Form {
 }
 const EMPTY: Form = { name: '', phone: '' };
 
+const CONSENT_TEXT: Record<Person['callConsent'], string> = {
+  yes: 'Calls: agreed',
+  asked: 'Calls: waiting for answer',
+  no: 'Calls: said no',
+  none: 'Calls: not asked',
+};
+
 function PersonForm({ initial, onSave, onCancel }: { initial: Form; onSave(f: Form): Promise<void>; onCancel(): void }) {
   const [f, setF] = useState(initial);
   const [error, setError] = useState('');
@@ -53,6 +60,7 @@ export function People({ api }: { api: Api }) {
   const [people, setPeople] = useState<Person[] | null>(null);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<string | 'new' | null>(null);
+  const [askError, setAskError] = useState<{ id: string; text: string } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -62,6 +70,16 @@ export function People({ api }: { api: Api }) {
     }
   }, [api]);
   useEffect(() => void load(), [load]);
+
+  async function askAgain(id: string) {
+    setAskError(null);
+    try {
+      await api.post(`/people/${id}/ask-consent`);
+      await load();
+    } catch (e) {
+      setAskError({ id, text: messageOf(e) });
+    }
+  }
 
   async function save(id: string | 'new', f: Form) {
     const body = { name: f.name, phone: f.phone };
@@ -92,6 +110,20 @@ export function People({ api }: { api: Api }) {
               {p.phone}
               {p.active ? '' : ' · paused'}
             </div>
+            <div className="muted">{CONSENT_TEXT[p.callConsent]}</div>
+            {p.telegramChatId === null && <div className="muted">Not on Telegram: Pillena can't ask, so it never calls.</div>}
+            {p.telegramChatId !== null && p.callConsent !== 'yes' && (
+              <div className="row wrap">
+                <button type="button" className="secondary" onClick={() => void askAgain(p.id)}>
+                  Ask again
+                </button>
+              </div>
+            )}
+            {askError?.id === p.id && (
+              <p role="alert" className="error">
+                {askError.text}
+              </p>
+            )}
             <div className="row wrap">
               <a className="button" href={`#/people/${p.id}`}>
                 Medicines

@@ -1,0 +1,63 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, type Api } from './api';
+import { People } from './People';
+
+afterEach(cleanup);
+
+const base = { phone: '+971500000001', timezone: 'Asia/Dubai', active: true, callConsentAt: null, callConsentAskedAt: null };
+const people = [
+  { ...base, id: 'p1', name: 'Ayla', telegramChatId: 1, callConsent: 'yes' },
+  { ...base, id: 'p2', name: 'Demo', telegramChatId: 2, callConsent: 'asked' },
+  { ...base, id: 'p3', name: 'Sena', telegramChatId: 3, callConsent: 'no' },
+  { ...base, id: 'p4', name: 'Mira', telegramChatId: 4, callConsent: 'none' },
+  { ...base, id: 'p5', name: 'Noor', telegramChatId: null, callConsent: 'none' },
+];
+
+function fakeApi(post = vi.fn(async () => ({}))): Api {
+  return { get: vi.fn(async () => people), post, patch: vi.fn(), del: vi.fn() } as unknown as Api;
+}
+const card = async (name: string) => (await screen.findByText(name)).closest('.card') as HTMLElement;
+
+describe('People: call consent', () => {
+  it('shows the consent state of each person', async () => {
+    render(<People api={fakeApi()} />);
+    expect(within(await card('Ayla')).getByText('Calls: agreed')).toBeInTheDocument();
+    expect(within(await card('Demo')).getByText('Calls: waiting for answer')).toBeInTheDocument();
+    expect(within(await card('Sena')).getByText('Calls: said no')).toBeInTheDocument();
+    expect(within(await card('Mira')).getByText('Calls: not asked')).toBeInTheDocument();
+  });
+
+  it('says a person without Telegram is never called', async () => {
+    render(<People api={fakeApi()} />);
+    const noor = await card('Noor');
+    expect(within(noor).getByText("Not on Telegram: Pillena can't ask, so it never calls.")).toBeInTheDocument();
+    expect(within(noor).queryByRole('button', { name: 'Ask again' })).toBeNull();
+    expect(within(await card('Mira')).queryByText(/Not on Telegram/)).toBeNull();
+  });
+
+  it('hides Ask again for people who agreed', async () => {
+    render(<People api={fakeApi()} />);
+    expect(within(await card('Ayla')).queryByRole('button', { name: 'Ask again' })).toBeNull();
+    expect(within(await card('Sena')).getByRole('button', { name: 'Ask again' })).toBeInTheDocument();
+  });
+
+  it('Ask again posts to ask-consent', async () => {
+    const post = vi.fn(async () => ({}));
+    render(<People api={fakeApi(post)} />);
+    await userEvent.setup().click(within(await card('Sena')).getByRole('button', { name: 'Ask again' }));
+    expect(post).toHaveBeenCalledWith('/people/p3/ask-consent');
+  });
+
+  it("shows the server's text when asking is refused", async () => {
+    const post = vi.fn(async () => {
+      throw new ApiError(429, 'You can ask again tomorrow.');
+    });
+    render(<People api={fakeApi(post)} />);
+    await userEvent.setup().click(within(await card('Sena')).getByRole('button', { name: 'Ask again' }));
+    expect(await within(await card('Sena')).findByRole('alert')).toHaveTextContent('You can ask again tomorrow.');
+  });
+});

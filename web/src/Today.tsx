@@ -44,6 +44,7 @@ export function Today({ api, initialDate }: { api: Api; initialDate?: string }) 
   const [error, setError] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [events, setEvents] = useState<EventItem[] | null>(null);
+  const [noPeople, setNoPeople] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -58,6 +59,17 @@ export function Today({ api, initialDate }: { api: Api; initialDate?: string }) 
     };
   }, [api, date]);
 
+  useEffect(() => {
+    let alive = true;
+    api.get<unknown[]>('/people').then(
+      (p) => alive && setNoPeople(Array.isArray(p) && p.length === 0),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api]);
+
   async function toggle(id: string) {
     if (open === id) return setOpen(null);
     setOpen(id);
@@ -68,6 +80,14 @@ export function Today({ api, initialDate }: { api: Api; initialDate?: string }) 
       setError(messageOf(e));
     }
   }
+
+  const nextStep = noPeople && (
+    <div className="card stack">
+      <a className="button" href="#/people">
+        Add the first person you care for
+      </a>
+    </div>
+  );
 
   const modeSwitch = (
     <div className="segmented" role="group" aria-label="View">
@@ -91,6 +111,7 @@ export function Today({ api, initialDate }: { api: Api; initialDate?: string }) 
     return (
       <section className="stack">
         <h1>Overview</h1>
+        {nextStep}
         {modeSwitch}
         <MonthCalendar
           api={api}
@@ -109,6 +130,7 @@ export function Today({ api, initialDate }: { api: Api; initialDate?: string }) 
   return (
     <section className="stack">
       <h1>Overview</h1>
+      {nextStep}
       {modeSwitch}
       <label>
         Date
