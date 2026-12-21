@@ -19,18 +19,17 @@ const full = {
 
 describe('loadEnv: production', () => {
   it('reads every setting', () => {
-    const { config, secrets } = loadEnv({ ...full, CALL_MINUTES_PER_MONTH: '75' });
+    const { config, secrets } = loadEnv(full);
     expect(config.devMode).toBe(false);
     expect(config.publicBaseUrl).toBe('https://pillena.example.com'); // trailing slash removed
     expect(config.adminEmail).toBe('me@example.com');
-    expect(config.callMinutesPerMonth).toBe(75);
     expect(config.defaultTimezone).toBe('Asia/Dubai');
     expect(secrets?.telegramBotToken).toBe('123:abc');
   });
 
-  it('defaults: 15 call minutes; QUIET_HOURS is no longer read', () => {
+  it('defaults: call minutes come from the plan, not the environment; QUIET_HOURS is no longer read', () => {
     const { config } = loadEnv(full);
-    expect(config.callMinutesPerMonth).toBe(15);
+    expect(config).not.toHaveProperty('callMinutesPerMonth');
     expect(config).not.toHaveProperty('quietHours');
     expect(() => loadEnv({ ...full, QUIET_HOURS: 'garbage' })).not.toThrow();
   });
@@ -45,8 +44,7 @@ describe('loadEnv: production', () => {
     }
   });
 
-  it('rejects a bad number of call minutes and a bad timezone', () => {
-    expect(() => loadEnv({ ...full, CALL_MINUTES_PER_MONTH: 'lots' })).toThrow(/CALL_MINUTES_PER_MONTH/);
+  it('rejects a bad timezone', () => {
     expect(() => loadEnv({ ...full, DEFAULT_TIMEZONE: 'Mars/Base' })).toThrow(/DEFAULT_TIMEZONE/);
   });
 

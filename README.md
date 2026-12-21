@@ -124,7 +124,6 @@ Optional:
 | --- | --- | --- |
 | `NODE_ENV` | — | Set to `production` on the server |
 | `DEFAULT_TIMEZONE` | `Asia/Dubai` | Timezone for new people and for the web page's views |
-| `CALL_MINUTES_PER_MONTH` | `15` | The call step is skipped when this month's minutes are used up |
 | `CALL_FROM_NUMBER` | — | Your Twilio number; the bot shows it when a person links, so they save it |
 
 Your Twilio number and its keys are not Pillena variables. You import the number into ElevenLabs once,

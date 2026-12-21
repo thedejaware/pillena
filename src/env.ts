@@ -30,11 +30,6 @@ const REQUIRED = [
 ] as const;
 
 function common(env: Env) {
-  const minutesRaw = env.CALL_MINUTES_PER_MONTH?.trim() || '15';
-  const callMinutesPerMonth = Number(minutesRaw);
-  if (!Number.isFinite(callMinutesPerMonth) || callMinutesPerMonth < 0) {
-    throw new Error(`CALL_MINUTES_PER_MONTH must be a number, got "${minutesRaw}"`);
-  }
   const defaultTimezone = env.DEFAULT_TIMEZONE?.trim() || 'Asia/Dubai';
   if (!DateTime.now().setZone(defaultTimezone).isValid) {
     throw new Error(`DEFAULT_TIMEZONE is not a valid timezone: "${defaultTimezone}"`);
@@ -43,7 +38,7 @@ function common(env: Env) {
   if (callFromNumber && !/^\+?[0-9][0-9 ()-]{5,24}$/.test(callFromNumber)) {
     throw new Error('CALL_FROM_NUMBER must be a phone number, e.g. +1 555 010 0000.');
   }
-  return { callMinutesPerMonth, defaultTimezone, callFromNumber };
+  return { defaultTimezone, callFromNumber };
 }
 
 /**

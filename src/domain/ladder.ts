@@ -18,7 +18,7 @@ export const DEFAULT_LADDER: LadderConfig = { telegramCount: 3, stepWaitMinutes:
 
 export type StepKind = 'telegram' | 'call';
 export type ConfirmChannel = 'telegram' | 'call';
-export type MissedReason = 'no_answer' | 'no_call_minutes';
+export type MissedReason = 'no_answer' | 'no_call_minutes' | 'no_call_consent' | 'calls_off';
 
 export interface DoseState {
   status: 'pending' | 'taken' | 'missed';
@@ -33,7 +33,11 @@ export interface DoseState {
 }
 
 export interface LadderContext {
+  /** The account's plan has calls on (call minutes per month above 0). */
+  callsOn: boolean;
   callMinutesLeft: number;
+  /** The person said Yes to calls. */
+  callConsent: boolean;
 }
 
 export type Action =
@@ -75,6 +79,8 @@ export function nextAction(dose: DoseState, cfg: LadderConfig, now: Date, ctx: L
   if (step === 'telegram') return { type: 'send_telegram', attempt: dose.stepIndex + 1 };
 
   // Call step. Skip it (and alert at once) when we cannot call.
+  if (!ctx.callsOn) return { type: 'mark_missed', reason: 'calls_off' };
+  if (!ctx.callConsent) return { type: 'mark_missed', reason: 'no_call_consent' };
   if (ctx.callMinutesLeft <= 0) return { type: 'mark_missed', reason: 'no_call_minutes' };
   return { type: 'call' };
 }

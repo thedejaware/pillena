@@ -38,7 +38,7 @@ type Ctx = ReturnType<typeof setup>;
 async function seed(ctx: Ctx, days?: DayRule) {
   const acct = (await seedAccount(ctx.repo)).repo;
   const person = await acct.createPerson({ name: 'Mum', phone: '+971500000001', timezone: 'Asia/Dubai' });
-  await ctx.repo.updatePerson(person.id, { telegramChatId: 111 });
+  await ctx.repo.updatePerson(person.id, { telegramChatId: 111, callConsent: 'yes' });
   const medicine = await acct.createMedicine({ personId: person.id, nickname: 'Revive' });
   const schedule = await acct.createSchedule({
     medicineId: medicine.id,

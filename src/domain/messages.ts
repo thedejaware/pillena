@@ -94,6 +94,8 @@ export type CallOutcome = 'no' | 'unclear' | 'not_answered' | 'not_called';
 const REASON_TEXT: Record<string, string> = {
   no_answer: 'no answer to the messages and the call',
   no_call_minutes: 'no answer to the messages; no call minutes left this month',
+  no_call_consent: 'no answer to the messages; no call: the person has not agreed to calls yet',
+  calls_off: 'no answer to the messages; no call: calls are not on for this family',
 };
 
 const CALL_TEXT: Record<CallOutcome, string> = {

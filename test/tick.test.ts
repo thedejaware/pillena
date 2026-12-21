@@ -4,7 +4,7 @@ import { runTick, startScheduler } from '../src/engine/tick.js';
 import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, seedAccount, testConfig } from '../src/fakes.js';
 import { MemoryRepo } from '../src/repo/memory.js';
 import { TelegramError } from '../src/telegram/client.js';
-import type { AppConfig, Deps, Logger } from '../src/types.js';
+import type { AccountRepo, AppConfig, CallConsent, Deps, Logger } from '../src/types.js';
 
 // Dose time: 09:00 Dubai on 2026-12-05 = 05:00Z.
 const DUE = new Date('2026-12-05T05:00:00Z');
@@ -36,10 +36,14 @@ function setup(config: Partial<AppConfig> = {}) {
 }
 type Ctx = ReturnType<typeof setup>;
 
-async function seedPerson(ctx: Ctx, opts: { linked?: boolean; name?: string; meds?: string[] } = {}) {
-  const acct = await ctx.acct;
+async function seedPerson(
+  ctx: Ctx,
+  opts: { linked?: boolean; name?: string; meds?: string[]; acct?: AccountRepo; consent?: CallConsent } = {},
+) {
+  const acct = opts.acct ?? (await ctx.acct);
   const person = await acct.createPerson({ name: opts.name ?? 'Mum', phone: '+971500000001' });
   if (opts.linked !== false) await ctx.repo.updatePerson(person.id, { telegramChatId: 111 });
+  await ctx.repo.updatePerson(person.id, { callConsent: opts.consent ?? 'yes' });
   const meds = [];
   for (const nickname of opts.meds ?? ['morning pill']) {
     const medicine = await acct.createMedicine({ personId: person.id, nickname });
@@ -53,8 +57,8 @@ async function seedPerson(ctx: Ctx, opts: { linked?: boolean; name?: string; med
   return { person, meds };
 }
 
-async function linkedAlertContact(ctx: Ctx, chatId: number | null) {
-  const acct = await ctx.acct;
+async function linkedAlertContact(ctx: Ctx, chatId: number | null, forAcct?: AccountRepo) {
+  const acct = forAcct ?? (await ctx.acct);
   const c = await acct.createAlertContact({ name: 'Mehmet' });
   if (chatId !== null) {
     await acct.setLinkToken({ kind: 'alert_contact', id: c.id }, `t${chatId}`, new Date('2027-01-01'));
@@ -254,20 +258,115 @@ describe('runTick: special cases', () => {
     expect(ctx.caller.calls[0]).toBeDefined();
   });
 
-  it('no call minutes left: missed at once with a reason, and an alert', async () => {
-    const ctx = setup({ callMinutesPerMonth: 0 });
-    await seedPerson(ctx);
-    await linkedAlertContact(ctx, 999);
+  it('calls not on for the account (plan free): no call, missed with calls_off, and an alert', async () => {
+    const ctx = setup();
+    const free = (await seedAccount(ctx.repo, { planId: 'free' })).repo;
+    await seedPerson(ctx, { acct: free });
+    await linkedAlertContact(ctx, 999, free);
     await generateDoses(ctx.deps);
     await run(ctx, 0, 61);
     expect(ctx.caller.calls.length).toBe(0);
     expect(onlyDose(ctx).status).toBe('missed');
-    expect(onlyDose(ctx).missedReason).toBe('no_call_minutes');
-    expect(alerts(ctx)[0]!.text).toContain('no call minutes left');
+    expect(onlyDose(ctx).missedReason).toBe('calls_off');
+    expect(alerts(ctx)[0]!.text).toContain('no call: calls are not on for this family');
+  });
+
+  it.each(['none', 'asked', 'no'] as const)('consent %s: no call, missed with no_call_consent, and an alert', async (consent) => {
+    const ctx = setup();
+    await seedPerson(ctx, { consent });
+    await linkedAlertContact(ctx, 999);
+    await generateDoses(ctx.deps);
+    await run(ctx, 0, 61);
+    expect(ctx.caller.calls.length).toBe(0);
+    expect(onlyDose(ctx).missedReason).toBe('no_call_consent');
+    expect(alerts(ctx)[0]!.text).toContain('no call: the person has not agreed to calls yet');
+  });
+
+  /** Puts a person's only dose at the call step: 3 messages sent, the last one `sinceMin` minutes before the clock. */
+  async function atCallStep(ctx: Ctx, person: { id: string; accountId: string }, lastStepMin: number) {
+    const schedule = [...ctx.repo.schedules.values()].find((s) => ctx.repo.medicines.get(s.medicineId)!.personId === person.id)!;
+    await ctx.repo.insertDoses([{ accountId: person.accountId, scheduleId: schedule.id, medicineId: schedule.medicineId, personId: person.id, dueAt: DUE }]);
+    const dose = [...ctx.repo.doses.values()].find((d) => d.personId === person.id)!;
+    await ctx.repo.updateDose(dose.id, { stepIndex: 3, lastStepAt: at(lastStepMin) });
+    return dose.id;
+  }
+
+  it('a missed dose in account A alerts only the contacts of A', async () => {
+    const ctx = setup();
+    const b = (await seedAccount(ctx.repo)).repo;
+    await seedPerson(ctx);
+    await linkedAlertContact(ctx, 999);
+    await linkedAlertContact(ctx, 888, b);
+    await generateDoses(ctx.deps);
+    await run(ctx, 0, 90);
+    expect(alerts(ctx).map((a) => a.chatId)).toEqual([999]);
+  });
+
+  it('a plan change between two ticks is used at once (limits are read every tick)', async () => {
+    const ctx = setup();
+    const a = await seedAccount(ctx.repo, { planId: 'free' });
+    const p1 = await seedPerson(ctx, { acct: a.repo, name: 'Mum' });
+    const p2 = await seedPerson(ctx, { acct: a.repo, name: 'Dad' });
+    const d1 = await atCallStep(ctx, p1.person, 40);
+    const d2 = await atCallStep(ctx, p2.person, 41);
+    ctx.setNow(at(60));
+    await runTick(ctx.deps);
+    expect(ctx.repo.doses.get(d1)!.missedReason).toBe('calls_off');
+    expect(ctx.caller.calls.length).toBe(0);
+    await ctx.repo.setAccountPlan(a.account.id, 'calls_5');
+    ctx.setNow(at(61));
+    await runTick(ctx.deps);
+    expect(ctx.caller.calls.length).toBe(1);
+    expect(ctx.repo.doses.get(d2)!.status).toBe('pending');
+  });
+
+  it('A used all its minutes, B has some left: B is called, A is missed with no_call_minutes', async () => {
+    const ctx = setup();
+    const a = await seedAccount(ctx.repo);
+    const b = await seedAccount(ctx.repo);
+    const pa = await seedPerson(ctx, { acct: a.repo, name: 'Mum' });
+    const pb = await seedPerson(ctx, { acct: b.repo, name: 'Dad' });
+    ctx.setNow(new Date('2026-12-02T10:00:00Z'));
+    const old = await ctx.repo.createReminder({ accountId: a.account.id, personId: pa.person.id, doseIds: [], channel: 'call' });
+    await ctx.repo.updateReminder(old.id, { callSeconds: 15 * 60 });
+    const da = await atCallStep(ctx, pa.person, 40);
+    const db = await atCallStep(ctx, pb.person, 40);
+    ctx.setNow(at(60));
+    await runTick(ctx.deps);
+    expect(ctx.repo.doses.get(da)!.missedReason).toBe('no_call_minutes');
+    expect(ctx.repo.doses.get(db)!.status).toBe('pending');
+    expect(ctx.caller.calls.length).toBe(1);
+  });
+
+  it('the month starts in the timezone of the account, not the server default', async () => {
+    const ctx = setup({ defaultTimezone: 'America/New_York' });
+    const a = await seedAccount(ctx.repo, { timezone: 'Asia/Dubai' });
+    const p = await seedPerson(ctx, { acct: a.repo });
+    // 2026-12-31 21:30Z is 01:30 on 1 January in Dubai (still December in New York).
+    ctx.setNow(new Date('2026-12-31T21:30:00Z'));
+    const old = await ctx.repo.createReminder({ accountId: a.account.id, personId: p.person.id, doseIds: [], channel: 'call' });
+    await ctx.repo.updateReminder(old.id, { callSeconds: 15 * 60 });
+    const dose = await atCallStep(ctx, p.person, 0);
+    ctx.setNow(new Date('2027-01-01T06:00:00Z'));
+    await ctx.repo.updateDose(dose, { lastStepAt: new Date('2027-01-01T05:00:00Z') });
+    await runTick(ctx.deps);
+    expect(ctx.repo.doses.get(dose)!.missedReason).toBe('no_call_minutes');
+  });
+
+  it('new doses and their events keep the account of the schedule', async () => {
+    const ctx = setup();
+    const b = (await seedAccount(ctx.repo)).repo;
+    const { person } = await seedPerson(ctx, { acct: b });
+    await generateDoses(ctx.deps);
+    ctx.setNow(at(0));
+    await runTick(ctx.deps);
+    const dose = onlyDose(ctx);
+    expect(dose.accountId).toBe(person.accountId);
+    expect((await ctx.repo.listEvents(dose.id)).every((e) => e.accountId === person.accountId)).toBe(true);
   });
 
   it('minutes already used this month count', async () => {
-    const ctx = setup({ callMinutesPerMonth: 15 });
+    const ctx = setup();
     const { person } = await seedPerson(ctx);
     ctx.setNow(new Date('2026-12-02T10:00:00Z'));
     const old = await ctx.repo.createReminder({ accountId: person.accountId, personId: person.id, doseIds: [], channel: 'call' });
@@ -280,7 +379,7 @@ describe('runTick: special cases', () => {
   });
 
   it('minutes used last month do not count', async () => {
-    const ctx = setup({ callMinutesPerMonth: 15 });
+    const ctx = setup();
     const { person } = await seedPerson(ctx);
     ctx.setNow(new Date('2026-11-20T10:00:00Z'));
     const old = await ctx.repo.createReminder({ accountId: person.accountId, personId: person.id, doseIds: [], channel: 'call' });

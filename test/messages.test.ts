@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LINKED_PERSON, blockStartText, linkedPersonText, reminderText, takenEditText } from '../src/domain/messages.js';
+import { LINKED_PERSON, blockStartText, linkedPersonText, missedAlertText, reminderText, takenEditText } from '../src/domain/messages.js';
 
 describe('her messages: medicine names in bold, safe for Telegram HTML', () => {
   it('bold medicine name in every reminder', () => {
@@ -12,6 +12,20 @@ describe('her messages: medicine names in bold, safe for Telegram HTML', () => {
     expect(reminderText('A&B', ['x<y>'], 1, 3, true)).toBe("Hi A&amp;B, it's Pillena. Did you take your <b>x&lt;y&gt;</b>?");
     expect(takenEditText(['a&b'], new Date('2026-12-07T11:02:00Z'), 'Asia/Dubai')).toBe('✅ Taken at 15:02: <b>a&amp;b</b>.');
     expect(blockStartText('<pill>')).toBe('Tomorrow your <b>&lt;pill&gt;</b> starts again.');
+  });
+});
+
+describe('missedAlertText: why no call', () => {
+  const due = new Date('2026-12-07T05:00:00Z');
+  it('person has not agreed to calls', () => {
+    expect(missedAlertText('Demo', ['vitamin D'], due, 'Asia/Dubai', 'no_call_consent')).toContain(
+      'Reason: no answer to the messages; no call: the person has not agreed to calls yet.',
+    );
+  });
+  it('calls are not on for the family', () => {
+    expect(missedAlertText('Demo', ['vitamin D'], due, 'Asia/Dubai', 'calls_off')).toContain(
+      'Reason: no answer to the messages; no call: calls are not on for this family.',
+    );
   });
 });
 

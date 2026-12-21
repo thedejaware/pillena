@@ -85,6 +85,19 @@ describe('confirmDoses', () => {
     expect(messages[0]!.text).toBe('✅ Good news: Ayla took morning pill and vitamin after all (due 12:00, confirmed at 14:00).');
   });
 
+  it('the "took it after all" alert goes only to the contacts of the dose account', async () => {
+    const other = (await seedAccount(repo)).repo;
+    const a1 = await acct.createAlertContact({ name: 'Mine' });
+    const b1 = await other.createAlertContact({ name: 'Other' });
+    await acct.setLinkToken({ kind: 'alert_contact', id: a1.id }, 't1', new Date('2027-01-01'));
+    await repo.consumeLinkToken('t1', 111, NOW);
+    await other.setLinkToken({ kind: 'alert_contact', id: b1.id }, 't2', new Date('2027-01-01'));
+    await repo.consumeLinkToken('t2', 222, NOW);
+    for (const d of doses) await repo.updateDose(d.id, { status: 'missed', missedReason: 'no_answer' });
+    await confirmDoses(doses.map((d) => d.id), 'telegram', deps);
+    expect(tg.sent.filter((s) => s.kind === 'message').map((m) => m.chatId)).toEqual([111]);
+  });
+
   it('a failing alert does not break confirmation', async () => {
     const a1 = await acct.createAlertContact({ name: 'Mehmet' });
     await acct.setLinkToken({ kind: 'alert_contact', id: a1.id }, 't1', new Date('2027-01-01'));

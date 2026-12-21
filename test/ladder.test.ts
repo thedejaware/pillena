@@ -13,7 +13,7 @@ import {
 
 const due = new Date('2026-12-05T05:00:00Z');
 const min = (n: number) => new Date(due.getTime() + n * 60_000);
-const ctx = { callMinutesLeft: 15 };
+const ctx = { callsOn: true, callMinutesLeft: 15, callConsent: true };
 
 const fresh = (): DoseState => ({ status: 'pending', dueAt: due, stepIndex: 0, lastStepAt: null });
 
@@ -81,7 +81,7 @@ describe('nextAction', () => {
   });
 
   it('skips the call when no call minutes are left, and marks missed at once', () => {
-    const log = simulate(DEFAULT_LADDER, 120, { callMinutesLeft: 0 });
+    const log = simulate(DEFAULT_LADDER, 120, { ...ctx, callMinutesLeft: 0 });
     expect(log).toEqual(['0:send_telegram', '20:send_telegram', '40:send_telegram', '60:mark_missed']);
   });
 
@@ -92,10 +92,19 @@ describe('nextAction', () => {
       reason: 'no_answer',
     });
     const noMinutes: DoseState = { status: 'pending', dueAt: due, stepIndex: 3, lastStepAt: min(40) };
-    expect(nextAction(noMinutes, DEFAULT_LADDER, min(60), { callMinutesLeft: 0 })).toEqual({
+    expect(nextAction(noMinutes, DEFAULT_LADDER, min(60), { ...ctx, callMinutesLeft: 0 })).toEqual({
       type: 'mark_missed',
       reason: 'no_call_minutes',
     });
+  });
+
+  it('at the call step: calls off is checked first, then consent, then minutes', () => {
+    const atCall: DoseState = { status: 'pending', dueAt: due, stepIndex: 3, lastStepAt: min(40) };
+    const off = { callsOn: false, callMinutesLeft: 0, callConsent: false };
+    expect(nextAction(atCall, DEFAULT_LADDER, min(60), off)).toEqual({ type: 'mark_missed', reason: 'calls_off' });
+    const noConsent = { callsOn: true, callMinutesLeft: 0, callConsent: false };
+    expect(nextAction(atCall, DEFAULT_LADDER, min(60), noConsent)).toEqual({ type: 'mark_missed', reason: 'no_call_consent' });
+    expect(nextAction(atCall, DEFAULT_LADDER, min(60), ctx)).toEqual({ type: 'call' });
   });
 
   it('tells which Telegram message it is', () => {

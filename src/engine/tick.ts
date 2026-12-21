@@ -61,7 +61,7 @@ class Cache {
 }
 
 export async function runTick(deps: Deps): Promise<TickResult> {
-  const { repo, config, log } = deps;
+  const { repo, log } = deps;
   const now = deps.now();
   const result: TickResult = { sent: 0, calls: 0, missed: 0 };
 
@@ -73,7 +73,6 @@ export async function runTick(deps: Deps): Promise<TickResult> {
   if (doses.length === 0) return result;
 
   const cache = new Cache();
-  const monthStart = DateTime.fromJSDate(now, { zone: config.defaultTimezone }).startOf('month').toJSDate();
   const ctxs = new Map<string, DoseCtx>();
   const work: DueWork[] = [];
   for (const dose of doses) {
@@ -84,9 +83,22 @@ export async function runTick(deps: Deps): Promise<TickResult> {
       log.warn('Skipping dose: schedule, medicine or person is gone or inactive', { doseId: dose.id });
       continue;
     }
-    const usedSeconds = await cache.get(`u:${dose.accountId}`, () => repo.callSecondsSince(dose.accountId, monthStart));
-    const callMinutesLeft = config.callMinutesPerMonth - usedSeconds / 60;
-    const action = nextAction(toState(dose), schedule.ladder, now, { callMinutesLeft });
+    // Limits and used minutes are read per tick (this cache lives for one tick only).
+    const account = await cache.get(`a:${dose.accountId}`, () => repo.getAccount(dose.accountId));
+    if (!account) {
+      log.warn('Skipping dose: account is gone', { doseId: dose.id });
+      continue;
+    }
+    const usedSeconds = await cache.get(`u:${dose.accountId}`, () => {
+      const monthStart = DateTime.fromJSDate(now, { zone: account.timezone }).startOf('month').toJSDate();
+      return repo.callSecondsSince(dose.accountId, monthStart);
+    });
+    const callMinutesLeft = account.callMinutesPerMonth - usedSeconds / 60;
+    const action = nextAction(toState(dose), schedule.ladder, now, {
+      callsOn: account.callMinutesPerMonth > 0,
+      callMinutesLeft,
+      callConsent: person.callConsent === 'yes',
+    });
     ctxs.set(dose.id, { dose, schedule, medicine, person, action });
     work.push({ doseId: dose.id, personId: person.id, action });
   }

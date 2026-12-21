@@ -333,8 +333,6 @@ export interface AppConfig {
   telegramBotUsername: string;
   telegramWebhookSecret: string;
   elevenLabsWebhookSecret: string;
-  /** Free ElevenLabs call minutes per month (CALL_MINUTES_PER_MONTH, default 15). */
-  callMinutesPerMonth: number;
   /** The number the call comes from, shown when a person links (CALL_FROM_NUMBER, optional). */
   callFromNumber: string | null;
   /** Default timezone for new people (DEFAULT_TIMEZONE, default Asia/Dubai). */

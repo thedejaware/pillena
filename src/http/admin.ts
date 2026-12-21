@@ -377,7 +377,8 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
   app.get('/usage', async (c) => {
     const start = DateTime.fromJSDate(deps.now(), { zone: config.defaultTimezone }).startOf('month').toJSDate();
     const seconds = await c.get('repo').callSecondsSince(start);
-    return c.json({ callMinutesUsed: Math.round((seconds / 60) * 10) / 10, callMinutesLimit: config.callMinutesPerMonth });
+    const account = await c.get('repo').getAccount();
+    return c.json({ callMinutesUsed: Math.round((seconds / 60) * 10) / 10, callMinutesLimit: account.callMinutesPerMonth });
   });
 
   // ----- tests -----
