@@ -1,6 +1,19 @@
 # Phase 1 — Many accounts, safely (design)
 
-Status: **approved, updated 2026-12-20. Being built on branch `accounts-phase1`.** Part of docs/PRODUCT-PLAN.md.
+Status: **approved, updated 2026-12-21. Being built on branch `accounts-phase1`.** Part of docs/PRODUCT-PLAN.md.
+
+## Changes on 2026-12-21 (Mehmet) — these win over everything below
+
+**No approval system.** Mehmet: "If people successfully login, let them login. No need for approval. If they abuse the system I can disable their account from Authentication > Users."
+
+1. A new login gets a working account at once. There is no `pending` / `approved` / `rejected` status, no Approve / Reject buttons, no approval emails, no waiting screen, no 403 status gate and no `APPROVAL_REQUIRED` switch. The `accounts` table has no `status` or `status_at` column.
+2. New accounts still start Telegram-only (0 call minutes, 2026-12-20 item 1). This is what keeps strangers from spending call money.
+3. **Stopping an account** happens in Supabase → Authentication → Users:
+   - **Ban user:** the server treats a banned login as signed out at once (it checks `banned_until` itself; it does not wait for the token to expire). The website stops working for them. Their people's Telegram reminders keep going (they cost nothing).
+   - **Delete user:** the account and all its data are deleted too. `carers.auth_user_id` references `auth.users(id) on delete cascade`, and a trigger deletes an account when its last carer is gone (the account's other rows follow by cascade).
+4. **Mehmet still hears about each new account**, for information only: one Telegram message to the operator account's linked alert contacts, `New Pillena account: name@example.com (Google)` (or `(email)`). No buttons. If it fails, the sign-up still works.
+5. **The server sends no email.** Sign-up confirmation and password reset emails still come from Supabase through custom SMTP (Resend, set up in the Supabase dashboard). There is no `RESEND_API_KEY` on the server and no `Mailer`.
+6. Item 3 of 2026-12-20 ("a rejected or pending account can also delete itself") and item 5 ("Mehmet approves everyone") no longer apply: every account can delete itself, except the operator account.
 
 ## Changes on 2026-12-20 (Mehmet) — these win over the text below
 
@@ -25,7 +38,7 @@ Pillena works for one family today (the developer's own family). Mehmet wants ot
 
 ## Goals
 - **Real sign-up**, like Hookvio: email + password (with email confirmation and "Forgot password") and **Sign in with Google**. A new login creates its own account.
-- **Mehmet approves every new account.** He gets a Telegram message with Approve / Reject. Nothing works for the new account until he approves. **The user gets an email either way.** A switch turns approval off later.
+- ~~**Mehmet approves every new account.**~~ Removed 2026-12-21: no approval; a new login works at once (see the top section). The "Approval of new accounts" section below is history.
 - Many **accounts**. Each has one or more **carers**: logins that use the website and get alerts. Phase 1 creates only the owner; invites come in Phase 2.
 - An account's people, medicines, schedules, doses, reminders, events and alert contacts are seen and changed **only** by that account's carers.
 - The reminder engine (timer, Telegram, calls, alerts) keeps working for all accounts at once. Each account's alerts go only to that account, and call minutes are counted per account.
