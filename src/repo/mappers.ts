@@ -1,6 +1,8 @@
 /** Row ↔ type mappers for the Supabase repo. Pure, so they are unit tested without a database. */
 import type {
+  Account,
   AlertContact,
+  Carer,
   Dose,
   DosePatch,
   EventRow,
@@ -9,6 +11,7 @@ import type {
   NewSchedule,
   Person,
   PersonPatch,
+  Plan,
   Reminder,
   ReminderPatch,
   ScheduleRow,
@@ -52,13 +55,52 @@ export function personFromRow(r: Row): Person {
   };
 }
 export function personPatchToRow(p: PersonPatch): Row {
-  return pick(p, {
-    name: 'name',
-    phone: 'phone',
-    telegramChatId: 'telegram_chat_id',
-    timezone: 'timezone',
-    active: 'active',
-  });
+  return pick(
+    p,
+    {
+      name: 'name',
+      phone: 'phone',
+      telegramChatId: 'telegram_chat_id',
+      timezone: 'timezone',
+      active: 'active',
+      callConsent: 'call_consent',
+      callConsentAt: 'call_consent_at',
+      callConsentAskedAt: 'call_consent_asked_at',
+    },
+    { callConsentAt: isoOrNull, callConsentAskedAt: isoOrNull },
+  );
+}
+
+// ---------- accounts ----------
+export function planFromRow(r: Row): Plan {
+  return {
+    id: r.id,
+    name: r.name,
+    callsEnabled: r.calls_enabled,
+    callMinutesPerMonth: r.call_minutes_per_month,
+    maxPeople: r.max_people,
+    priceCents: r.price_cents,
+    currency: r.currency,
+    isPublic: r.is_public,
+  };
+}
+
+/** `r` comes from select('*, plans(*)'): the plan row is nested under `plans`. Limits are read from the plan. */
+export function accountFromRow(r: Row): Account {
+  const plan = planFromRow(r.plans);
+  return {
+    id: r.id,
+    name: r.name,
+    timezone: r.timezone,
+    plan,
+    callMinutesPerMonth: plan.callsEnabled ? plan.callMinutesPerMonth : 0,
+    maxPeople: plan.maxPeople,
+    createdAt: new Date(r.created_at),
+  };
+}
+
+export function carerFromRow(r: Row): Carer {
+  return { id: r.id, accountId: r.account_id, authUserId: r.auth_user_id, email: r.email, role: r.role };
 }
 
 // ---------- alert contacts ----------
