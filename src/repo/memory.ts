@@ -119,6 +119,22 @@ export class MemoryRepo implements Repo {
     return this.toAccount(a);
   }
 
+  async deleteAccount(accountId: string) {
+    const gone = (row: { accountId: string }) => row.accountId === accountId;
+    const targets = new Set<string>();
+    for (const [id, row] of this.people) if (gone(row)) targets.add(id);
+    for (const [id, row] of this.alertContacts) if (gone(row)) targets.add(id);
+    for (const [token, t] of this.linkTokens) if (targets.has(t.id)) this.linkTokens.delete(token);
+    for (const map of [this.reminders, this.doses, this.schedules, this.medicines, this.people, this.alertContacts, this.carers] as Map<
+      string | number,
+      { accountId: string }
+    >[]) {
+      for (const [key, row] of map) if (gone(row)) map.delete(key);
+    }
+    this.events = this.events.filter((e) => !gone(e));
+    this.accounts.delete(accountId);
+  }
+
   // ----- people -----
   async getPerson(id: string) {
     const p = this.people.get(id);

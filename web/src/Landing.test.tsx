@@ -86,6 +86,11 @@ describe('Landing (version 2, Mehmet design)', () => {
     expect(screen.getByText('Pillena reminds. It is not medical advice.')).toBeInTheDocument();
   });
 
+  it('the footer links to the privacy page', () => {
+    render(<Landing />);
+    expect(screen.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '#/privacy');
+  });
+
   it('"See how it works" scrolls to the section without changing the address', async () => {
     window.location.hash = '';
     const scrolled: Element[] = [];

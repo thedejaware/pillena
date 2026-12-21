@@ -97,6 +97,9 @@ export function CreateAccount({ supabase, onSignedUp }: Props) {
             {error}
           </p>
         )}
+        <p className="muted">
+          By creating an account you agree to the <a href="#/privacy">privacy page</a>.
+        </p>
         <button type="submit" disabled={busy}>
           Create account
         </button>

@@ -9,7 +9,7 @@ import { localTime } from '../domain/messages.js';
 import { DAILY, validateDayRule, type DayRule } from '../domain/days.js';
 import { dosesOnDay } from '../engine/generate.js';
 import type { AccountRepo, Deps, LadderConfig, NewDose, Schedule } from '../types.js';
-import { sessionMiddleware, type SessionEnv, type SessionHooks } from './session.js';
+import { deleteAccountHandler, sessionMiddleware,type SessionEnv, type SessionHooks } from './session.js';
 
 type AdminEnv = SessionEnv;
 
@@ -125,10 +125,11 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
   // Everything below needs a signed-in login. A new login gets its own account at once.
   app.use('*', sessionMiddleware(deps, { onNewAccount: hooks.onNewAccount ?? (async () => {}) }));
 
-  app.get('/me', (c) => {
+  app.get('/me', async (c) => {
     const a = c.get('account');
     return c.json({
       email: c.get('email'),
+      isSuperAdmin: await c.get('isSuperAdmin')(),
       account: {
         id: a.id,
         name: a.name,
@@ -139,6 +140,8 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
       },
     });
   });
+
+  app.delete('/account', deleteAccountHandler(deps));
 
   // ----- people -----
   app.get('/people', async (c) => c.json(await c.get('repo').listPeople()));

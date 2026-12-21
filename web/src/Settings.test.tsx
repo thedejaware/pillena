@@ -26,6 +26,54 @@ function fakeApi(account: unknown, people: unknown[], post = vi.fn(async () => (
   } as unknown as Api;
 }
 
+describe('Settings: privacy and Delete my account', () => {
+  const del = (fn = vi.fn(async () => ({ ok: true }))) => fn;
+
+  it('has a Privacy link to #/privacy', async () => {
+    render(<Settings api={fakeApi(FREE, [ayla])} />);
+    expect(await screen.findByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '#/privacy');
+  });
+
+  it('keeps the button disabled until the box holds exactly DELETE, then deletes and signs out', async () => {
+    const delFn = del();
+    const onSignOut = vi.fn();
+    const api = { ...fakeApi(FREE, [ayla]), del: delFn } as unknown as Api;
+    const user = userEvent.setup();
+    render(<Settings api={api} onSignOut={onSignOut} />);
+    const button = await screen.findByRole('button', { name: 'Delete my account' });
+    expect(button).toBeDisabled();
+    const box = screen.getByLabelText('Type DELETE to confirm');
+    await user.type(box, 'delete');
+    expect(button).toBeDisabled();
+    await user.clear(box);
+    await user.type(box, 'DELETE');
+    expect(button).toBeEnabled();
+    await user.click(button);
+    expect(delFn).toHaveBeenCalledWith('/account', { confirm: 'DELETE' });
+    await vi.waitFor(() => expect(onSignOut).toHaveBeenCalled());
+  });
+
+  it("shows the server's text when the delete fails, and stays signed in", async () => {
+    const delFn = vi.fn(async () => {
+      throw new Error('Something broke.');
+    });
+    const onSignOut = vi.fn();
+    const api = { ...fakeApi(FREE, [ayla]), del: delFn } as unknown as Api;
+    const user = userEvent.setup();
+    render(<Settings api={api} onSignOut={onSignOut} />);
+    await user.type(await screen.findByLabelText('Type DELETE to confirm'), 'DELETE');
+    await user.click(screen.getByRole('button', { name: 'Delete my account' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something broke.');
+    expect(onSignOut).not.toHaveBeenCalled();
+  });
+
+  it('the super admin account has no Delete section', async () => {
+    render(<Settings api={fakeApi({ ...FREE, isSuperAdmin: true }, [ayla])} />);
+    expect(await screen.findByText('Plan: Free (Telegram only)')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete my account' })).toBeNull();
+  });
+});
+
 describe('Settings', () => {
   it('shows the plan name, with Telegram only when calls are off, and no upgrade button', async () => {
     render(<Settings api={fakeApi(FREE, [ayla])} />);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateDoses, regenerateSchedule } from '../src/engine/generate.js';
-import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, seedAccount, testConfig } from '../src/fakes.js';
+import { FakeAuth, FakeAuthAdmin,FakeCaller, FakeTelegram, FakeTts, seedAccount, testConfig } from '../src/fakes.js';
 import { MemoryRepo } from '../src/repo/memory.js';
 import type { Deps, Logger } from '../src/types.js';
 
@@ -15,6 +15,7 @@ function setup(nowIso: string) {
     caller: new FakeCaller(),
     tts: new FakeTts(),
     auth: new FakeAuth({}),
+    authAdmin: new FakeAuthAdmin(),
     config: testConfig(),
     log,
     now: () => clock,

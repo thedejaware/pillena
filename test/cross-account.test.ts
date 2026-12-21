@@ -4,7 +4,7 @@ import { adminRoutes } from '../src/http/admin.js';
 import { runTick } from '../src/engine/tick.js';
 import { telegramRoutes } from '../src/telegram/webhook.js';
 import { takenCallback } from '../src/domain/messages.js';
-import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, seedAccount, silentLog, testConfig } from '../src/fakes.js';
+import { FakeAuth, FakeAuthAdmin,FakeCaller, FakeTelegram, FakeTts, seedAccount, silentLog, testConfig } from '../src/fakes.js';
 import { MemoryRepo } from '../src/repo/memory.js';
 import type { Account, AccountRepo, Deps, Dose, Medicine, Person, ScheduleRow } from '../src/types.js';
 
@@ -89,6 +89,7 @@ function setupDeps(): void {
       a: { userId: 'user-a', email: 'alpha@example.com' },
       b: { userId: 'user-b', email: 'beta@example.com' },
     }),
+    authAdmin: new FakeAuthAdmin(),
     config: testConfig(),
     log: silentLog,
     now: () => clock,
@@ -156,6 +157,7 @@ beforeEach(async () => {
 const COVERED_ROUTES = [
   'GET /public-config',
   'GET /me',
+  'DELETE /account',
   'GET /people',
   'POST /people',
   'PATCH /people/:id',

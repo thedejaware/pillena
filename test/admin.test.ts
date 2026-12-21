@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { adminRoutes } from '../src/http/admin.js';
-import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, seedAccount, silentLog, testConfig } from '../src/fakes.js';
+import { FakeAuth, FakeAuthAdmin,FakeCaller, FakeTelegram, FakeTts, seedAccount, silentLog, testConfig } from '../src/fakes.js';
 import { MemoryRepo } from '../src/repo/memory.js';
 import type { AccountRepo, AppConfig, Deps } from '../src/types.js';
 
@@ -28,6 +28,7 @@ async function setup(cfg: Partial<AppConfig> = {}) {
     caller,
     tts,
     auth: new FakeAuth({ dev: { userId: seeded.carer.authUserId, email: 'admin@example.com' } }),
+    authAdmin: new FakeAuthAdmin(),
     config: testConfig({ adminEmail: 'admin@example.com', ...cfg }),
     log: silentLog,
     now: () => NOW,

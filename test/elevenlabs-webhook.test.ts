@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { elevenLabsRoutes, verifySignature } from '../src/elevenlabs/webhook.js';
 import { MemoryRepo } from '../src/repo/memory.js';
-import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, seedAccount, testConfig } from '../src/fakes.js';
+import { FakeAuth, FakeAuthAdmin,FakeCaller, FakeTelegram, FakeTts, seedAccount, testConfig } from '../src/fakes.js';
 import { DEFAULT_LADDER } from '../src/domain/ladder.js';
 import type { Deps, Dose, Reminder } from '../src/types.js';
 
@@ -49,6 +49,7 @@ beforeEach(async () => {
     caller: new FakeCaller(),
     tts: new FakeTts(),
     auth: new FakeAuth({}),
+    authAdmin: new FakeAuthAdmin(),
     config: testConfig({ elevenLabsWebhookSecret: SECRET }),
     log: {
       info: (m) => logged.push(m),

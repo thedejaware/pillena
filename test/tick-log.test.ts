@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { sendBlockEndNotices, sendBlockNotices } from '../src/engine/blockNotice.js';
 import { generateDoses } from '../src/engine/generate.js';
 import { runTick } from '../src/engine/tick.js';
-import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, seedAccount, testConfig } from '../src/fakes.js';
+import { FakeAuth, FakeAuthAdmin,FakeCaller, FakeTelegram, FakeTts, seedAccount, testConfig } from '../src/fakes.js';
 import { MemoryRepo } from '../src/repo/memory.js';
 import type { DayRule } from '../src/domain/days.js';
 import type { Deps, Logger } from '../src/types.js';
@@ -27,6 +27,7 @@ function setup() {
     caller: new FakeCaller(),
     tts: new FakeTts(),
     auth: new FakeAuth({}),
+    authAdmin: new FakeAuthAdmin(),
     config: testConfig(),
     log,
     now: () => clock,

@@ -20,7 +20,7 @@ export interface Api {
   get<T = unknown>(path: string): Promise<T>;
   post<T = unknown>(path: string, body?: unknown): Promise<T>;
   patch<T = unknown>(path: string, body?: unknown): Promise<T>;
-  del<T = unknown>(path: string): Promise<T>;
+  del<T = unknown>(path: string, body?: unknown): Promise<T>;
   postBlob(path: string): Promise<Blob>;
   /** Who is signed in, and their account. */
   me(): Promise<Me>;
@@ -28,6 +28,8 @@ export interface Api {
 
 export interface Me {
   email: string;
+  /** True for the super admin account, which can't delete itself. */
+  isSuperAdmin: boolean;
   account: {
     id: string;
     name: string;
@@ -81,7 +83,7 @@ export function createApi(opts: ApiOptions): Api {
     get: (p) => json('GET', p),
     post: (p, b) => json('POST', p, b),
     patch: (p, b) => json('PATCH', p, b),
-    del: (p) => json('DELETE', p),
+    del: (p, b) => json('DELETE', p, b),
     postBlob: (p) => track(async () => (await send('POST', p)).blob()),
   };
 }

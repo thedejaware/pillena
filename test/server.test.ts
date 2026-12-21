@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/server.js';
 import { MemoryRepo } from '../src/repo/memory.js';
-import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, seedAccount, silentLog, testConfig } from '../src/fakes.js';
+import { FakeAuth, FakeAuthAdmin,FakeCaller, FakeTelegram, FakeTts, seedAccount, silentLog, testConfig } from '../src/fakes.js';
 import { DEV_USERS, seedDemo } from '../src/dev-seed.js';
 import type { Deps } from '../src/types.js';
 
@@ -20,6 +20,7 @@ function setup() {
     caller: new FakeCaller(),
     tts: new FakeTts(),
     auth: new FakeAuth(DEV_USERS(config.adminEmail)),
+    authAdmin: new FakeAuthAdmin(),
     config,
     log: silentLog,
     now: () => new Date('2026-12-05T05:00:00Z'),

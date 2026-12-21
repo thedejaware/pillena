@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { telegramRoutes } from '../src/telegram/webhook.js';
 import { MemoryRepo } from '../src/repo/memory.js';
-import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, seedAccount, silentLog, testConfig } from '../src/fakes.js';
+import { FakeAuth, FakeAuthAdmin,FakeCaller, FakeTelegram, FakeTts, seedAccount, silentLog, testConfig } from '../src/fakes.js';
 import { DEFAULT_LADDER } from '../src/domain/ladder.js';
 import { CONSENT_YES, LINKED_ALERT, LINKED_PERSON, LINK_INVALID, consentQuestion, linkedPersonText } from '../src/domain/messages.js';
 import type { AccountRepo, Deps, Dose, Person, Reminder } from '../src/types.js';
@@ -36,6 +36,7 @@ beforeEach(async () => {
     caller: new FakeCaller(),
     tts: new FakeTts(),
     auth: new FakeAuth({}),
+    authAdmin: new FakeAuthAdmin(),
     config: testConfig({ telegramWebhookSecret: SECRET }),
     log: silentLog,
     now: () => NOW,

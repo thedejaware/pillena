@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { askConsent, handleConsentAnswer } from '../src/consent.js';
 import { MemoryRepo } from '../src/repo/memory.js';
-import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, seedAccount, silentLog, testConfig } from '../src/fakes.js';
+import { FakeAuth, FakeAuthAdmin,FakeCaller, FakeTelegram, FakeTts, seedAccount, silentLog, testConfig } from '../src/fakes.js';
 import { CONSENT_NO, CONSENT_YES, consentQuestion } from '../src/domain/messages.js';
 import type { AccountRepo, Deps, Person } from '../src/types.js';
 
@@ -22,6 +22,7 @@ beforeEach(async () => {
     caller: new FakeCaller(),
     tts: new FakeTts(),
     auth: new FakeAuth({}),
+    authAdmin: new FakeAuthAdmin(),
     config: testConfig(),
     log: silentLog,
     now: () => NOW,

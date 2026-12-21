@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { confirmDoses } from '../src/confirm.js';
 import { MemoryRepo } from '../src/repo/memory.js';
-import { FakeCaller, FakeTelegram, FakeTts, FakeAuth, seedAccount, silentLog, testConfig } from '../src/fakes.js';
+import { FakeCaller, FakeTelegram, FakeTts, FakeAuth, FakeAuthAdmin,seedAccount, silentLog, testConfig } from '../src/fakes.js';
 import { DEFAULT_LADDER } from '../src/domain/ladder.js';
 import type { AccountRepo, Deps, Dose, Person } from '../src/types.js';
 
@@ -24,6 +24,7 @@ beforeEach(async () => {
     caller: new FakeCaller(),
     tts: new FakeTts(),
     auth: new FakeAuth({}),
+    authAdmin: new FakeAuthAdmin(),
     config: testConfig(),
     log: silentLog,
     now: () => NOW,

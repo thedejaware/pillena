@@ -10,8 +10,8 @@ import { MemoryRepo } from './repo/memory.js';
 import { SupabaseRepo } from './repo/supabase.js';
 import { HttpTelegramClient, registerWebhook } from './telegram/client.js';
 import { ElevenLabsCaller, ElevenLabsTts } from './elevenlabs/client.js';
-import { SupabaseAuthVerifier } from './http/auth.js';
-import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, consoleLog } from './fakes.js';
+import { SupabaseAuthAdmin, SupabaseAuthVerifier } from './http/auth.js';
+import { FakeAuth, FakeAuthAdmin, FakeCaller, FakeTelegram, FakeTts, consoleLog } from './fakes.js';
 import { DEV_USERS, seedDemo } from './dev-seed.js';
 import type { Deps } from './types.js';
 
@@ -42,7 +42,7 @@ async function main() {
       log.info('[dev] Phone call', { to: input.toNumber, ...input.dynamicVariables });
       return origCall(input);
     };
-    deps = { repo, telegram, caller, tts: new FakeTts(), auth: new FakeAuth(DEV_USERS(config.adminEmail)), config, log, now: () => new Date() };
+    deps = { repo, telegram, caller, tts: new FakeTts(), auth: new FakeAuth(DEV_USERS(config.adminEmail)), authAdmin: new FakeAuthAdmin(), config, log, now: () => new Date() };
     log.warn('DEV MODE: fake Telegram, calls and storage. Data is lost on restart.');
   } else {
     const supabase = createClient(config.supabaseUrl, secrets.supabaseServiceKey, {
@@ -67,6 +67,7 @@ async function main() {
         fetch: withTimeout(globalThis.fetch, TTS_TIMEOUT_MS),
       }),
       auth: SupabaseAuthVerifier.fromKeys(config.supabaseUrl, config.supabaseAnonKey),
+      authAdmin: new SupabaseAuthAdmin(supabase),
       config,
       log,
       now: () => new Date(),

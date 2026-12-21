@@ -12,6 +12,7 @@ import { SignIn } from './auth/SignIn';
 import { Logo } from './Logo';
 import { People } from './People';
 import { PersonDetail } from './PersonDetail';
+import { Privacy } from './Privacy';
 import { Settings } from './Settings';
 import { Today } from './Today';
 import type { PublicConfig } from './types';
@@ -24,7 +25,7 @@ const AUTH_PAGES = ['#/login', '#/signup', '#/check-email', '#/forgot'];
 
 /** An app page someone can open by link, e.g. #/alerts. Not the landing page or an auth page. */
 function isAppPage(hash: string): boolean {
-  return hash.startsWith('#/') && hash !== '#/' && hash !== '#/reset' && !AUTH_PAGES.includes(hash);
+  return hash.startsWith('#/') && hash !== '#/' && hash !== '#/reset' && hash !== '#/privacy' && !AUTH_PAGES.includes(hash);
 }
 
 function useHash(): string {
@@ -153,6 +154,7 @@ export function App() {
 
   if (loadError) return <p role="alert" className="error pad">{loadError}</p>;
   if (!config) return <p className="pad muted">Loading…</p>;
+  if (hash === '#/privacy') return <Privacy />;
   const client = supabase.current;
   if (client && hash === '#/reset') {
     return <ResetPassword supabase={client} onDone={() => (window.location.hash = token ? '#/overview' : '#/login')} />;

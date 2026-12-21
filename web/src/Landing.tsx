@@ -322,6 +322,7 @@ export function Landing() {
           <p>
             <Logo height={22} /> <span>Pillena reminds. It is not medical advice.</span>
           </p>
+          <a href="#/privacy">Privacy</a>
           <a href="#/login">Log in</a>
         </div>
       </footer>

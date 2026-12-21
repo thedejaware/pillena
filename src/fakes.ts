@@ -6,6 +6,7 @@ import type {
   Account,
   AccountRepo,
   AppConfig,
+  AuthAdmin,
   AuthVerifier,
   Carer,
   InlineButton,
@@ -116,6 +117,19 @@ export class FakeAuth implements AuthVerifier {
   async verify(token: string) {
     const u = Object.hasOwn(this.users, token) ? this.users[token]! : null;
     return u ? { userId: u.userId, email: u.email, provider: u.provider ?? 'email' } : null;
+  }
+}
+
+/** Records the logins that were deleted. Only for tests and dev mode. */
+export class FakeAuthAdmin implements AuthAdmin {
+  deleted: string[] = [];
+  failNext = false;
+  async deleteUser(userId: string) {
+    if (this.failNext) {
+      this.failNext = false;
+      throw new Error('fake deleteUser failed');
+    }
+    this.deleted.push(userId);
   }
 }
 

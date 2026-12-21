@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { notifyNewAccount } from '../src/accounts/notify.js';
-import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, testConfig } from '../src/fakes.js';
+import { FakeAuth, FakeAuthAdmin,FakeCaller, FakeTelegram, FakeTts, testConfig } from '../src/fakes.js';
 import { MemoryRepo } from '../src/repo/memory.js';
 import type { Deps } from '../src/types.js';
 
@@ -14,6 +14,7 @@ function setup() {
     caller: new FakeCaller(),
     tts: new FakeTts(),
     auth: new FakeAuth({}),
+    authAdmin: new FakeAuthAdmin(),
     config: testConfig({ adminEmail: 'admin@example.com' }),
     log: {
       info: (msg, data) => void logs.push({ level: 'info', msg, data }),

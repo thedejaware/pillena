@@ -3,7 +3,7 @@ import { blockEndText } from '../src/domain/messages.js';
 import { nextTakingDay } from '../src/domain/days.js';
 import { sendBlockEndNotices } from '../src/engine/blockNotice.js';
 import { runTick } from '../src/engine/tick.js';
-import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, seedAccount, silentLog, testConfig } from '../src/fakes.js';
+import { FakeAuth, FakeAuthAdmin,FakeCaller, FakeTelegram, FakeTts, seedAccount, silentLog, testConfig } from '../src/fakes.js';
 import { MemoryRepo } from '../src/repo/memory.js';
 import type { DayRule } from '../src/domain/days.js';
 import type { Deps } from '../src/types.js';
@@ -23,6 +23,7 @@ function setup() {
     caller: new FakeCaller(),
     tts: new FakeTts(),
     auth: new FakeAuth({}),
+    authAdmin: new FakeAuthAdmin(),
     config: testConfig(),
     log: silentLog,
     now: () => clock,

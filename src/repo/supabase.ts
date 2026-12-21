@@ -139,6 +139,12 @@ export class SupabaseRepo implements Repo {
     return accountFromRow(r);
   }
 
+  /** One delete: migration 1's `on delete cascade` removes every child row. */
+  async deleteAccount(accountId: string): Promise<void> {
+    const { error } = await this.db.from('accounts').delete().eq('id', accountId);
+    if (error) throw new Error(`Supabase: deleteAccount failed: ${error.message}`);
+  }
+
   // ----- people, medicines, schedules (by id, across accounts) -----
   async getPerson(id: string): Promise<Person | null> {
     const r = await one(this.db.from('people').select().eq('id', id).maybeSingle(), 'getPerson');

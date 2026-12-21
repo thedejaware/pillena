@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { generateDoses } from '../src/engine/generate.js';
 import { runTick, startScheduler } from '../src/engine/tick.js';
-import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, seedAccount, testConfig } from '../src/fakes.js';
+import { FakeAuth, FakeAuthAdmin,FakeCaller, FakeTelegram, FakeTts, seedAccount, testConfig } from '../src/fakes.js';
 import { MemoryRepo } from '../src/repo/memory.js';
 import { TelegramError } from '../src/telegram/client.js';
 import type { AccountRepo, AppConfig, CallConsent, Deps, Logger } from '../src/types.js';
@@ -26,6 +26,7 @@ function setup(config: Partial<AppConfig> = {}) {
     caller,
     tts,
     auth: new FakeAuth({}),
+    authAdmin: new FakeAuthAdmin(),
     config: testConfig(config),
     log,
     now: () => clock,

@@ -9,11 +9,17 @@ export function Settings({ api, onSignOut }: { api: Api; onSignOut?: () => void 
   const [personId, setPersonId] = useState('');
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [confirmText, setConfirmText] = useState('');
+  const [deleteError, setDeleteError] = useState('');
 
   useEffect(() => {
     api.get<{ callMinutesUsed: number; callMinutesLimit: number }>('/usage').then(setUsage, (e) => setError(messageOf(e)));
     api.me().then(
-      (m) => setAccount(m?.account ?? null),
+      (m) => {
+        setAccount(m?.account ?? null);
+        setIsSuperAdmin(m?.isSuperAdmin === true);
+      },
       (e) => setError(messageOf(e)),
     );
     api.get<Person[]>('/people').then(
@@ -29,6 +35,16 @@ export function Settings({ api, onSignOut }: { api: Api; onSignOut?: () => void 
       setMsg(await fn());
     } catch (e) {
       setError(messageOf(e));
+    }
+  }
+
+  async function deleteAccount() {
+    setDeleteError('');
+    try {
+      await api.del('/account', { confirm: 'DELETE' });
+      onSignOut?.();
+    } catch (e) {
+      setDeleteError(messageOf(e));
     }
   }
 
@@ -106,6 +122,30 @@ export function Settings({ api, onSignOut }: { api: Api; onSignOut?: () => void 
           <button type="button" className="secondary" onClick={onSignOut}>
             Sign out
           </button>
+        </div>
+      )}
+      <div className="card stack">
+        <h3>Privacy</h3>
+        <p>
+          <a href="#/privacy">Privacy</a>
+        </p>
+      </div>
+      {account && !isSuperAdmin && (
+        <div className="card stack">
+          <h3>Delete my account</h3>
+          <p className="hint">This deletes your account and all its data. It cannot be undone.</p>
+          <label>
+            Type DELETE to confirm
+            <input value={confirmText} onChange={(e) => setConfirmText(e.target.value)} autoComplete="off" />
+          </label>
+          <button type="button" className="danger" disabled={confirmText !== 'DELETE'} onClick={() => void deleteAccount()}>
+            Delete my account
+          </button>
+          {deleteError && (
+            <p role="alert" className="error">
+              {deleteError}
+            </p>
+          )}
         </div>
       )}
     </section>

@@ -1,7 +1,17 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { AuthVerifier } from '../types.js';
+import type { AuthAdmin, AuthVerifier } from '../types.js';
 
 type AuthClient = Pick<SupabaseClient, 'auth'>;
+
+/** Deletes a Supabase login. Needs the service key client. */
+export class SupabaseAuthAdmin implements AuthAdmin {
+  constructor(private client: AuthClient) {}
+
+  async deleteUser(userId: string): Promise<void> {
+    const { error } = await this.client.auth.admin.deleteUser(userId);
+    if (error) throw new Error(`Supabase: deleteUser failed: ${error.message}`);
+  }
+}
 
 /** Checks a Supabase access token and returns the signed-in email. */
 export class SupabaseAuthVerifier implements AuthVerifier {

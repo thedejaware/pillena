@@ -23,6 +23,13 @@ async function fill(user: ReturnType<typeof userEvent.setup>, password: string, 
 }
 
 describe('CreateAccount', () => {
+  it('says the user agrees to the privacy page, with a link', () => {
+    render(<CreateAccount supabase={fakeSupabase() as never} onSignedUp={vi.fn()} />);
+    const line = screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === 'By creating an account you agree to the privacy page.');
+    expect(line).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'privacy page' })).toHaveAttribute('href', '#/privacy');
+  });
+
   it('signs up with a redirect to ?auth=confirmed, then goes to the check-email screen', async () => {
     const sb = fakeSupabase();
     const onSignedUp = vi.fn();

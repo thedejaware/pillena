@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { adminRoutes } from '../src/http/admin.js';
-import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, testConfig } from '../src/fakes.js';
+import { FakeAuth, FakeAuthAdmin,FakeCaller, FakeTelegram, FakeTts, testConfig } from '../src/fakes.js';
 import { MemoryRepo } from '../src/repo/memory.js';
 import type { Account, AppConfig, Carer, Deps, Logger } from '../src/types.js';
 
@@ -35,6 +35,7 @@ function setup(cfg: Partial<AppConfig> = {}) {
       t2: { userId: 'user-2', email: 'b@example.com', provider: 'google' },
       tm: { userId: 'user-m', email: 'mehmet@example.com' },
     }),
+    authAdmin: new FakeAuthAdmin(),
     config: testConfig({ adminEmail: 'mehmet@example.com', ...cfg }),
     log,
     now: () => now,
@@ -149,6 +150,7 @@ describe('session', () => {
     const me = await json(r);
     expect(me).toEqual({
       email: 'ayla@example.com',
+      isSuperAdmin: false,
       account: {
         id: [...repo.accounts.keys()][0],
         name: 'ayla',

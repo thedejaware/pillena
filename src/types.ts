@@ -238,6 +238,8 @@ export interface Repo {
   getAccount(id: string): Promise<Account | null>;
   /** Sets the plan (used by tests and later by payments; Phase 1 has no route for it). Throws on an unknown plan id. */
   setAccountPlan(accountId: string, planId: PlanId): Promise<Account>;
+  /** Deletes the account and every row that belongs to it (people, medicines, schedules, doses, reminders, events, alert contacts, carers). */
+  deleteAccount(accountId: string): Promise<void>;
 
   // people, medicines, schedules (by id, across accounts)
   getPerson(id: string): Promise<Person | null>;
@@ -319,6 +321,11 @@ export interface AuthVerifier {
   verify(bearerToken: string): Promise<{ userId: string; email: string; provider: 'email' | 'google' } | null>;
 }
 
+/** Deletes a login (Supabase admin API). Throws on failure. */
+export interface AuthAdmin {
+  deleteUser(userId: string): Promise<void>;
+}
+
 export interface Logger {
   info(msg: string, data?: Record<string, unknown>): void;
   warn(msg: string, data?: Record<string, unknown>): void;
@@ -350,6 +357,7 @@ export interface Deps {
   caller: VoiceCaller;
   tts: TextToSpeech;
   auth: AuthVerifier;
+  authAdmin: AuthAdmin;
   config: AppConfig;
   log: Logger;
   now: () => Date;
