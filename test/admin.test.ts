@@ -16,7 +16,8 @@ let app: ReturnType<typeof adminRoutes>;
 
 async function setup(cfg: Partial<AppConfig> = {}) {
   repo = new MemoryRepo();
-  acct = (await seedAccount(repo, { email: 'admin@example.com' })).repo;
+  const seeded = await seedAccount(repo, { email: 'admin@example.com' });
+  acct = seeded.repo;
   telegram = new FakeTelegram();
   caller = new FakeCaller();
   tts = new FakeTts();
@@ -26,7 +27,7 @@ async function setup(cfg: Partial<AppConfig> = {}) {
     telegram,
     caller,
     tts,
-    auth: new FakeAuth('Admin@Example.com'),
+    auth: new FakeAuth({ dev: { userId: seeded.carer.authUserId, email: 'admin@example.com' } }),
     config: testConfig({ adminEmail: 'admin@example.com', ...cfg }),
     log: silentLog,
     now: () => NOW,
@@ -63,13 +64,11 @@ describe('auth', () => {
     const r = await call('GET', '/public-config', undefined, null);
     expect(await json(r)).toEqual({ devMode: true, supabaseUrl: 'https://x.supabase.co', supabaseAnonKey: 'anon', botUsername: 'pillena_bot' });
   });
-  it('401 without or with a bad token, 403 for another email', async () => {
+  it('401 without or with a bad token', async () => {
     expect((await call('GET', '/people', undefined, null)).status).toBe(401);
     expect((await call('GET', '/people', undefined, 'nope')).status).toBe(401);
-    await setup({ adminEmail: 'someone@else.com' });
-    expect((await call('GET', '/people')).status).toBe(403);
   });
-  it('email match is case-insensitive', async () => {
+  it('a signed-in login reaches its own account', async () => {
     expect((await call('GET', '/people')).status).toBe(200);
   });
 });

@@ -8,10 +8,11 @@ import { localTime } from '../domain/messages.js';
 import { DAILY, validateDayRule, type DayRule } from '../domain/days.js';
 import { dosesOnDay } from '../engine/generate.js';
 import type { AccountRepo, Deps, LadderConfig, NewDose, Schedule } from '../types.js';
+import { sessionMiddleware, type SessionEnv, type SessionHooks } from './session.js';
 
-type AdminEnv = { Variables: { repo: AccountRepo } };
+type AdminEnv = SessionEnv;
 
-export interface AdminHooks {
+export interface AdminHooks extends Partial<SessionHooks> {
   onScheduleChanged(scheduleId: string): Promise<void>;
 }
 
@@ -120,16 +121,22 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
     }),
   );
 
-  // Everything below needs the admin. TEMPORARY (Task 4 replaces it): the account is the admin's own.
-  app.use('*', async (c, next) => {
-    const m = /^Bearer (.+)$/i.exec(c.req.header('Authorization') ?? '');
-    const user = m ? await deps.auth.verify(m[1]!) : null;
-    if (!user) throw new HttpError(401, 'Please sign in.');
-    if (user.email.toLowerCase() !== config.adminEmail.toLowerCase()) throw new HttpError(403, 'This account is not allowed.');
-    const owner = await deps.repo.findOwnerByEmail(user.email);
-    if (!owner) throw new HttpError(403, 'This account is not allowed.');
-    c.set('repo', deps.repo.forAccount(owner.account.id));
-    await next();
+  // Everything below needs a signed-in login. A new login gets its own account at once.
+  app.use('*', sessionMiddleware(deps, { onNewAccount: hooks.onNewAccount ?? (async () => {}) }));
+
+  app.get('/me', (c) => {
+    const a = c.get('account');
+    return c.json({
+      email: c.get('email'),
+      account: {
+        id: a.id,
+        name: a.name,
+        timezone: a.timezone,
+        callMinutesPerMonth: a.callMinutesPerMonth,
+        maxPeople: a.maxPeople,
+        plan: { id: a.plan.id, name: a.plan.name, callsEnabled: a.plan.callsEnabled },
+      },
+    });
   });
 
   // ----- people -----
@@ -137,6 +144,8 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
   app.post('/people', async (c) => {
     const repo = c.get('repo');
     const input = await body(c, newPerson);
+    const { maxPeople } = c.get('account');
+    if ((await repo.countPeople()) >= maxPeople) throw new HttpError(400, `Your plan allows at most ${maxPeople} people.`);
     const person = await repo.createPerson({
       name: input.name,
       phone: input.phone,
@@ -274,8 +283,7 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
   }
 
   /** `doses`: the saved rows of this day (the caller loads them, one query for a whole month). */
-  async function dayItems(from: DateTime, doses: Dose[], contexts: Contexts, look: ReturnType<typeof newLookups>): Promise<DayItem[]> {
-    const tz = config.defaultTimezone;
+  async function dayItems(from: DateTime, doses: Dose[], contexts: Contexts, look: ReturnType<typeof newLookups>, tz: string): Promise<DayItem[]> {
     const out: DayItem[] = [];
     for (const d of doses) {
       const person = await look.person(d.personId);
@@ -332,20 +340,20 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
 
   app.get('/doses', async (c) => {
     const repo = c.get('repo');
-    const tz = config.defaultTimezone;
+    const tz = c.get('account').timezone;
     const raw = c.req.query('date');
     if (raw !== undefined && !dateQuery.safeParse(raw).success) throw new HttpError(400, 'Date must look like 2026-12-04.');
     const day = raw ? DateTime.fromISO(raw, { zone: tz }) : DateTime.fromJSDate(deps.now(), { zone: tz });
     if (!day.isValid) throw new HttpError(400, 'Date must look like 2026-12-04.');
     const from = day.startOf('day');
     const doses = await repo.listDosesBetween(from.toJSDate(), from.plus({ days: 1 }).toJSDate());
-    return c.json(await dayItems(from, doses, await repo.listActiveScheduleContexts(), newLookups(repo)));
+    return c.json(await dayItems(from, doses, await repo.listActiveScheduleContexts(), newLookups(repo), tz));
   });
 
   /** A whole month for the calendar: each day with its doses (real or planned), only what the grid needs. */
   app.get('/calendar', async (c) => {
     const repo = c.get('repo');
-    const tz = config.defaultTimezone;
+    const tz = c.get('account').timezone;
     const raw = c.req.query('month') ?? '';
     const month = /^\d{4}-\d{2}$/.test(raw) ? DateTime.fromISO(`${raw}-01`, { zone: tz }) : null;
     if (!month?.isValid) throw new HttpError(400, 'Month must look like 2026-12.');
@@ -357,7 +365,7 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
     for (let d = first; d.month === first.month; d = d.plus({ days: 1 })) {
       const start = d.toJSDate();
       const end = d.plus({ days: 1 }).toJSDate();
-      const items = await dayItems(d, all.filter((x) => x.dueAt >= start && x.dueAt < end), contexts, look);
+      const items = await dayItems(d, all.filter((x) => x.dueAt >= start && x.dueAt < end), contexts, look, tz);
       days.push({
         date: d.toISODate()!,
         doses: items.map((i) => ({ medicineId: i.medicineId, personName: i.personName, medicineNickname: i.medicineNickname, status: i.status })),
@@ -375,9 +383,9 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
 
   // ----- usage -----
   app.get('/usage', async (c) => {
-    const start = DateTime.fromJSDate(deps.now(), { zone: config.defaultTimezone }).startOf('month').toJSDate();
+    const account = c.get('account');
+    const start = DateTime.fromJSDate(deps.now(), { zone: account.timezone }).startOf('month').toJSDate();
     const seconds = await c.get('repo').callSecondsSince(start);
-    const account = await c.get('repo').getAccount();
     return c.json({ callMinutesUsed: Math.round((seconds / 60) * 10) / 10, callMinutesLimit: account.callMinutesPerMonth });
   });
 

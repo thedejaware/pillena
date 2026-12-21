@@ -26,7 +26,7 @@ function setup() {
     telegram,
     caller: new FakeCaller(),
     tts: new FakeTts(),
-    auth: new FakeAuth('a@b.c'),
+    auth: new FakeAuth({}),
     config: testConfig(),
     log,
     now: () => clock,

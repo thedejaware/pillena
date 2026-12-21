@@ -110,11 +110,12 @@ export class FakeTts implements TextToSpeech {
   }
 }
 
-/** Accepts the token "dev" as the admin. Only for tests and dev mode. */
+/** A token maps to a user. Only for tests and dev mode. */
 export class FakeAuth implements AuthVerifier {
-  constructor(private email: string) {}
+  constructor(private users: Record<string, { userId: string; email: string; provider?: 'email' | 'google' }>) {}
   async verify(token: string) {
-    return token === 'dev' ? { email: this.email } : null;
+    const u = Object.hasOwn(this.users, token) ? this.users[token]! : null;
+    return u ? { userId: u.userId, email: u.email, provider: u.provider ?? 'email' } : null;
   }
 }
 
@@ -131,6 +132,7 @@ export function testConfig(over: Partial<AppConfig> = {}): AppConfig {
     devMode: true,
     publicBaseUrl: 'http://localhost:3000',
     adminEmail: 'admin@example.com',
+    newAccountPlan: 'free',
     telegramBotUsername: 'pillena_bot',
     telegramWebhookSecret: 'tg-secret',
     elevenLabsWebhookSecret: 'el-secret',

@@ -35,7 +35,7 @@ beforeEach(async () => {
     telegram: tg,
     caller: new FakeCaller(),
     tts: new FakeTts(),
-    auth: new FakeAuth('a@b.c'),
+    auth: new FakeAuth({}),
     config: testConfig({ telegramWebhookSecret: SECRET }),
     log: silentLog,
     now: () => NOW,

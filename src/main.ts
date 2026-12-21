@@ -22,6 +22,7 @@ async function main() {
 
   if (config.devMode || !secrets) {
     const repo = new MemoryRepo();
+    if (!repo.plans.has(config.newAccountPlan)) throw new Error(`NEW_ACCOUNT_PLAN "${config.newAccountPlan}" is not a plan`);
     await seedDemo(repo, config.adminEmail);
     const telegram = new FakeTelegram();
     const caller = new FakeCaller();
@@ -41,13 +42,16 @@ async function main() {
       log.info('[dev] Phone call', { to: input.toNumber, ...input.dynamicVariables });
       return origCall(input);
     };
-    deps = { repo, telegram, caller, tts: new FakeTts(), auth: new FakeAuth(config.adminEmail), config, log, now: () => new Date() };
+    deps = { repo, telegram, caller, tts: new FakeTts(), auth: new FakeAuth({ dev: { userId: 'dev-user', email: config.adminEmail } }), config, log, now: () => new Date() };
     log.warn('DEV MODE: fake Telegram, calls and storage. Data is lost on restart.');
   } else {
     const supabase = createClient(config.supabaseUrl, secrets.supabaseServiceKey, {
       auth: { persistSession: false, autoRefreshToken: false },
       global: { fetch: withTimeout(globalThis.fetch, DATABASE_TIMEOUT_MS) },
     });
+    const plan = await supabase.from('plans').select('id').eq('id', config.newAccountPlan).maybeSingle();
+    if (plan.error) throw new Error(`Could not check NEW_ACCOUNT_PLAN: ${plan.error.message}`);
+    if (!plan.data) throw new Error(`NEW_ACCOUNT_PLAN "${config.newAccountPlan}" is not a plan`);
     deps = {
       repo: new SupabaseRepo(supabase),
       telegram: new HttpTelegramClient({ token: secrets.telegramBotToken }),

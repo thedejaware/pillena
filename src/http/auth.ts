@@ -15,13 +15,16 @@ export class SupabaseAuthVerifier implements AuthVerifier {
     return new SupabaseAuthVerifier(createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } }));
   }
 
-  async verify(bearerToken: string): Promise<{ email: string } | null> {
+  async verify(bearerToken: string): Promise<{ userId: string; email: string; provider: 'email' | 'google' } | null> {
     if (!bearerToken) return null;
     try {
       const { data, error } = await this.client.auth.getUser(bearerToken);
-      const email = data?.user?.email;
-      if (error || !email) return null;
-      return { email };
+      const user = data?.user;
+      if (error || !user?.email) return null;
+      // A token made before a ban stays valid for Supabase until it expires, so check the ban here.
+      const bannedUntil = (user as { banned_until?: string | null }).banned_until;
+      if (bannedUntil && new Date(bannedUntil).getTime() > Date.now()) return null;
+      return { userId: user.id, email: user.email, provider: user.app_metadata?.provider === 'google' ? 'google' : 'email' };
     } catch {
       return null;
     }

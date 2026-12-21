@@ -1,0 +1,211 @@
+import { readFileSync } from 'node:fs';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { adminRoutes } from '../src/http/admin.js';
+import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, testConfig } from '../src/fakes.js';
+import { MemoryRepo } from '../src/repo/memory.js';
+import type { Account, AppConfig, Carer, Deps, Logger } from '../src/types.js';
+
+const NOW = new Date('2026-12-04T08:00:00Z');
+
+let repo: MemoryRepo;
+let app: ReturnType<typeof adminRoutes>;
+let newAccounts: { account: Account; carer: Carer; provider: string }[];
+let errors: { msg: string; data?: Record<string, unknown> }[];
+let failNotice: boolean;
+let now: Date;
+
+function setup(cfg: Partial<AppConfig> = {}) {
+  repo = new MemoryRepo();
+  newAccounts = [];
+  errors = [];
+  failNotice = false;
+  now = NOW;
+  const log: Logger = {
+    info() {},
+    warn() {},
+    error: (msg, data) => void errors.push({ msg, data }),
+  };
+  const deps: Deps = {
+    repo,
+    telegram: new FakeTelegram(),
+    caller: new FakeCaller(),
+    tts: new FakeTts(),
+    auth: new FakeAuth({
+      t1: { userId: 'user-1', email: 'ayla@example.com' },
+      t2: { userId: 'user-2', email: 'b@example.com', provider: 'google' },
+      tm: { userId: 'user-m', email: 'mehmet@example.com' },
+    }),
+    config: testConfig({ adminEmail: 'mehmet@example.com', ...cfg }),
+    log,
+    now: () => now,
+  };
+  app = adminRoutes(deps, {
+    onScheduleChanged: async () => {},
+    onNewAccount: async (account, carer, provider) => {
+      if (failNotice) throw new Error('boom');
+      newAccounts.push({ account, carer, provider });
+    },
+  });
+}
+beforeEach(() => setup());
+
+const call = (method: string, path: string, opts: { token?: string | null; tz?: string; body?: unknown } = {}) => {
+  const token = opts.token === undefined ? 't1' : opts.token;
+  return app.request(path, {
+    method,
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(opts.tz ? { 'X-Timezone': opts.tz } : {}),
+      ...(opts.body !== undefined ? { 'content-type': 'application/json' } : {}),
+    },
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+  });
+};
+const json = async (r: Response) => (await r.json()) as any;
+const person = (i: number) => ({ name: `P${i}`, phone: `+97150000${String(i).padStart(4, '0')}` });
+
+describe('session', () => {
+  it('401 without a token or with a bad token', async () => {
+    for (const token of [null, 'nope']) {
+      const r = await call('GET', '/people', { token });
+      expect(r.status).toBe(401);
+      expect(await json(r)).toEqual({ error: 'Please sign in.' });
+    }
+  });
+
+  it('the first request of a new login makes an account and an owner, and already works', async () => {
+    const r = await call('GET', '/people', { tz: 'Europe/Berlin' });
+    expect(r.status).toBe(200);
+    expect(await json(r)).toEqual([]);
+    expect(repo.accounts.size).toBe(1);
+    expect(repo.carers.size).toBe(1);
+    const account = [...repo.accounts.values()][0]!;
+    expect(account).toMatchObject({ name: 'ayla', timezone: 'Europe/Berlin', planId: 'free' });
+    expect([...repo.carers.values()][0]).toMatchObject({ role: 'owner', authUserId: 'user-1', email: 'ayla@example.com' });
+    expect(newAccounts).toHaveLength(1);
+    expect(newAccounts[0]).toMatchObject({ provider: 'email' });
+    expect(newAccounts[0]!.account).toMatchObject({ callMinutesPerMonth: 0, maxPeople: 5 });
+  });
+
+  it('passes the google provider on', async () => {
+    await call('GET', '/people', { token: 't2' });
+    expect(newAccounts[0]!.provider).toBe('google');
+  });
+
+  it('a second request reuses the account', async () => {
+    await call('GET', '/people');
+    await call('GET', '/people');
+    expect(repo.accounts.size).toBe(1);
+    expect(newAccounts).toHaveLength(1);
+  });
+
+  it('two first requests at the same time make one account and one notice', async () => {
+    const [a, b] = await Promise.all([call('GET', '/people'), call('GET', '/people')]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(repo.accounts.size).toBe(1);
+    expect(newAccounts).toHaveLength(1);
+  });
+
+  it('a failing onNewAccount does not fail the request; the error is logged with the account id only', async () => {
+    failNotice = true;
+    const r = await call('GET', '/people');
+    expect(r.status).toBe(200);
+    const accountId = [...repo.accounts.keys()][0]!;
+    expect(errors).toHaveLength(1);
+    expect(errors[0]!.data).toEqual({ accountId });
+    expect(JSON.stringify(errors)).not.toContain('example.com');
+  });
+
+  it('a missing or invalid X-Timezone falls back to DEFAULT_TIMEZONE', async () => {
+    setup({ defaultTimezone: 'Europe/London' });
+    expect((await call('GET', '/people')).status).toBe(200);
+    expect([...repo.accounts.values()][0]!.timezone).toBe('Europe/London');
+    setup({ defaultTimezone: 'Europe/London' });
+    expect((await call('GET', '/people', { tz: 'Mars/Olympus' })).status).toBe(200);
+    expect([...repo.accounts.values()][0]!.timezone).toBe('Europe/London');
+  });
+
+  it("Mehmet's login lands in his existing account: no new account, no notice", async () => {
+    const { account } = await repo.createAccountWithOwner({
+      authUserId: 'user-m',
+      email: 'mehmet@example.com',
+      name: 'Mehmet',
+      timezone: 'Asia/Dubai',
+      planId: 'super_admin',
+    });
+    const r = await call('GET', '/me', { token: 'tm' });
+    expect(r.status).toBe(200);
+    expect((await json(r)).account.id).toBe(account.id);
+    expect(repo.accounts.size).toBe(1);
+    expect(newAccounts).toHaveLength(0);
+  });
+
+  it('public-config needs no token', async () => {
+    expect((await call('GET', '/public-config', { token: null })).status).toBe(200);
+  });
+
+  it('GET /me answers the email, the account and its plan', async () => {
+    const r = await call('GET', '/me', { tz: 'Europe/Berlin' });
+    const me = await json(r);
+    expect(me).toEqual({
+      email: 'ayla@example.com',
+      account: {
+        id: [...repo.accounts.keys()][0],
+        name: 'ayla',
+        timezone: 'Europe/Berlin',
+        callMinutesPerMonth: 0,
+        maxPeople: 5,
+        plan: { id: 'free', name: 'Free', callsEnabled: false },
+      },
+    });
+  });
+
+  it('NEW_ACCOUNT_PLAN decides the plan of a new account', async () => {
+    setup({ newAccountPlan: 'calls_5' });
+    await call('GET', '/people');
+    expect([...repo.accounts.values()][0]!.planId).toBe('calls_5');
+  });
+});
+
+describe('plan limits', () => {
+  it('the people limit comes from the plan, with no restart', async () => {
+    await call('GET', '/people'); // makes the account
+    for (let i = 1; i <= 5; i++) expect((await call('POST', '/people', { body: person(i) })).status).toBe(201);
+    const sixth = await call('POST', '/people', { body: person(6) });
+    expect(sixth.status).toBe(400);
+    expect(await json(sixth)).toEqual({ error: 'Your plan allows at most 5 people.' });
+    await repo.setAccountPlan([...repo.accounts.keys()][0]!, 'calls_10');
+    for (let i = 6; i <= 10; i++) expect((await call('POST', '/people', { body: person(i) })).status).toBe(201);
+    const eleventh = await call('POST', '/people', { body: person(11) });
+    expect(eleventh.status).toBe(400);
+    expect(await json(eleventh)).toEqual({ error: 'Your plan allows at most 10 people.' });
+  });
+});
+
+describe('account timezone and call limit', () => {
+  it('/usage and /doses use the account timezone and the account call limit', async () => {
+    setup({ defaultTimezone: 'UTC' });
+    now = new Date('2026-12-31T21:30:00Z'); // already January in Dubai
+    await call('GET', '/people', { tz: 'Asia/Dubai' });
+    const accountId = [...repo.accounts.keys()][0]!;
+    await repo.setAccountPlan(accountId, 'calls_5');
+    const p = await repo.forAccount(accountId).createPerson({ name: 'Ayla', phone: '+971500000001' });
+    repo.now = () => new Date('2026-12-15T10:00:00Z');
+    const r1 = await repo.createReminder({ accountId, personId: p.id, doseIds: [], channel: 'call' });
+    await repo.updateReminder(r1.id, { callSeconds: 600 });
+    repo.now = () => new Date('2026-12-31T21:00:00Z');
+    const r2 = await repo.createReminder({ accountId, personId: p.id, doseIds: [], channel: 'call' });
+    await repo.updateReminder(r2.id, { callSeconds: 120 });
+    expect(await json(await call('GET', '/usage'))).toEqual({ callMinutesUsed: 2, callMinutesLimit: 30 });
+
+    await repo.insertDoses([{ accountId, scheduleId: 's', medicineId: 'm', personId: p.id, dueAt: new Date('2027-01-01T05:00:00Z') }]);
+    expect(await json(await call('GET', '/doses'))).toHaveLength(1);
+  });
+});
+
+describe('structure', () => {
+  it('admin.ts never touches the system repo', () => {
+    const text = readFileSync(new URL('../src/http/admin.ts', import.meta.url), 'utf8');
+    expect(text).not.toMatch(/deps\.repo|\{\s*repo\b[^}]*\}\s*=\s*deps/);
+  });
+});

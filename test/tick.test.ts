@@ -25,7 +25,7 @@ function setup(config: Partial<AppConfig> = {}) {
     telegram,
     caller,
     tts,
-    auth: new FakeAuth('a@b.c'),
+    auth: new FakeAuth({}),
     config: testConfig(config),
     log,
     now: () => clock,

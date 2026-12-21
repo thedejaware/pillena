@@ -66,6 +66,14 @@ describe('loadEnv: dev mode', () => {
   });
 });
 
+describe('loadEnv: NEW_ACCOUNT_PLAN', () => {
+  it('defaults to free and reads and trims the variable', () => {
+    expect(loadEnv(full).config.newAccountPlan).toBe('free');
+    expect(loadEnv({ DEV_MODE: '1' }).config.newAccountPlan).toBe('free');
+    expect(loadEnv({ ...full, NEW_ACCOUNT_PLAN: ' calls_5 ' }).config.newAccountPlan).toBe('calls_5');
+  });
+});
+
 describe('loadEnv: CALL_FROM_NUMBER', () => {
   it('is optional: missing or empty gives null', () => {
     expect(loadEnv(full).config.callFromNumber).toBeNull();

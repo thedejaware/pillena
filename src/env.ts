@@ -38,7 +38,8 @@ function common(env: Env) {
   if (callFromNumber && !/^\+?[0-9][0-9 ()-]{5,24}$/.test(callFromNumber)) {
     throw new Error('CALL_FROM_NUMBER must be a phone number, e.g. +1 555 010 0000.');
   }
-  return { defaultTimezone, callFromNumber };
+  const newAccountPlan = env.NEW_ACCOUNT_PLAN?.trim() || 'free';
+  return { defaultTimezone, callFromNumber, newAccountPlan };
 }
 
 /**

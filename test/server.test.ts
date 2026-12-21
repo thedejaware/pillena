@@ -19,7 +19,7 @@ function setup() {
     telegram: new FakeTelegram(),
     caller: new FakeCaller(),
     tts: new FakeTts(),
-    auth: new FakeAuth(config.adminEmail),
+    auth: new FakeAuth({ dev: { userId: 'dev-user', email: config.adminEmail } }),
     config,
     log: silentLog,
     now: () => new Date('2026-12-05T05:00:00Z'),

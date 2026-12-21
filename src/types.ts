@@ -314,9 +314,9 @@ export interface TextToSpeech {
   synthesize(text: string): Promise<{ audio: Uint8Array; mimeType: string; filename: string }>;
 }
 
-/** Returns the signed-in email for a bearer token, or null. */
+/** Returns the signed-in user for a bearer token, or null (also null for a banned user). */
 export interface AuthVerifier {
-  verify(bearerToken: string): Promise<{ email: string } | null>;
+  verify(bearerToken: string): Promise<{ userId: string; email: string; provider: 'email' | 'google' } | null>;
 }
 
 export interface Logger {
@@ -330,6 +330,8 @@ export interface AppConfig {
   /** Public https base URL of the service, e.g. https://pillena.up.railway.app */
   publicBaseUrl: string;
   adminEmail: string;
+  /** Plan id of every new account (NEW_ACCOUNT_PLAN, default free). */
+  newAccountPlan: string;
   telegramBotUsername: string;
   telegramWebhookSecret: string;
   elevenLabsWebhookSecret: string;
