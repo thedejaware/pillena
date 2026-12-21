@@ -92,6 +92,21 @@ describe.skipIf(!isLocal)('migration 1: accounts', () => {
     expect(r.err).toContain('Expected exactly one login in auth.users, found 2');
   });
 
+  it('an empty database (a fresh install) migrates cleanly: no super admin account, no default on account_id', () => {
+    const r = run(`${MIGRATION}
+      select 'accounts:' || count(*) from accounts;
+      select 'default:' || count(*) from information_schema.columns where table_name = 'people' and column_name = 'account_id' and column_default is not null;
+    `);
+    expect(r.err).toBe('');
+    expect(r.out.split('\n')).toEqual(['accounts:0', 'default:0']);
+  });
+
+  it('fails when auth.users is empty but people has rows', () => {
+    const r = run(`${OLD_ROWS}\n${MIGRATION}`);
+    expect(r.ok).toBe(false);
+    expect(r.err).toContain('found 0');
+  });
+
   it('deleting a second account\'s login removes that account and all its rows, and leaves the super admin rows', () => {
     const r = migrated(`
       ${users(U2)}

@@ -8,9 +8,11 @@ interface Props {
   initial?: { schedule: Schedule; ladder: Ladder; days?: DayRule };
   onSave(schedule: Schedule, ladder: Ladder, days: DayRule): Promise<void>;
   onCancel(): void;
+  /** False when the family's plan has no calls: the summary then does not promise one. */
+  callsOn?: boolean;
 }
 
-export function ScheduleEditor({ initial, onSave, onCancel }: Props) {
+export function ScheduleEditor({ initial, onSave, onCancel, callsOn = true }: Props) {
   const s = initial?.schedule;
   const [kind, setKind] = useState<'fixed' | 'interval'>(s?.kind ?? 'fixed');
   const [times, setTimes] = useState<string[]>(s?.kind === 'fixed' ? s.times : ['09:00']);
@@ -222,7 +224,7 @@ export function ScheduleEditor({ initial, onSave, onCancel }: Props) {
           <input type="checkbox" checked={ladder.callEnabled} onChange={(e) => setLadder({ ...ladder, callEnabled: e.target.checked })} />
           Phone call at the end
         </label>
-        {Number.isFinite(waitMinutes) && <p className="plan">{planSummary({ ...ladder, stepWaitMinutes: waitMinutes })}</p>}
+        {Number.isFinite(waitMinutes) && <p className="plan">{planSummary({ ...ladder, stepWaitMinutes: waitMinutes }, callsOn)}</p>}
       </fieldset>
 
       {errors.length > 0 && (

@@ -5,9 +5,9 @@ export const MIN_TELEGRAM = 3;
 export const MAX_TELEGRAM = 10;
 
 /** One line that explains what happens after a dose is due. */
-export function planSummary(l: Ladder): string {
+export function planSummary(l: Ladder, callsOn = true): string {
   const first = `${l.telegramCount} Telegram messages, ${l.stepWaitMinutes} min apart`;
-  return l.callEnabled ? `${first}, then a call at +${l.telegramCount * l.stepWaitMinutes} min` : `${first}, no call`;
+  return l.callEnabled && callsOn ? `${first}, then a call at +${l.telegramCount * l.stepWaitMinutes} min` : `${first}, no call`;
 }
 
 export function scheduleSummary(s: Schedule): string {
@@ -17,6 +17,8 @@ export function scheduleSummary(s: Schedule): string {
 export const MISSED_REASON: Record<string, string> = {
   no_answer: 'no answer to the messages and the call',
   no_call_minutes: 'no call minutes left this month',
+  calls_off: 'no call: calls are not on for this family',
+  no_call_consent: 'no call: the person has not agreed to calls yet',
 };
 
 export const EVENT_LABEL: Record<string, string> = {

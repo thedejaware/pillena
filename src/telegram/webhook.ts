@@ -53,7 +53,9 @@ async function handleMessage(msg: NonNullable<TgUpdate['message']>, deps: Deps):
     return;
   }
   await deps.repo.addEvent({ accountId: target.accountId, type: 'tg_linked', payload: { kind: target.kind, id: target.id } });
-  await deps.telegram.sendMessage(chat.id, target.kind === 'person' ? linkedPersonText(deps.config.callFromNumber) : LINKED_ALERT);
+  const account = target.kind === 'person' ? await deps.repo.getAccount(target.accountId) : null;
+  const callsOn = account !== null && account.callMinutesPerMonth > 0;
+  await deps.telegram.sendMessage(chat.id, target.kind === 'person' ? linkedPersonText(deps.config.callFromNumber, callsOn) : LINKED_ALERT);
   if (target.kind === 'person') {
     const person = await deps.repo.getPerson(target.id);
     if (person && person.callConsent !== 'yes') await askConsent(person, deps);

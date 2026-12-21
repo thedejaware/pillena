@@ -19,8 +19,9 @@ describe('parseCallback', () => {
   it('reads taken, later and the consent buttons', () => {
     expect(parseCallback('tk:12')).toEqual({ kind: 'taken', reminderId: 12 });
     expect(parseCallback('lt:12')).toEqual({ kind: 'later', reminderId: 12 });
-    expect(parseCallback('cy:abc-1')).toEqual({ kind: 'consent_yes', personId: 'abc-1' });
-    expect(parseCallback('cn:abc-1')).toEqual({ kind: 'consent_no', personId: 'abc-1' });
+    expect(parseCallback('cy:abc-1:1700000000')).toEqual({ kind: 'consent_yes', personId: 'abc-1', version: 1700000000 });
+    expect(parseCallback('cn:abc-1:1700000000')).toEqual({ kind: 'consent_no', personId: 'abc-1', version: 1700000000 });
+    expect(parseCallback('cy:abc-1')).toBeNull();
     expect(parseCallback('garbage')).toBeNull();
   });
 });
@@ -41,11 +42,15 @@ describe('missedAlertText: why no call', () => {
 
 describe('linkedPersonText', () => {
   it('without a call number: the plain linked message', () => {
-    expect(linkedPersonText(null)).toBe(LINKED_PERSON);
+    expect(linkedPersonText(null, true)).toBe(LINKED_PERSON);
+  });
+
+  it('a family without calls: no call line even when a call number is set', () => {
+    expect(linkedPersonText('+1 555 010 0000', false)).toBe(LINKED_PERSON);
   });
 
   it('with a call number: tells which number calls and to save it', () => {
-    expect(linkedPersonText('+1 555 010 0000')).toBe(
+    expect(linkedPersonText('+1 555 010 0000', true)).toBe(
       `${LINKED_PERSON}\n\n` +
         'If you miss a reminder, Pillena may call you from +1 555 010 0000.\n' +
         'Save this number as "Pillena" so you know it\'s us.',

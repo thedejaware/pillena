@@ -5,7 +5,7 @@ import { planSummary, scheduleSummary } from './plan';
 import { ScheduleEditor } from './ScheduleEditor';
 import type { DayRule, Ladder, Medicine, Person, Schedule, ScheduleRow } from './types';
 
-function MedicineCard({ api, med, reload }: { api: Api; med: Medicine; reload(): Promise<void> }) {
+function MedicineCard({ api, med, reload, callsOn }: { api: Api; med: Medicine; reload(): Promise<void>; callsOn: boolean }) {
   const [schedules, setSchedules] = useState<ScheduleRow[]>([]);
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [error, setError] = useState('');
@@ -71,11 +71,11 @@ function MedicineCard({ api, med, reload }: { api: Api; med: Medicine; reload():
       <h3>Schedules</h3>
       {schedules.map((s) =>
         editing === s.id ? (
-          <ScheduleEditor key={s.id} initial={s} onSave={(sc, l, d) => saveSchedule(s.id, sc, l, d)} onCancel={() => setEditing(null)} />
+          <ScheduleEditor key={s.id} initial={s} callsOn={callsOn} onSave={(sc, l, d) => saveSchedule(s.id, sc, l, d)} onCancel={() => setEditing(null)} />
         ) : (
           <div className="subcard stack" key={s.id}>
             <div>{s.days.kind === 'daily' ? scheduleSummary(s.schedule) : `${daysSummary(s.days)} · ${scheduleSummary(s.schedule)}`}</div>
-            <div className="muted">{planSummary(s.ladder)}</div>
+            <div className="muted">{planSummary(s.ladder, callsOn)}</div>
             <div className="row wrap">
               <button type="button" className="secondary" onClick={() => setEditing(s.id)}>
                 Edit
@@ -95,7 +95,7 @@ function MedicineCard({ api, med, reload }: { api: Api; med: Medicine; reload():
         ),
       )}
       {editing === 'new' ? (
-        <ScheduleEditor onSave={(sc, l, d) => saveSchedule('new', sc, l, d)} onCancel={() => setEditing(null)} />
+        <ScheduleEditor callsOn={callsOn} onSave={(sc, l, d) => saveSchedule('new', sc, l, d)} onCancel={() => setEditing(null)} />
       ) : (
         <button type="button" className="secondary" onClick={() => setEditing('new')}>
           Add schedule
@@ -116,6 +116,13 @@ export function PersonDetail({ api, personId }: { api: Api; personId: string }) 
   const [adding, setAdding] = useState(false);
   const [nickname, setNickname] = useState('');
   const [error, setError] = useState('');
+  const [callsOn, setCallsOn] = useState(false);
+  useEffect(() => {
+    api.me().then(
+      (m) => setCallsOn((m?.account.callMinutesPerMonth ?? 0) > 0),
+      () => setCallsOn(false),
+    );
+  }, [api]);
 
   const load = useCallback(async () => {
     try {
@@ -145,7 +152,7 @@ export function PersonDetail({ api, personId }: { api: Api; personId: string }) 
       <a href="#/people">← People</a>
       <h1>{person ? `${person.name}: medicines` : 'Medicines'}</h1>
       {meds.map((m) => (
-        <MedicineCard key={m.id} api={api} med={m} reload={load} />
+        <MedicineCard key={m.id} api={api} med={m} reload={load} callsOn={callsOn} />
       ))}
       {adding ? (
         <form

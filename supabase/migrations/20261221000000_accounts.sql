@@ -93,6 +93,17 @@ declare
 begin
   -- The only login today is the owner's. Fail loudly otherwise: a wrong guess would hide the live data.
   select count(*) into n from auth.users;
+  if n = 0 then
+    -- A fresh install: no logins and no data yet. No super admin account, and no default on account_id.
+    if exists (select 1 from people) then
+      raise exception 'Expected exactly one login in auth.users, found 0 (but people has rows)';
+    end if;
+    foreach t in array array['people', 'medicines', 'schedules', 'doses', 'reminders', 'events', 'alert_contacts'] loop
+      execute format('alter table %I add column account_id uuid not null references accounts(id) on delete cascade', t);
+      execute format('create index %I on %I (account_id)', t || '_account', t);
+    end loop;
+    return;
+  end if;
   if n <> 1 then
     raise exception 'Expected exactly one login in auth.users, found %', n;
   end if;

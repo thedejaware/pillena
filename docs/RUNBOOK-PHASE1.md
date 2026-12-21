@@ -42,10 +42,12 @@ Check that your login still works with the old code. Setting a password comes af
 
 0. Before production, run `test/migration-accounts.test.ts` and `test/repo.supabase.test.ts` once against a
    local database from `supabase start` (needs Docker). Never use production. Passing means every test in
-   both files is green and none is skipped.
-1. Check that no reminder is open: `open_now = 0`. Do not deploy during a test call.
-2. Run `supabase db push`. It applies `20261221000000_accounts.sql`. It stops with an error unless
-   `auth.users` has exactly one row (your login).
+   both files is green and none is skipped. `supabase start` gives an empty local database, and migration 1
+   now applies cleanly to it.
+1. Check that no reminder is open. Run this SQL; `open_now` must be 0. Do not deploy during a test call.
+   `select count(*) as open_now from doses where status='pending' and due_at < now() + interval '20 minutes';`
+2. Run `supabase db push`. It applies `20261221000000_accounts.sql`. On production it stops with an error unless
+   `auth.users` has exactly one row (your login). (An empty install with no people also passes.)
 3. Check:
    - Every row in `people`, `medicines`, `schedules`, `doses`, `reminders`, `events` and `alert_contacts`
      has the super admin account's id in `account_id`.

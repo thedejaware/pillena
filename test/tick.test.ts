@@ -270,6 +270,8 @@ describe('runTick: special cases', () => {
     expect(onlyDose(ctx).status).toBe('missed');
     expect(onlyDose(ctx).missedReason).toBe('calls_off');
     expect(alerts(ctx)[0]!.text).toContain('no call: calls are not on for this family');
+    // No call can happen, so the 3rd reminder must not promise one.
+    expect(voices(ctx)[2]!.text).not.toContain('will call you');
   });
 
   it.each(['none', 'asked', 'no'] as const)('consent %s: no call, missed with no_call_consent, and an alert', async (consent) => {

@@ -75,12 +75,13 @@ describe('auth', () => {
 });
 
 describe('people', () => {
-  it('creates with default timezone, lists, patches', async () => {
+  it('creates with the family timezone, lists, patches', async () => {
     await setup({ defaultTimezone: 'Europe/London' });
+    for (const a of repo.accounts.values()) a.timezone = 'Europe/Berlin';
     const r = await call('POST', '/people', { name: 'Sara', phone: '+971501234567' });
     expect(r.status).toBe(201);
     const p = await json(r);
-    expect(p.timezone).toBe('Europe/London');
+    expect(p.timezone).toBe('Europe/Berlin');
     expect((await json(await call('GET', '/people'))).length).toBe(1);
     const u = await json(await call('PATCH', `/people/${p.id}`, { active: false, quietStart: '22:00', quietEnd: '07:00' }));
     expect(u).toMatchObject({ active: false });

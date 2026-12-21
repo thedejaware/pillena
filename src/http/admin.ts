@@ -153,7 +153,7 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
     const person = await repo.createPerson({
       name: input.name,
       phone: input.phone,
-      timezone: input.timezone ?? config.defaultTimezone,
+      timezone: input.timezone ?? c.get('account').timezone,
     });
     return c.json(person, 201);
   });
@@ -189,11 +189,7 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
     if (person.callConsentAskedAt && deps.now().getTime() - person.callConsentAskedAt.getTime() < 24 * 3600_000) {
       throw new HttpError(400, 'You can ask again tomorrow.');
     }
-    try {
-      await askConsent(person, deps);
-    } catch (err) {
-      throw new HttpError(502, `Telegram failed: ${err instanceof Error ? err.message : String(err)}`);
-    }
+    if (!(await askConsent(person, deps))) throw new HttpError(502, 'Telegram failed: the question was not sent.');
     return c.json({ ok: true });
   });
 

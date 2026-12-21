@@ -34,6 +34,8 @@ interface DoseCtx {
   medicine: Medicine;
   person: Person;
   action: Action;
+  /** The family's plan has calls on (minutes > 0). */
+  callsOn: boolean;
 }
 
 /** Dose has null for "not set"; the ladder logic wants undefined. Only the fields it reads. */
@@ -99,7 +101,7 @@ export async function runTick(deps: Deps): Promise<TickResult> {
       callMinutesLeft,
       callConsent: person.callConsent === 'yes',
     });
-    ctxs.set(dose.id, { dose, schedule, medicine, person, action });
+    ctxs.set(dose.id, { dose, schedule, medicine, person, action, callsOn: account.callMinutesPerMonth > 0 });
     work.push({ doseId: dose.id, personId: person.id, action });
   }
 
@@ -153,7 +155,9 @@ async function sendTelegram(group: WorkGroup, members: DoseCtx[], deps: Deps): P
   const medicines = distinctMedicines(members);
   const nicknames = medicines.map((m) => m.nickname);
   const attempt = Math.max(...members.map((m) => m.dose.stepIndex)) + 1;
-  const { telegramCount, callEnabled } = members[0]!.schedule.ladder;
+  const { telegramCount, callEnabled: ladderCall } = members[0]!.schedule.ladder;
+  // Warn about a call only when one can really happen.
+  const callEnabled = ladderCall && members[0]!.callsOn && person.callConsent === 'yes';
 
   let delivered = false;
   try {

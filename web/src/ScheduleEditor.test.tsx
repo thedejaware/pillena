@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ScheduleEditor } from './ScheduleEditor';
-import { planSummary } from './plan';
+import { MISSED_REASON, planSummary } from './plan';
 import type { DayRule, Ladder, Schedule } from './types';
 
 afterEach(cleanup);
@@ -12,6 +12,13 @@ afterEach(cleanup);
 describe('planSummary', () => {
   it('describes the ladder with a call', () => {
     expect(planSummary({ telegramCount: 3, stepWaitMinutes: 20, callEnabled: true })).toBe('3 Telegram messages, 20 min apart, then a call at +60 min');
+  });
+  it('promises no call when the family has calls off', () => {
+    expect(planSummary({ telegramCount: 3, stepWaitMinutes: 20, callEnabled: true }, false)).toBe('3 Telegram messages, 20 min apart, no call');
+  });
+  it('has readable texts for the new missed reasons', () => {
+    expect(MISSED_REASON.calls_off).toBe('no call: calls are not on for this family');
+    expect(MISSED_REASON.no_call_consent).toBe('no call: the person has not agreed to calls yet');
   });
   it('describes the ladder without a call', () => {
     expect(planSummary({ telegramCount: 4, stepWaitMinutes: 15, callEnabled: false })).toBe('4 Telegram messages, 15 min apart, no call');

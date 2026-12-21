@@ -60,22 +60,23 @@ export function takenCallback(reminderId: number): string {
 export function laterCallback(reminderId: number): string {
   return `lt:${reminderId}`;
 }
-export function consentYesCallback(personId: string): string {
-  return `cy:${personId}`;
+/** `version` is the epoch seconds of callConsentAskedAt when the question was sent. */
+export function consentYesCallback(personId: string, version: number): string {
+  return `cy:${personId}:${version}`;
 }
-export function consentNoCallback(personId: string): string {
-  return `cn:${personId}`;
+export function consentNoCallback(personId: string, version: number): string {
+  return `cn:${personId}:${version}`;
 }
 export type ParsedCallback =
   | { kind: 'taken' | 'later'; reminderId: number }
-  | { kind: 'consent_yes' | 'consent_no'; personId: string };
+  | { kind: 'consent_yes' | 'consent_no'; personId: string; version: number };
 
-/** Parses "tk:12" / "lt:12" / "cy:<personId>" / "cn:<personId>". */
+/** Parses "tk:12" / "lt:12" / "cy:<personId>:<version>" / "cn:<personId>:<version>". */
 export function parseCallback(data: string): ParsedCallback | null {
   const m = /^(tk|lt):(\d+)$/.exec(data);
   if (m) return { kind: m[1] === 'tk' ? 'taken' : 'later', reminderId: Number(m[2]) };
-  const c = /^(cy|cn):([\w-]+)$/.exec(data);
-  if (c) return { kind: c[1] === 'cy' ? 'consent_yes' : 'consent_no', personId: c[2]! };
+  const c = /^(cy|cn):([\w-]+):(\d+)$/.exec(data);
+  if (c) return { kind: c[1] === 'cy' ? 'consent_yes' : 'consent_no', personId: c[2]!, version: Number(c[3]) };
   return null;
 }
 
@@ -97,8 +98,8 @@ export function laterAnswer(waitMinutes: number): string {
 
 export const LINKED_PERSON = `You're linked ✅ ${BOT_NAME} will send your medicine reminders here.`;
 /** The linked message for the person; names the call number when CALL_FROM_NUMBER is set. */
-export function linkedPersonText(callFromNumber: string | null): string {
-  if (!callFromNumber) return LINKED_PERSON;
+export function linkedPersonText(callFromNumber: string | null, callsOn: boolean): string {
+  if (!callFromNumber || !callsOn) return LINKED_PERSON;
   return (
     `${LINKED_PERSON}\n\n` +
     `If you miss a reminder, ${BOT_NAME} may call you from ${callFromNumber}.\n` +

@@ -88,8 +88,18 @@ describe('linking', () => {
     app = telegramRoutes(deps);
     await acct.setLinkToken({ kind: 'person', id: person.id }, 'tok1', new Date('2027-01-01'));
     await post({ message: { text: '/start tok1', chat: { id: 999, type: 'private' } } });
-    expect(tg.sent[0]!.text).toBe(linkedPersonText('+1 555 010 0000'));
+    expect(tg.sent[0]!.text).toBe(linkedPersonText('+1 555 010 0000', true));
     expect(tg.sent[0]!.text).toContain('+1 555 010 0000');
+  });
+
+  it('a family without calls (free plan) is not told about the call number', async () => {
+    deps.config = testConfig({ telegramWebhookSecret: SECRET, callFromNumber: '+1 555 010 0000' });
+    app = telegramRoutes(deps);
+    const free = await seedAccount(repo, { planId: 'free' });
+    const p = await free.repo.createPerson({ name: 'Free Person', phone: '+971500000009', timezone: 'Asia/Dubai' });
+    await free.repo.setLinkToken({ kind: 'person', id: p.id }, 'tokfree', new Date('2027-01-01'));
+    await post({ message: { text: '/start tokfree', chat: { id: 888, type: 'private' } } });
+    expect(tg.sent[0]!.text).toBe(LINKED_PERSON);
   });
 
   it('alert contacts never get the call number (they are never called)', async () => {
@@ -173,15 +183,17 @@ describe('Later button', () => {
 
 describe('consent buttons', () => {
   it('Yes from the person own chat sets consent yes', async () => {
-    await press(`cy:${person.id}`);
+    await repo.updatePerson(person.id, { callConsent: 'asked', callConsentAskedAt: NOW });
+    await press(`cy:${person.id}:${NOW.getTime() / 1000}`);
     const p = (await repo.getPerson(person.id))!;
     expect(p.callConsent).toBe('yes');
     expect(tg.sent[0]).toMatchObject({ kind: 'answer', text: CONSENT_YES });
   });
 
   it('from another chat: ignored', async () => {
-    await press(`cy:${person.id}`, 111);
-    expect((await repo.getPerson(person.id))!.callConsent).toBe('none');
+    await repo.updatePerson(person.id, { callConsent: 'asked', callConsentAskedAt: NOW });
+    await press(`cy:${person.id}:${NOW.getTime() / 1000}`, 111);
+    expect((await repo.getPerson(person.id))!.callConsent).toBe('asked');
   });
 });
 

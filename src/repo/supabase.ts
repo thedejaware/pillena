@@ -73,6 +73,23 @@ async function many(query: PromiseLike<{ data: Row[] | null; error: DbError | nu
   return data ?? [];
 }
 
+/** Supabase cuts a result at 1000 rows without an error. */
+const PAGE_SIZE = 1000;
+
+/** Reads every row of a query, page by page, until a short page comes back. The query needs a stable order. */
+export async function allPages(
+  page: (from: number, to: number) => PromiseLike<{ data: Row[] | null; error: DbError | null }>,
+  what: string,
+  pageSize = PAGE_SIZE,
+): Promise<Row[]> {
+  const out: Row[] = [];
+  for (let from = 0; ; from += pageSize) {
+    const rows = await many(page(from, from + pageSize - 1), what);
+    out.push(...rows);
+    if (rows.length < pageSize) return out;
+  }
+}
+
 /** Updates one row by id (and by account when given). Returns null when no such row. An empty patch just reads the row. */
 async function updateById(db: SupabaseClient, table: string, id: string | number, row: Row, what: string, accountId?: string): Promise<Row | null> {
   let q = Object.keys(row).length > 0 ? db.from(table).update(row).eq('id', id).select() : db.from(table).select().eq('id', id);
@@ -227,13 +244,17 @@ export class SupabaseRepo implements Repo {
   }
   async listPendingDosesDue(now: Date): Promise<Dose[]> {
     return (
-      await many(this.db.from('doses').select().eq('status', 'pending').lte('due_at', now.toISOString()).order('due_at'), 'listPendingDosesDue')
+      await allPages(
+        (a, b) => this.db.from('doses').select().eq('status', 'pending').lte('due_at', now.toISOString()).order('due_at').order('id').range(a, b),
+        'listPendingDosesDue',
+      )
     ).map(doseFromRow);
   }
   async listDosesBetween(from: Date, to: Date): Promise<Dose[]> {
     return (
-      await many(
-        this.db.from('doses').select().gte('due_at', from.toISOString()).lt('due_at', to.toISOString()).order('due_at'),
+      await allPages(
+        (a, b) =>
+          this.db.from('doses').select().gte('due_at', from.toISOString()).lt('due_at', to.toISOString()).order('due_at').order('id').range(a, b),
         'listDosesBetween',
       )
     ).map(doseFromRow);
@@ -301,14 +322,17 @@ export class SupabaseRepo implements Repo {
 }
 
 async function listActiveContexts(db: SupabaseClient, accountId?: string): Promise<ScheduleContext[]> {
-  let q = db
-    .from('schedules')
-    .select('*, medicines!inner(*, people!inner(*))')
-    .eq('active', true)
-    .eq('medicines.active', true)
-    .eq('medicines.people.active', true);
-  if (accountId !== undefined) q = q.eq('account_id', accountId);
-  return (await many(q, 'listActiveScheduleContexts')).map((r) => {
+  const rows = await allPages((a, b) => {
+    let q = db
+      .from('schedules')
+      .select('*, medicines!inner(*, people!inner(*))')
+      .eq('active', true)
+      .eq('medicines.active', true)
+      .eq('medicines.people.active', true);
+    if (accountId !== undefined) q = q.eq('account_id', accountId);
+    return q.order('id').range(a, b);
+  }, 'listActiveScheduleContexts');
+  return rows.map((r) => {
     const { medicines, ...sched } = r;
     const { people, ...med } = medicines;
     return { schedule: scheduleFromRow(sched), medicine: medicineFromRow(med), person: personFromRow(people) };
