@@ -60,12 +60,32 @@ export function takenCallback(reminderId: number): string {
 export function laterCallback(reminderId: number): string {
   return `lt:${reminderId}`;
 }
-/** Parses "tk:12" / "lt:12". */
-export function parseCallback(data: string): { kind: 'taken' | 'later'; reminderId: number } | null {
-  const m = /^(tk|lt):(\d+)$/.exec(data);
-  if (!m) return null;
-  return { kind: m[1] === 'tk' ? 'taken' : 'later', reminderId: Number(m[2]) };
+export function consentYesCallback(personId: string): string {
+  return `cy:${personId}`;
 }
+export function consentNoCallback(personId: string): string {
+  return `cn:${personId}`;
+}
+export type ParsedCallback =
+  | { kind: 'taken' | 'later'; reminderId: number }
+  | { kind: 'consent_yes' | 'consent_no'; personId: string };
+
+/** Parses "tk:12" / "lt:12" / "cy:<personId>" / "cn:<personId>". */
+export function parseCallback(data: string): ParsedCallback | null {
+  const m = /^(tk|lt):(\d+)$/.exec(data);
+  if (m) return { kind: m[1] === 'tk' ? 'taken' : 'later', reminderId: Number(m[2]) };
+  const c = /^(cy|cn):([\w-]+)$/.exec(data);
+  if (c) return { kind: c[1] === 'cy' ? 'consent_yes' : 'consent_no', personId: c[2]! };
+  return null;
+}
+
+export function consentQuestion(phone: string): string {
+  return `Pillena may call you at ${phone} if you miss a dose. Is that OK?`;
+}
+export const BUTTON_CONSENT_YES = 'Yes';
+export const BUTTON_CONSENT_NO = 'No';
+export const CONSENT_YES = 'Thanks! Pillena may call you if you miss a dose.';
+export const CONSENT_NO = "OK. Pillena won't call you. Telegram reminders still come.";
 
 export function takenEditText(nicknames: string[], at: Date, timezone: string): string {
   return `✅ Taken at ${localTime(at, timezone)}: ${boldNicknames(nicknames)}.`;

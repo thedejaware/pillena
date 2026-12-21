@@ -120,6 +120,53 @@ describe('linking', () => {
   });
 });
 
+describe('call consent routes', () => {
+  it('ask-consent: 400 when not linked', async () => {
+    const { person } = await seed();
+    const r = await call('POST', `/people/${person.id}/ask-consent`);
+    expect(r.status).toBe(400);
+    expect((await json(r)).error).toBe('Link Telegram first.');
+  });
+  it('ask-consent works once, is refused within 24 hours, works again after', async () => {
+    repo.now = () => NOW;
+    const { person } = await seed();
+    await repo.updatePerson(person.id, { telegramChatId: 77 });
+    expect(await json(await call('POST', `/people/${person.id}/ask-consent`))).toEqual({ ok: true });
+    expect(telegram.sent).toHaveLength(1);
+    const again = await call('POST', `/people/${person.id}/ask-consent`);
+    expect(again.status).toBe(400);
+    expect((await json(again)).error).toBe('You can ask again tomorrow.');
+    expect(telegram.sent).toHaveLength(1);
+    await repo.updatePerson(person.id, { callConsentAskedAt: new Date(NOW.getTime() - 25 * 3600_000) });
+    expect((await call('POST', `/people/${person.id}/ask-consent`)).status).toBe(200);
+    expect(telegram.sent).toHaveLength(2);
+  });
+  it('ask-consent: 404 for another account person', async () => {
+    const other = await seedAccount(repo);
+    const p = await other.repo.createPerson({ name: 'Ayla', phone: '+971500000001' });
+    expect((await call('POST', `/people/${p.id}/ask-consent`)).status).toBe(404);
+  });
+  it('a new phone resets consent and asks again; a patch without a phone keeps consent', async () => {
+    const { person } = await seed();
+    await repo.updatePerson(person.id, { telegramChatId: 77, callConsent: 'yes', callConsentAt: NOW });
+    await call('PATCH', `/people/${person.id}`, { name: 'Sara B' });
+    expect((await repo.getPerson(person.id))!.callConsent).toBe('yes');
+    expect(telegram.sent).toHaveLength(0);
+    await call('PATCH', `/people/${person.id}`, { phone: '+971501234999' });
+    const after = (await repo.getPerson(person.id))!;
+    expect(after.callConsent).toBe('asked');
+    expect(after.callConsentAt).toBeNull();
+    expect(telegram.sent).toHaveLength(1);
+    expect(telegram.sent[0]!.text).toContain('+971501234999');
+  });
+  it('a new phone on a person who is not linked leaves consent at none and sends nothing', async () => {
+    const { person } = await seed();
+    await call('PATCH', `/people/${person.id}`, { phone: '+971501234999' });
+    expect((await repo.getPerson(person.id))!.callConsent).toBe('none');
+    expect(telegram.sent).toHaveLength(0);
+  });
+});
+
 describe('medicines', () => {
   it('creates, lists, renames; a medicine has no note or voice file any more', async () => {
     const { person, med } = await seed();
@@ -362,18 +409,64 @@ describe('tests and voice preview', () => {
     expect(r).toEqual({ sent: 1 });
     expect(telegram.sent).toEqual([expect.objectContaining({ kind: 'message', chatId: 99, text: 'Pillena test ✅ Telegram works.' })]);
   });
-  it('starts a test call', async () => {
-    const r = await json(await call('POST', '/test/call', { toNumber: '+971501234567' }));
+  it('starts a test call to the person own phone and logs a test_call event', async () => {
+    repo.now = () => NOW;
+    const { person } = await seed();
+    await repo.updatePerson(person.id, { callConsent: 'yes' });
+    const r = await json(await call('POST', '/test/call', { personId: person.id }));
     expect(r.conversationId).toBe('fake-conv-1');
     expect(caller.calls[0]).toMatchObject({
       toNumber: '+971501234567',
-      dynamicVariables: { person_name: 'there', medicines: 'test pill', due_time: 'now' },
+      dynamicVariables: { person_name: 'Sara', medicines: 'test pill', due_time: 'now' },
     });
-    expect((await call('POST', '/test/call', { toNumber: '0501' })).status).toBe(400);
+    expect(await acct.countEventsSince('test_call', new Date(0))).toBe(1);
+  });
+  it('test call: another account person is 404', async () => {
+    const other = await seedAccount(repo);
+    const p = await other.repo.createPerson({ name: 'Ayla', phone: '+971500000001' });
+    await repo.updatePerson(p.id, { callConsent: 'yes' });
+    expect((await call('POST', '/test/call', { personId: p.id })).status).toBe(404);
+    expect(caller.calls).toHaveLength(0);
+  });
+  it('test call: a free plan is refused first', async () => {
+    const { person } = await seed();
+    await repo.setAccountPlan(acct.accountId, 'free');
+    const r = await call('POST', '/test/call', { personId: person.id });
+    expect(r.status).toBe(400);
+    expect((await json(r)).error).toBe('Calls are not on for this family.');
+  });
+  it('test call: no consent is refused', async () => {
+    const { person } = await seed();
+    const r = await call('POST', '/test/call', { personId: person.id });
+    expect(r.status).toBe(400);
+    expect((await json(r)).error).toBe('This person has not agreed to calls yet.');
+  });
+  it('test call: no minutes left is refused', async () => {
+    repo.now = () => NOW;
+    const { person } = await seed();
+    await repo.updatePerson(person.id, { callConsent: 'yes' });
+    const rem = await repo.createReminder({ accountId: person.accountId, personId: person.id, doseIds: [], channel: 'call' });
+    await repo.updateReminder(rem.id, { callSeconds: 900 });
+    const r = await call('POST', '/test/call', { personId: person.id });
+    expect(r.status).toBe(400);
+    expect((await json(r)).error).toBe('No call minutes left this month.');
+  });
+  it('test call: the 4th call in one local day is refused', async () => {
+    repo.now = () => NOW;
+    const { person } = await seed();
+    await repo.updatePerson(person.id, { callConsent: 'yes' });
+    for (let i = 0; i < 3; i++) expect((await call('POST', '/test/call', { personId: person.id })).status).toBe(200);
+    const r = await call('POST', '/test/call', { personId: person.id });
+    expect(r.status).toBe(400);
+    expect((await json(r)).error).toBe('Only 3 test calls a day.');
+    expect(caller.calls).toHaveLength(3);
   });
   it('returns a clear error when the call fails', async () => {
+    repo.now = () => NOW;
+    const { person } = await seed();
+    await repo.updatePerson(person.id, { callConsent: 'yes' });
     caller.failNext = new Error('boom');
-    const r = await call('POST', '/test/call', { toNumber: '+971501234567' });
+    const r = await call('POST', '/test/call', { personId: person.id });
     expect(r.status).toBe(502);
     expect((await json(r)).error).toContain('boom');
   });

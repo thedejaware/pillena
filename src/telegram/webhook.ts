@@ -2,6 +2,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Hono } from 'hono';
 import { handleCallback } from './callbacks.js';
+import { askConsent } from '../consent.js';
 import { LINKED_ALERT, LINK_INVALID, linkedPersonText } from '../domain/messages.js';
 import type { Deps } from '../types.js';
 
@@ -53,4 +54,8 @@ async function handleMessage(msg: NonNullable<TgUpdate['message']>, deps: Deps):
   }
   await deps.repo.addEvent({ accountId: target.accountId, type: 'tg_linked', payload: { kind: target.kind, id: target.id } });
   await deps.telegram.sendMessage(chat.id, target.kind === 'person' ? linkedPersonText(deps.config.callFromNumber) : LINKED_ALERT);
+  if (target.kind === 'person') {
+    const person = await deps.repo.getPerson(target.id);
+    if (person && person.callConsent !== 'yes') await askConsent(person, deps);
+  }
 }

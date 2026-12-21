@@ -3,6 +3,7 @@ import { Hono, type Context } from 'hono';
 import { DateTime } from 'luxon';
 import { z } from 'zod';
 import { DEFAULT_LADDER, buildSteps, validateLadder } from '../domain/ladder.js';
+import { askConsent } from '../consent.js';
 import { validateSchedule } from '../domain/schedule.js';
 import { localTime } from '../domain/messages.js';
 import { DAILY, validateDayRule, type DayRule } from '../domain/days.js';
@@ -158,14 +159,39 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
     const id = c.req.param('id');
     const before = found(await repo.getPerson(id), 'Person');
     const patch = await body(c, personPatch);
-    const updated = found(await repo.updatePerson(id, patch), 'Person');
+    // A new phone number needs a new consent.
+    const phoneChanged = patch.phone !== undefined && patch.phone !== before.phone;
+    const updated = found(
+      await repo.updatePerson(id, phoneChanged ? { ...patch, callConsent: 'none', callConsentAt: null, callConsentAskedAt: null } : patch),
+      'Person',
+    );
+    if (phoneChanged && updated.telegramChatId !== null) {
+      await askConsent(updated, deps).catch((err: unknown) => {
+        deps.log.warn('consent question failed', { error: err instanceof Error ? err.message : String(err) });
+      });
+    }
     // Pausing or moving to another timezone changes which doses exist.
     if (updated.active !== before.active || updated.timezone !== before.timezone) {
       for (const m of await repo.listMedicines(id)) {
         for (const s of await repo.listSchedules(m.id)) await hooks.onScheduleChanged(s.id);
       }
     }
-    return c.json(updated);
+    return c.json((await repo.getPerson(id)) ?? updated);
+  });
+
+  app.post('/people/:id/ask-consent', async (c) => {
+    const repo = c.get('repo');
+    const person = found(await repo.getPerson(c.req.param('id')), 'Person');
+    if (person.telegramChatId === null) throw new HttpError(400, 'Link Telegram first.');
+    if (person.callConsentAskedAt && deps.now().getTime() - person.callConsentAskedAt.getTime() < 24 * 3600_000) {
+      throw new HttpError(400, 'You can ask again tomorrow.');
+    }
+    try {
+      await askConsent(person, deps);
+    } catch (err) {
+      throw new HttpError(502, `Telegram failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    return c.json({ ok: true });
   });
 
   // ----- linking -----
@@ -404,12 +430,22 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
     return c.json({ sent });
   });
   app.post('/test/call', async (c) => {
-    const input = await body(c, z.object({ toNumber: e164 }));
+    const repo = c.get('repo');
+    const account = c.get('account');
+    const input = await body(c, z.object({ personId: z.string().min(1) }));
+    const person = found(await repo.getPerson(input.personId), 'Person');
+    if (!account.plan.callsEnabled) throw new HttpError(400, 'Calls are not on for this family.');
+    if (person.callConsent !== 'yes') throw new HttpError(400, 'This person has not agreed to calls yet.');
+    const now = DateTime.fromJSDate(deps.now(), { zone: account.timezone });
+    const monthSeconds = await repo.callSecondsSince(now.startOf('month').toJSDate());
+    if (monthSeconds >= account.callMinutesPerMonth * 60) throw new HttpError(400, 'No call minutes left this month.');
+    if ((await repo.countEventsSince('test_call', now.startOf('day').toJSDate())) >= 3) throw new HttpError(400, 'Only 3 test calls a day.');
     try {
       const r = await deps.caller.startCall({
-        toNumber: input.toNumber,
-        dynamicVariables: { person_name: 'there', medicines: 'test pill', due_time: 'now' },
+        toNumber: person.phone,
+        dynamicVariables: { person_name: person.name, medicines: 'test pill', due_time: 'now' },
       });
+      await repo.addEvent({ type: 'test_call', payload: { personId: person.id } });
       return c.json({ conversationId: r.conversationId });
     } catch (err) {
       throw new HttpError(502, `The call failed: ${err instanceof Error ? err.message : String(err)}`);

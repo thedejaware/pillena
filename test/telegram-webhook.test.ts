@@ -3,7 +3,7 @@ import { telegramRoutes } from '../src/telegram/webhook.js';
 import { MemoryRepo } from '../src/repo/memory.js';
 import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, seedAccount, silentLog, testConfig } from '../src/fakes.js';
 import { DEFAULT_LADDER } from '../src/domain/ladder.js';
-import { LINKED_ALERT, LINKED_PERSON, LINK_INVALID, linkedPersonText } from '../src/domain/messages.js';
+import { CONSENT_YES, LINKED_ALERT, LINKED_PERSON, LINK_INVALID, consentQuestion, linkedPersonText } from '../src/domain/messages.js';
 import type { AccountRepo, Deps, Dose, Person, Reminder } from '../src/types.js';
 
 const NOW = new Date('2026-12-04T10:00:00Z');
@@ -68,8 +68,18 @@ describe('linking', () => {
     await acct.setLinkToken({ kind: 'person', id: person.id }, 'tok1', new Date('2027-01-01'));
     const res = await post({ message: { text: '/start tok1', chat: { id: 999, type: 'private' } } });
     expect(res.status).toBe(200);
-    expect(tg.sent).toEqual([{ kind: 'message', chatId: 999, messageId: 1000, text: LINKED_PERSON, buttons: undefined }]);
+    expect(tg.sent).toHaveLength(2);
+    expect(tg.sent[0]).toEqual({ kind: 'message', chatId: 999, messageId: 1000, text: LINKED_PERSON, buttons: undefined });
+    expect(tg.sent[1]).toMatchObject({ kind: 'message', chatId: 999, text: consentQuestion('+971500000000') });
     expect((await repo.getPerson(person.id))!.telegramChatId).toBe(999);
+    expect((await repo.getPerson(person.id))!.callConsent).toBe('asked');
+  });
+
+  it('does not ask a person who already said yes', async () => {
+    await repo.updatePerson(person.id, { callConsent: 'yes' });
+    await acct.setLinkToken({ kind: 'person', id: person.id }, 'tok1', new Date('2027-01-01'));
+    await post({ message: { text: '/start tok1', chat: { id: 999, type: 'private' } } });
+    expect(tg.sent).toHaveLength(1);
   });
 
   it('tells a linked person which number will call, when CALL_FROM_NUMBER is set', async () => {
@@ -157,6 +167,20 @@ describe('Later button', () => {
     expect((await repo.getDoses([dose.id]))[0]!.status).toBe('pending');
     const events = await repo.listEvents(dose.id);
     expect(events.find((e) => e.type === 'tg_button')!.payload).toEqual({ kind: 'later' });
+  });
+});
+
+describe('consent buttons', () => {
+  it('Yes from the person own chat sets consent yes', async () => {
+    await press(`cy:${person.id}`);
+    const p = (await repo.getPerson(person.id))!;
+    expect(p.callConsent).toBe('yes');
+    expect(tg.sent[0]).toMatchObject({ kind: 'answer', text: CONSENT_YES });
+  });
+
+  it('from another chat: ignored', async () => {
+    await press(`cy:${person.id}`, 111);
+    expect((await repo.getPerson(person.id))!.callConsent).toBe('none');
   });
 });
 

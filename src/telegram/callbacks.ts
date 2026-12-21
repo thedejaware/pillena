@@ -1,5 +1,6 @@
 /** Taken / Later button presses. */
 import { confirmDoses } from '../confirm.js';
+import { handleConsentAnswer } from '../consent.js';
 import { DEFAULT_LADDER } from '../domain/ladder.js';
 import { laterAnswer, parseCallback, takenEditText } from '../domain/messages.js';
 import type { Deps } from '../types.js';
@@ -22,7 +23,15 @@ export async function handleCallback(q: CallbackQuery, deps: Deps): Promise<void
   const { repo, telegram } = deps;
   const parsed = q.data ? parseCallback(q.data) : null;
   const chatId = q.message?.chat.id;
-  const reminder = parsed ? await repo.getReminder(parsed.reminderId) : null;
+  if (parsed && (parsed.kind === 'consent_yes' || parsed.kind === 'consent_no')) {
+    if (chatId === undefined || !q.message) {
+      await telegram.answerCallbackQuery(q.id);
+      return;
+    }
+    await handleConsentAnswer({ id: q.id, data: q.data!, chatId, messageId: q.message.message_id }, deps);
+    return;
+  }
+  const reminder = parsed && 'reminderId' in parsed ? await repo.getReminder(parsed.reminderId) : null;
 
   // Only the chat that got the reminder may press its buttons.
   if (!parsed || !reminder || chatId === undefined || reminder.channel !== 'telegram' || reminder.telegramChatId !== chatId) {
