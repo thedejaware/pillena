@@ -1,4 +1,4 @@
-/** Sign in (#/login): email + password, or Google. Dev mode keeps one button. */
+/** Sign in (#/login): email + password, or Google. Dev mode has two buttons. */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useState } from 'react';
 import { Logo } from '../Logo';
@@ -29,6 +29,9 @@ export function SignIn({ devMode, supabase, onToken }: Props) {
         {LOGO}
         <button type="button" onClick={() => onToken('dev')}>
           Sign in (dev mode)
+        </button>
+        <button type="button" className="secondary" onClick={() => onToken('dev-b')}>
+          Sign in as a new user (dev mode)
         </button>
       </main>
     );

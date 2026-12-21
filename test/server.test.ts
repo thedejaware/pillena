@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/server.js';
 import { MemoryRepo } from '../src/repo/memory.js';
 import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, seedAccount, silentLog, testConfig } from '../src/fakes.js';
-import { seedDemo } from '../src/dev-seed.js';
+import { DEV_USERS, seedDemo } from '../src/dev-seed.js';
 import type { Deps } from '../src/types.js';
 
 function setup() {
@@ -19,7 +19,7 @@ function setup() {
     telegram: new FakeTelegram(),
     caller: new FakeCaller(),
     tts: new FakeTts(),
-    auth: new FakeAuth({ dev: { userId: 'dev-user', email: config.adminEmail } }),
+    auth: new FakeAuth(DEV_USERS(config.adminEmail)),
     config,
     log: silentLog,
     now: () => new Date('2026-12-05T05:00:00Z'),
@@ -89,6 +89,19 @@ describe('buildApp', () => {
     });
     expect(res.status).toBeLessThan(300);
     expect(changed).toHaveLength(1);
+  });
+});
+
+describe('dev logins', () => {
+  it('dev gets the seeded people; dev-b is a new login with an empty account', async () => {
+    const { app, deps } = setup();
+    await seedDemo(deps.repo, deps.config.adminEmail);
+    const dev = await app.request('/api/people', { headers: { Authorization: 'Bearer dev' } });
+    expect(dev.status).toBe(200);
+    expect(await dev.json()).toHaveLength(1);
+    const devB = await app.request('/api/people', { headers: { Authorization: 'Bearer dev-b' } });
+    expect(devB.status).toBe(200);
+    expect(await devB.json()).toEqual([]);
   });
 });
 

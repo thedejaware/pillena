@@ -2,6 +2,14 @@
 import { DEFAULT_LADDER } from './domain/ladder.js';
 import type { Repo } from './types.js';
 
+/** Dev logins: "dev" is the seeded super admin; "dev-b" is a new login that gets its own empty account. */
+export function DEV_USERS(adminEmail: string) {
+  return {
+    dev: { userId: 'dev-user', email: adminEmail },
+    'dev-b': { userId: 'dev-user-b', email: 'b@example.com' },
+  };
+}
+
 /** One demo account (owner email = adminEmail, so the dev login "dev" lands in it) with demo data. */
 export async function seedDemo(repo: Repo, adminEmail: string): Promise<void> {
   const { account } = await repo.createAccountWithOwner({

@@ -74,7 +74,8 @@ npm run dev
 ```
 
 Open http://localhost:3000, click **Log in**, then **Sign in (dev mode)**. You get demo people and
-medicines. Telegram and calls are fake: the terminal prints what would be sent.
+medicines. **Sign in as a new user (dev mode)** gives a second login with its own empty account.
+Telegram and calls are fake: the terminal prints what would be sent.
 
 ## Host it yourself
 
@@ -84,7 +85,7 @@ Pillena runs as one small Node server with a database. For your own family it co
 | Service | What it does | Cost |
 | --- | --- | --- |
 | [Telegram](https://core.telegram.org/bots) bot | Sends the reminders and the alerts | Free |
-| [Supabase](https://supabase.com) | Database and your login to the web page | Free plan |
+| [Supabase](https://supabase.com) | Database and the sign-in (email + password, Google). Its confirm and reset emails go through your own SMTP, for example [Resend](https://resend.com) (set in Supabase, not in the server) | Free plan |
 | [ElevenLabs](https://elevenlabs.io) Agents | The AI voice on the call | Free plan (15 call minutes a month) |
 | [Twilio](https://www.twilio.com) | The phone number the call comes from | About $1.15 a month + call minutes |
 | [Railway](https://railway.com) (or any Node host) | Runs the server | About $5 a month |
@@ -108,7 +109,7 @@ For a local file, copy [.env.example](.env.example) to `.env`. Keys never go in 
 | Variable | Where to get it |
 | --- | --- |
 | `PUBLIC_BASE_URL` | Your server's https address, e.g. Railway → Settings → Networking → **Generate domain** |
-| `ADMIN_EMAIL` | The email you log in with. Also add it as a user in Supabase → Authentication → Users |
+| `ADMIN_EMAIL` | The email you log in with. Its account gets an info-only Telegram notice for each new account. Anyone can sign up; there is no approval. To stop someone: Supabase → Authentication → Users → **Ban user** or **Delete user** |
 | `TELEGRAM_BOT_TOKEN` | Telegram → **@BotFather** → `/newbot` |
 | `TELEGRAM_BOT_USERNAME` | Your bot's username from BotFather, e.g. `my_pills_bot` |
 | `TELEGRAM_WEBHOOK_SECRET` | Make one yourself: `openssl rand -hex 24` |
@@ -125,6 +126,7 @@ Optional:
 | `NODE_ENV` | — | Set to `production` on the server |
 | `DEFAULT_TIMEZONE` | `Asia/Dubai` | Timezone for new people and for the web page's views |
 | `CALL_FROM_NUMBER` | — | Your Twilio number; the bot shows it when a person links, so they save it |
+| `NEW_ACCOUNT_PLAN` | `free` | Plan id (a row in the `plans` table) of every new account. `free` is Telegram only |
 
 Your Twilio number and its keys are not Pillena variables. You import the number into ElevenLabs once,
 and ElevenLabs makes the calls through it.

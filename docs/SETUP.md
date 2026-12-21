@@ -31,10 +31,16 @@ your server's variables. Keys never go in git, in an issue or in a chat.
    ```
    Without the CLI: SQL Editor → run **every** file in `supabase/migrations/`, one by one, in name order
    (oldest first).
-4. **Your login.** Authentication → Users → **Add user** → your email. Put the same email in `ADMIN_EMAIL`.
-   Only this email can open the web page.
-5. **Login code in the email.** Authentication → Email Templates → **Magic Link**: add the line
-   `Your code: {{ .Token }}`. On the web page you type your email, then this code.
+4. **Sign-in.** Authentication → Sign In / Providers: sign-up **on**, **Confirm email** on, minimum
+   password length **8**. Anyone who signs up gets an account at once; there is no approval step.
+5. **Email.** Supabase sends the confirm and reset emails. Use your own SMTP, for example
+   [Resend](https://resend.com): Authentication → SMTP Settings. The Resend key goes only here, never in
+   the server's variables.
+6. **Google sign-in (optional).** Authentication → Providers → Google, with an OAuth client from Google Cloud.
+   Authentication → URL Configuration: set **Site URL** to your site and add its address (`/**`) under
+   Redirect URLs.
+7. **Your login.** Sign up on your own site. Put the same email in `ADMIN_EMAIL`: that account gets the
+   new-account notices on Telegram. To stop someone, Authentication → Users → **Ban user** or **Delete user**.
 
 ## 3. Twilio phone number (15 min)
 

@@ -12,7 +12,8 @@ npm run dev
 ```
 
 - Needs Node 22 or newer.
-- Open http://localhost:3000 → **Log in** → **Sign in (dev mode)**.
+- Open http://localhost:3000 → **Log in** → **Sign in (dev mode)**. You get the demo account.
+- **Sign in as a new user (dev mode)** gives a second login with its own empty account.
 - Demo data is loaded. Telegram messages and calls are **fake**: the terminal shows what would be sent.
 - Data is lost when you stop it.
 
@@ -39,7 +40,7 @@ Node host works the same way.
 
 ## 4. First real test (your own phone first)
 
-1. Open `https://<your-domain>` → **Log in** → your email → the code from the email.
+1. Open `https://<your-domain>` → **Create an account** (or **Continue with Google**), then confirm your email.
 2. **Alerts** → add yourself → **Link Telegram** → open the link on your phone → **Start**.
 3. **Settings** → "Send me a Telegram test". You get a message.
 4. **People** → add yourself with your phone number → **Link Telegram**.

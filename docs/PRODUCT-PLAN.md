@@ -15,7 +15,7 @@ Anyone can sign up. They add the people they care for (a wife, a husband, a pare
 |---|---|
 | Login works only for one email (`ADMIN_EMAIL`, checked in `src/http/admin.ts`). | Nobody else can log in. |
 | The tables (`people`, `medicines`, `schedules`, `doses`, `reminders`, `events`, `alert_contacts`) have **no owner column**. | Every user would see everyone's data. |
-| Call minutes are one global limit (`CALL_MINUTES_PER_MONTH = 15`). | One user could use up everyone's minutes and our money. |
+| Call minutes were one global limit (15 a month). | One user could use up everyone's minutes and our money. |
 | `pillena.com` opens the admin page directly. | There is no page that explains the product, and no sign-up. |
 | Calls can go to any number we type. | A stranger could use Pillena to call people who did not agree. |
 
@@ -40,10 +40,10 @@ What already works for many users with no change:
 4. **Every query filters by the signed-in carer's account.** This happens in one place in the repo layer, so a page can never forget it. Database links also stop a row of one account from pointing to another account. (Supabase RLS rules, row-level security, are a later second wall.)
 5. **Tests first:** "account A never sees, changes or deletes account B's data", for every API route. This is the most important test file in the project.
 6. **Real sign-up, like Hookvio:** email + password (confirm email, forgot password) and Sign in with Google. The 6-digit code login is removed. A new login creates an account.
-   - **Mehmet approves each new account** on Telegram (Approve / Reject). Until then the account sees "waiting for approval" and nothing runs. The user gets an email when Mehmet approves or rejects. A switch (`APPROVAL_REQUIRED`) turns this off when sign-up opens to everyone.
+   - **No approval (changed 2026-12-21).** A new login gets a working account at once. Mehmet gets an info-only Telegram notice per new account. To stop someone: Supabase → Authentication → Users → **Ban user** or **Delete user**.
 7. **Call consent (moved here from Phase 2):** a person taps Yes on Telegram before Pillena may call them.
-8. **Limits for strangers:** new accounts get 2 call minutes a month (Mehmet's keeps 15), and at most 5 people.
-- **Done when:** an email account and a Google account are approved by Mehmet and used side by side with his, none of their data mixes, and nobody is called without a Yes.
+8. **Limits come from a plan (changed 2026-12-21):** new accounts are on plan `free` (Telegram only, no calls, at most 5 people; set by `NEW_ACCOUNT_PLAN`). Mehmet's account is on `super_admin` (15 call minutes). Plans live in the `plans` table; Phase 1 has no payment logic.
+- **Done when:** an email account and a Google account sign up and are used side by side with his, none of their data mixes, and nobody is called without a Yes.
 - Full design: `docs/superpowers/specs/2026-12-06-accounts-phase1-design.md`.
 
 ### Phase 2 — Self-serve onboarding
@@ -112,6 +112,6 @@ What already works for many users with no change:
 - **Sign-up like Hookvio:** email + password and Sign in with Google, open to anyone. Not invite only. The 6-digit code login is removed.
 - **Confirm email:** yes. Email + password users click a link before the first login.
 - **Call consent:** moved into Phase 1, because sign-up is open.
-- **Free call minutes:** 2 a month per new account until payments exist. Mehmet's account keeps 15.
+- **Free call minutes:** replaced on 2026-12-21: new accounts are Telegram only (plan `free`). Mehmet's account keeps 15.
 - **No public launch** until Phase 4's privacy policy and "delete my account" are ready. The sign-up works, but we don't advertise it yet.
-- **Mehmet approves every new account** (Telegram Approve / Reject) in Phase 1. Chosen over "enter only an email, approve by email, then a set-password email", which needs more new parts that would be thrown away later.
+- ~~Mehmet approves every new account~~ — dropped on 2026-12-21: no approval; ban or delete a user in Supabase if needed.
