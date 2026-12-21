@@ -221,7 +221,7 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
     return c.json(await c.get('repo').createAlertContact({ name: input.name }), 201);
   });
   app.delete('/alert-contacts/:id', async (c) => {
-    await c.get('repo').deleteAlertContact(c.req.param('id'));
+    found((await c.get('repo').deleteAlertContact(c.req.param('id'))) || null, 'Alert contact');
     return c.json({ ok: true });
   });
 
