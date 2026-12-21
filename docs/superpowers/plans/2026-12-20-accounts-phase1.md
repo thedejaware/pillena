@@ -13,7 +13,7 @@
 ## Changes since the spec (Mehmet, 2026-12-20 and 2026-12-21)
 
 1. **The repo is public.** No email, phone number or real name may appear in any repo file, migration included. Migration 1 finds Mehmet's login as **the only row in `auth.users`**. It raises an error if there are 0 or 2+ rows. (Today there is exactly 1.)
-2. **"Sign up" opens the real Create-an-account page.** The waiting list is removed: the `/api/signup` route, `src/http/signups.ts`, its tests, the `addSignup` / `listSignups` repo methods and the old email-only `web/src/SignUp.tsx` form. The `signups` table and its rows stay in the database, untouched.
+2. **"Sign up" opens the real Create-an-account page.** The waiting list is removed: the `/api/signup` route, `src/http/signups.ts`, its tests, the `addSignup` / `listSignups` repo methods and the old email-only `web/src/SignUp.tsx` form. The `signups` table and its rows stay until go-live is done; then **migration 2 drops the `signups` table** (Mehmet, 2026-12-21: not needed after Phase 1). Before that, Mehmet copies the emails himself if he still wants to write to those people.
 3. **Public launch is allowed.** The privacy page and "Delete my account" are part of Phase 1 (change 7, Task 10).
 4. **`CALL_FROM_NUMBER`** (added 2026-12-19) stays. After linking, the person gets the linked message (with the number) first, then the consent question.
 5. **New families are Telegram-only (evening change).** New accounts start on plan `free` (see change 9). An account with `callMinutesPerMonth = 0` never calls; its missed doses get the new reason `calls_off` and the alert says `no call: calls are not on for this family`. Mehmet turns calls on by moving the account to a calls plan with SQL (runbook).
@@ -30,7 +30,7 @@
 - Never run `test/repo.supabase.test.ts` against production. Only a local or throwaway database.
 - Every `/api` data route answers **404** for another account's id (never 403: don't reveal that the row exists).
 - Text the user sees is short, plain English.
-- Values fixed by the spec: new accounts get plan `NEW_ACCOUNT_PLAN` (default **`free`**: no calls, 5 people); Mehmet's account is on plan **`operator`** (calls on, 15 minutes, 5 people); seeded plans exactly as the spec's table (`calls_5`: 30 min cap, 5 people, 500 cents; `calls_10`: 60 min cap, 10 people, 1000 cents); "Ask again" at most once per **24 hours**; at most **3** test calls per account per local day; password rules: at least 8 characters, one capital letter, one number, one special character.
+- Values fixed by the spec: new accounts get plan `NEW_ACCOUNT_PLAN` (default **`free`**: no calls, 5 people); Mehmet's account is on plan **`super_admin`** (calls on, 15 minutes, 5 people); seeded plans exactly as the spec's table (`calls_5`: 30 min cap, 5 people, 500 cents; `calls_10`: 60 min cap, 10 people, 1000 cents); "Ask again" at most once per **24 hours**; at most **3** test calls per account per local day; password rules: at least 8 characters, one capital letter, one number, one special character.
 - Commit after each task on branch `accounts-phase1`. Never push. Never merge to main.
 
 ## Review Focus
@@ -54,7 +54,7 @@
 | `supabase/migrations/20261221000000_accounts.sql` | migration 1 (plans, accounts, carers, subscriptions, account_id, pair links, consent) |
 | `supabase/migrations/20261222000000_drop_account_defaults.sql` | migration 2 (Task 9, after go-live) |
 | `src/http/session.ts` (new) | `/api` login middleware: token → carer → account (creates it on first login) |
-| `src/accounts/notify.ts` (new) | info-only Telegram notice to the operator about a new account |
+| `src/accounts/notify.ts` (new) | info-only Telegram notice to the super admin about a new account |
 | `src/consent.ts` (new) | ask the consent question, handle Yes / No |
 | `src/http/admin.ts` | routes use only `c.get('repo')` (an `AccountRepo`) |
 | `src/engine/tick.ts`, `src/confirm.ts`, `src/domain/ladder.ts` | per-account minutes and alerts, consent check |
@@ -74,7 +74,7 @@
 **Interfaces:**
 - Produces (exact, later tasks use these names):
 ```ts
-export type PlanId = string; // 'free' | 'calls_5' | 'calls_10' | 'operator' today; rows live in the plans table
+export type PlanId = string; // 'free' | 'calls_5' | 'calls_10' | 'super_admin' today; rows live in the plans table
 export interface Plan { id: PlanId; name: string; callsEnabled: boolean; callMinutesPerMonth: number; maxPeople: number; priceCents: number; currency: string; isPublic: boolean }
 /** callMinutesPerMonth and maxPeople are read from the account's plan (callMinutesPerMonth = 0 when the plan has calls off). */
 export interface Account { id: string; name: string; timezone: string; plan: Plan; callMinutesPerMonth: number; maxPeople: number; createdAt: Date }
@@ -130,7 +130,7 @@ export interface Repo {
 - Removed from `Repo`: `listPeople`, `createPerson`, `createMedicine`, `createSchedule`, `createAlertContact`, `deleteAlertContact`, `setLinkToken`, `findPersonByChatId` (unused), `addSignup`, `listSignups`, and the account-less `listAlertContacts()` / `callSecondsSince(since)`.
 - New `EventType` values: `'test_call'`, `'consent_asked'`, `'consent_answer'`.
 - `LinkTarget` gains `accountId: string`.
-- Test helper in `src/fakes.ts`: `seedAccount(repo: Repo, over?: Partial<NewAccount>): Promise<{ account: Account; carer: Carer; repo: AccountRepo }>`. Defaults: `authUserId` random, `email` `owner-<n>@example.com`, `name` `demo`, `timezone` `Asia/Dubai`, `planId` `operator`. The memory repo holds the four plan rows of the spec's table (exported as `SEED_PLANS` from `src/plans.ts`, which the migration test also compares against).
+- Test helper in `src/fakes.ts`: `seedAccount(repo: Repo, over?: Partial<NewAccount>): Promise<{ account: Account; carer: Carer; repo: AccountRepo }>`. Defaults: `authUserId` random, `email` `owner-<n>@example.com`, `name` `demo`, `timezone` `Asia/Dubai`, `planId` `super_admin`. The memory repo holds the four plan rows of the spec's table (exported as `SEED_PLANS` from `src/plans.ts`, which the migration test also compares against).
 
 - [ ] **Step 1: Write the failing contract tests** in `test/repo-contract.ts` (they run for both repos):
   - `forAccount(B).getPerson(idOfA)` → `null`; same for `getMedicine`, `getSchedule`, `getDose`, `getAlertContact`; `listPeople()` of B has none of A's rows.
@@ -161,13 +161,13 @@ export interface Repo {
   - `plans` first, exactly as the spec's "Plans for AI calls" section, with the four seeded rows (`insert … on conflict (id) do nothing`); `subscriptions` as the spec lists it, with `create unique index subscriptions_one_live on subscriptions(account_id) where status in ('active','past_due')`; RLS on both, no policies.
   - `accounts` as in the spec **without** `status`, `status_at` and `call_minutes_per_month`, **with** `plan_id text not null default 'free' references plans(id)`; `carers` as in the spec (`carers.account_id … references accounts(id) on delete cascade`) **plus** `auth_user_id uuid not null unique references auth.users(id) on delete cascade`; `alter table … enable row level security` on both (no policies, like every other table).
   - Trigger `carers_delete_empty_account` (after delete on `carers`, for each row): when no carer of `old.account_id` is left, `delete from accounts where id = old.account_id`. So **Delete user** in Supabase → carer gone → account gone → every child row gone by cascade (spec 2026-12-21 item 3). The function is `security definer` with `set search_path = public`.
-  - Operator account: `name 'Pillena'`, `plan_id 'operator'`, `timezone 'Asia/Dubai'`. Its owner carer: `auth_user_id` and `email` from **the only row** of `auth.users`; a `DO` block raises `exception 'Expected exactly one login in auth.users, found %'` when the count is not 1. No email literal in the file.
-  - `account_id uuid not null references accounts(id) on delete cascade` on `people, medicines, schedules, doses, reminders, events, alert_contacts`, with a temporary default = the operator account id (set with `execute format(... %L ...)` inside the `DO` block), backfilled, then `not null`; an index on each.
+  - Super admin account: `name 'Pillena'`, `plan_id 'super_admin'`, `timezone 'Asia/Dubai'`. Its owner carer: `auth_user_id` and `email` from **the only row** of `auth.users`; a `DO` block raises `exception 'Expected exactly one login in auth.users, found %'` when the count is not 1. No email literal in the file.
+  - `account_id uuid not null references accounts(id) on delete cascade` on `people, medicines, schedules, doses, reminders, events, alert_contacts`, with a temporary default = the super admin account id (set with `execute format(... %L ...)` inside the `DO` block), backfilled, then `not null`; an index on each.
   - `unique (id, account_id)` on `people, medicines, schedules, doses`; pair foreign keys exactly as the spec lists, `on delete cascade`.
   - Drop the global `unique (telegram_chat_id)` on `people` and `alert_contacts`; add `unique (account_id, telegram_chat_id)` on both.
   - `people`: `call_consent text not null default 'none' check (call_consent in ('none','asked','yes','no'))`, `call_consent_at timestamptz`, `call_consent_asked_at timestamptz`; then `update people set call_consent = 'yes', call_consent_at = now()`.
   - `doses.missed_reason` check: drop and re-add with `'no_answer','no_call_minutes','no_call_consent','calls_off','quiet_hours'`.
-- [ ] **Step 2: Write the failing tests:** `test/mappers.test.ts` covers the new columns (`account_id`, `call_consent*`, account and carer rows). `test/migration-accounts.test.ts` (skipped without a test database) checks: every old row gets the operator account; every existing person has `call_consent = 'yes'`; an insert without `account_id` (old code path) still works; the migration fails when `auth.users` has 2 rows; deleting a second account's user from `auth.users` removes that account and all its rows (its `subscriptions` too) and leaves the operator's rows untouched; the `plans` rows equal `SEED_PLANS`; a second live subscription for one account is refused.
+- [ ] **Step 2: Write the failing tests:** `test/mappers.test.ts` covers the new columns (`account_id`, `call_consent*`, account and carer rows). `test/migration-accounts.test.ts` (skipped without a test database) checks: every old row gets the super admin account; every existing person has `call_consent = 'yes'`; an insert without `account_id` (old code path) still works; the migration fails when `auth.users` has 2 rows; deleting a second account's user from `auth.users` removes that account and all its rows (its `subscriptions` too) and leaves the super admin's rows untouched; the `plans` rows equal `SEED_PLANS`; a second live subscription for one account is refused.
 - [ ] **Step 3: Run** `npx vitest run test/mappers.test.ts` — Expected: FAIL.
 - [ ] **Step 4: Implement** `SupabaseRepo.forAccount` and the account methods (`getAccount` selects the account with its plan: `select('*, plans(*)')`). Every `AccountRepo` query adds `.eq('account_id', accountId)`; updates match `id` and `account_id`; a missing row returns `null` / `false`. `createAccountWithOwner`: insert the account, then the carer; on unique violation `23505` for `auth_user_id`, delete the new account and return the existing carer's account with `created: false`. (The memory repo does not model `auth.users`; the cascade and trigger are tested only in the migration test.)
 - [ ] **Step 5: Run** `npm test && npm run typecheck` — Expected: pass. If a local database is available (`supabase start`, needs Docker), apply the migration there and run the Supabase contract + migration tests with its URL and key; otherwise write in the task report that they were not run.
@@ -229,9 +229,9 @@ export interface Repo {
   - Structural: the text of `src/http/admin.ts` does not match `/deps\.repo|\{\s*repo\b[^}]*\}\s*=\s*deps/`.
 - [ ] **Step 2: Write the failing ban and notice tests:**
   - `test/auth.test.ts`, production verifier with a fake Supabase client: a user with `banned_until` one hour ahead → `null`; `banned_until` in the past or missing → the user; a `google` provider maps to `'google'`, anything else to `'email'`.
-  - `test/notify.test.ts`: a new account → each linked alert contact of the operator account (owner email = `config.adminEmail`) gets exactly one message `New Pillena account: b@example.com (Google).` (or `(email).`), with **no** buttons; no operator account or no linked contact → no message and a warning log without the email; a Telegram send error is logged (account id only) and not thrown.
+  - `test/notify.test.ts`: a new account → each linked alert contact of the super admin account (owner email = `config.adminEmail`) gets exactly one message `New Pillena account: b@example.com (Google).` (or `(email).`), with **no** buttons; no super admin account or no linked contact → no message and a warning log without the email; a Telegram send error is logged (account id only) and not thrown.
 - [ ] **Step 3: Run** `npx vitest run test/session.test.ts test/admin.test.ts test/auth.test.ts test/notify.test.ts` — Expected: FAIL.
-- [ ] **Step 4: Implement** `session.ts` and `notify.ts`, and replace Task 1's temporary middleware with the session middleware. `ADMIN_EMAIL` no longer limits who can log in (spec "Who is calling"); it only finds the operator account.
+- [ ] **Step 4: Implement** `session.ts` and `notify.ts`, and replace Task 1's temporary middleware with the session middleware. `ADMIN_EMAIL` no longer limits who can log in (spec "Who is calling"); it only finds the super admin account.
 - [ ] **Step 5: Run** `npm test && npm run typecheck` — Expected: pass.
 - [ ] **Step 6: Commit** `git commit -m "Login session: account per login with no approval, ban check, new-account notice, /api/me, plan limits"`
 
@@ -328,20 +328,20 @@ export interface Repo {
 
 **Files:**
 - Modify: `src/dev-seed.ts`, `src/main.ts`, `.env.example`, `docs/SETUP.md`, `docs/DEPLOY.md`, `README.md` (Host-it-yourself: Supabase email through Resend SMTP, Google sign-in, no approval), `CONTRIBUTING.md` if needed
-- Create: `docs/RUNBOOK-PHASE1.md`, `supabase/migrations/20261222000000_drop_account_defaults.sql` (**kept out of the branch until go-live**: write it in the runbook as a code block, and add the file only in the go-live step, because `supabase db push` would apply it together with migration 1)
+- Create: `docs/RUNBOOK-PHASE1.md`, `supabase/migrations/20261222000000_drop_account_defaults.sql` (drops the temporary `account_id` defaults **and** `drop table if exists signups;`; **kept out of the branch until go-live**: write it in the runbook as a code block, and add the file only in the go-live step, because `supabase db push` would apply it together with migration 1)
 
-- [ ] **Step 1:** Dev mode: `FakeAuth` with `dev` (the seeded operator) and `dev-b` (`b@example.com`, a new login → its own empty account); the dev login page shows both buttons (`Sign in (dev mode)`, `Sign in as a new user (dev mode)`). Test: `test/server.test.ts` — `dev-b` gets `[]` people, `dev` gets the seeded people.
+- [ ] **Step 1:** Dev mode: `FakeAuth` with `dev` (the seeded super admin) and `dev-b` (`b@example.com`, a new login → its own empty account); the dev login page shows both buttons (`Sign in (dev mode)`, `Sign in as a new user (dev mode)`). Test: `test/server.test.ts` — `dev-b` gets `[]` people, `dev` gets the seeded people.
 - [ ] **Step 2:** `.env.example` and docs: add `NEW_ACCOUNT_PLAN`; remove `CALL_MINUTES_PER_MONTH`. No `APPROVAL_REQUIRED`, no `RESEND_API_KEY`.
 - [ ] **Step 3:** `docs/RUNBOOK-PHASE1.md`, in order:
   1. Mehmet's dashboard steps (he does them himself; no secret in chat or git): Resend account, add domain `pillena.com`, add its DNS records in Cloudflare; Supabase → Authentication: sign-up ON, Confirm email ON, minimum password 8, custom SMTP with Resend (this is the only place the Resend key goes), Google provider (Google Cloud OAuth client; redirect URI `https://pvnnbzbumfrfwkvvhmhw.supabase.co/auth/v1/callback`), URL config (Site URL `https://pillena.com`, redirects `https://pillena.com/**`, `http://localhost:5173/**`, `http://localhost:3000/**`); Cloudflare Email Routing so `hello@pillena.com` forwards to his inbox (the privacy page's contact address).
   2. Mehmet checks his login still works with the old code, then sets a password with "Forgot password" (it uses the new SMTP).
   3. Backup: Supabase daily backup exists + manual `pg_dump` of the public tables.
-  4. Check `open_now = 0`, then `supabase db push` (migration 1). Check: every row has the operator account; the existing people have consent `yes`.
+  4. Check `open_now = 0`, then `supabase db push` (migration 1). Check: every row has the super admin account; the existing people have consent `yes`.
   5. Merge and push the code; wait for `/health` to show the commit; check a reminder still flows.
-  6. Add migration 2 and push it after the first real tick on the new code.
+  6. Mehmet copies the waiting-list emails if he wants them (`select email, created_at from signups;`, run by him), and says OK to delete them for good. Then add migration 2 (drops the temporary defaults and the `signups` table) and push it after the first real tick on the new code. Check: `signups` is gone and new rows still get their `account_id` from the code.
   7. The manual checks from the spec's "Done when".
   8. How to stop an account (Supabase → Authentication → Users): **Ban user** → their login and the website stop at once; their people's Telegram reminders keep going. **Delete user** → the account and all its data are deleted (migration 1's cascade + trigger). Plus the SQL to find an account id by email: `select account_id from carers where email = '<email>';`
-  9. One SQL line to turn calls on for a family: `update accounts set plan_id = 'calls_5' where id = '<account id>';` (`'free'` turns them off again). Change a plan's price or minute cap: `update plans set call_minutes_per_month = <n> where id = 'calls_5';`. Check the minute caps against the real cost per call minute before selling.
+  9. One SQL line to turn calls on for a family: `update accounts set plan_id = 'calls_5' where id = '<account id>';` (`'free'` turns them off again). Change a plan's minute cap, people limit or price: `update plans set call_minutes_per_month = <n> where id = 'calls_5';` (same for `max_people`, `price_cents`). It takes effect on the next request and the next tick; no deploy. Check the minute caps against the real cost per call minute before selling.
 - [ ] **Step 4: Run** `npm test && npm run typecheck && npm run typecheck:web && npx vitest run --config web/vite.config.ts && npm run build` — Expected: all pass.
 - [ ] **Step 5: Commit** `git commit -m "Dev mode with two users, docs for accounts, Phase 1 runbook"`
 
@@ -351,33 +351,33 @@ Spec: "Changes on 2026-12-20", items 2 and 3.
 
 **Files:**
 - Create: `web/src/Privacy.tsx`, `web/src/Privacy.test.tsx`, `test/delete-account.test.ts`
-- Modify: `src/types.ts` (`Repo.deleteAccount`, `AuthAdmin`, `Deps.authAdmin`), `src/repo/memory.ts`, `src/repo/supabase.ts`, `src/fakes.ts` (`FakeAuthAdmin`), `src/http/auth.ts` (production `AuthAdmin`), `src/http/session.ts` (`/api/me` gains `isOperator`; `DELETE /api/account`), `src/http/admin.ts` or `session.ts` (the route), `src/elevenlabs/webhook.ts` + `src/telegram/callbacks.ts` only if a test shows a crash on a deleted reminder, `test/cross-account.test.ts` (add the route to its list), `web/src/App.tsx` (route `#/privacy`, public), `web/src/Landing.tsx` (footer link), `web/src/auth/CreateAccount.tsx` (agree line), `web/src/Settings.tsx` (link + Delete section), their tests
+- Modify: `src/types.ts` (`Repo.deleteAccount`, `AuthAdmin`, `Deps.authAdmin`), `src/repo/memory.ts`, `src/repo/supabase.ts`, `src/fakes.ts` (`FakeAuthAdmin`), `src/http/auth.ts` (production `AuthAdmin`), `src/http/session.ts` (`/api/me` gains `isSuperAdmin`; `DELETE /api/account`), `src/http/admin.ts` or `session.ts` (the route), `src/elevenlabs/webhook.ts` + `src/telegram/callbacks.ts` only if a test shows a crash on a deleted reminder, `test/cross-account.test.ts` (add the route to its list), `web/src/App.tsx` (route `#/privacy`, public), `web/src/Landing.tsx` (footer link), `web/src/auth/CreateAccount.tsx` (agree line), `web/src/Settings.tsx` (link + Delete section), their tests
 
 **Interfaces:**
 - Produces:
   - `Repo.deleteAccount(accountId: string): Promise<void>` — memory: removes every row with that `accountId` (all tables, carers, the account); Supabase: one `delete from accounts where id = …` (migration 1's `on delete cascade` removes the rest).
   - `interface AuthAdmin { deleteUser(userId: string): Promise<void> }` (throws on failure); production uses `supabase.auth.admin.deleteUser`; `FakeAuthAdmin` records `deleted: string[]` and has `failNext: boolean`. `Deps.authAdmin: AuthAdmin`.
-  - `GET /api/me` gains `isOperator: boolean` (true when the account's owner email = `config.adminEmail`).
+  - `GET /api/me` gains `isSuperAdmin: boolean` (true when the account's owner email = `config.adminEmail`).
   - `DELETE /api/account` with body `{ confirm: 'DELETE' }` → `200 { ok: true }`.
 - Consumes: Task 4's session middleware and `/api/me`; Task 8's route list.
 
 - [ ] **Step 1: Write the failing server tests** (`test/delete-account.test.ts`):
   - account B (with a person, medicine, schedule, doses, a reminder, events, an alert contact) deletes itself → every B row is gone, A's rows are all still there, `FakeAuthAdmin.deleted` = `[B's userId]`.
   - body without `confirm: 'DELETE'` (missing, `'delete'`, `'yes'`) → 400 `{ error: 'Type DELETE to confirm.' }`, nothing deleted.
-  - the operator account → 400 `{ error: "This account can't be deleted here." }`, nothing deleted, no `deleteUser`.
+  - the super admin account → 400 `{ error: "This account can't be deleted here." }`, nothing deleted, no `deleteUser`.
   - `deleteUser` fails → rows are still deleted, answer 200, an error log with the account id (no email).
   - after delete, a tick has nothing to send for B, and a Telegram button press or an ElevenLabs webhook for B's old reminder id is ignored without an error.
   - the same token after delete → a brand-new empty account (that is fine: the login was only kept because `deleteUser` failed).
-  - `GET /api/me` → `isOperator: true` for the operator, `false` for others.
+  - `GET /api/me` → `isSuperAdmin: true` for the super admin, `false` for others.
 - [ ] **Step 2: Write the failing web tests:**
   - `#/privacy` renders without login and contains the headings `What we store`, `Why`, `Who processes it`, `How long we keep it`, `How to delete it`, `Contact`, and the names `Supabase`, `Railway`, `Telegram`, `Twilio`, `ElevenLabs`, `Resend`, and `hello@pillena.com`.
   - Landing footer and Settings have a `Privacy` link to `#/privacy`; Create an account shows `By creating an account you agree to the privacy page.` with the link.
-  - Settings, non-operator: a `Delete my account` section; the button stays disabled until the box holds exactly `DELETE`; pressing it sends `DELETE /api/account` with `{ confirm: 'DELETE' }`, then signs out and goes to the landing page; a server error shows its text.
-  - Settings, operator (`isOperator: true`): no Delete section.
+  - Settings, not super admin: a `Delete my account` section; the button stays disabled until the box holds exactly `DELETE`; pressing it sends `DELETE /api/account` with `{ confirm: 'DELETE' }`, then signs out and goes to the landing page; a server error shows its text.
+  - Settings, super admin (`isSuperAdmin: true`): no Delete section.
 - [ ] **Step 3: Run** `npx vitest run test/delete-account.test.ts && npx vitest run --config web/vite.config.ts` — Expected: FAIL.
 - [ ] **Step 4: Implement.** Privacy text: the spec's item 2, in short plain sentences; no personal name or home address. Delete order: rows first (`repo.deleteAccount`), then `authAdmin.deleteUser`, so a failed login delete never leaves health data behind. Add `DELETE /api/account` to the cross-account suite's route list (B can only ever delete B).
 - [ ] **Step 5: Run** `npm test && npm run typecheck && npm run typecheck:web && npx vitest run --config web/vite.config.ts` — Expected: all pass.
-- [ ] **Step 6: Commit** `git commit -m "Privacy page and Delete my account (the operator account can't be deleted)"`
+- [ ] **Step 6: Commit** `git commit -m "Privacy page and Delete my account (the super admin account can't be deleted)"`
 
 ---
 

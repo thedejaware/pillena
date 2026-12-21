@@ -11,9 +11,10 @@ Status: **approved, updated 2026-12-21. Being built on branch `accounts-phase1`.
 3. **Stopping an account** happens in Supabase → Authentication → Users:
    - **Ban user:** the server treats a banned login as signed out at once (it checks `banned_until` itself; it does not wait for the token to expire). The website stops working for them. Their people's Telegram reminders keep going (they cost nothing).
    - **Delete user:** the account and all its data are deleted too. `carers.auth_user_id` references `auth.users(id) on delete cascade`, and a trigger deletes an account when its last carer is gone (the account's other rows follow by cascade).
-4. **Mehmet still hears about each new account**, for information only: one Telegram message to the operator account's linked alert contacts, `New Pillena account: name@example.com (Google)` (or `(email)`). No buttons. If it fails, the sign-up still works.
+4. **Mehmet still hears about each new account**, for information only: one Telegram message to the super admin account's linked alert contacts, `New Pillena account: name@example.com (Google)` (or `(email)`). No buttons. If it fails, the sign-up still works.
 5. **The server sends no email.** Sign-up confirmation and password reset emails still come from Supabase through custom SMTP (Resend, set up in the Supabase dashboard). There is no `RESEND_API_KEY` on the server and no `Mailer`.
-6. Item 3 of 2026-12-20 ("a rejected or pending account can also delete itself") and item 5 ("Mehmet approves everyone") no longer apply: every account can delete itself, except the operator account.
+6. Item 3 of 2026-12-20 ("a rejected or pending account can also delete itself") and item 5 ("Mehmet approves everyone") no longer apply: every account can delete itself, except the super admin account.
+7. **The `signups` table goes after Phase 1** (Mehmet, 2026-12-21). Migration 2 (after go-live) drops it. Before that, Mehmet copies the emails himself if he wants to write to those people. This replaces "the `signups` rows stay" below.
 
 ## Plans for AI calls — database only (Mehmet, 2026-12-21)
 
@@ -26,19 +27,19 @@ Packages (first prices):
 | `free` | Free | no (Telegram only) | up to 5 | $0 |
 | `calls_5` | AI calls, up to 5 people | yes | up to 5 | $5 |
 | `calls_10` | AI calls, up to 10 people | yes | up to 10 | $10 |
-| `operator` | Operator (hidden, not for sale) | yes | up to 5 | $0 — Mehmet's own family |
+| `super_admin` | Super admin (hidden, not for sale) | yes | up to 5 | $0 — Mehmet's own family |
 
 Tables:
 ```
 plans
-  id                      text pk                 -- 'free', 'calls_5', 'calls_10', 'operator'
+  id                      text pk                 -- 'free', 'calls_5', 'calls_10', 'super_admin'
   name                    text not null
   calls_enabled           boolean not null
   call_minutes_per_month  int not null check (call_minutes_per_month >= 0)  -- safety cap per family; 0 when calls are off
   max_people              int not null check (max_people > 0)
   price_cents             int not null check (price_cents >= 0)
   currency                text not null default 'USD'
-  is_public               boolean not null default true   -- false: never shown for sale (operator)
+  is_public               boolean not null default true   -- false: never shown for sale (super admin)
   sort_order              int not null default 0
   created_at              timestamptz
 
@@ -64,6 +65,7 @@ subscriptions                                  -- created now, used only when pa
 Rules:
 - `accounts.plan_id` is the one source of truth for what a family gets today. Later, the payment webhook writes a `subscriptions` row and sets `accounts.plan_id`; a canceled subscription sets it back to `free`.
 - The server reads an account's limits from its plan: AI calls on or off, call minutes per month, max people. An account's call minutes = `call_minutes_per_month` when `calls_enabled`, else 0.
+- **Everything about a plan is a database row** (Mehmet, 2026-12-21): name, calls on/off, minute cap, people limit, price. Change it with SQL; the server reads it on every request and every tick, so no code change or deploy is needed. Start values: 30 minutes for `calls_5`, 60 for `calls_10`.
 - **Call minutes per paid plan are a safety cap, not something sold.** Every call costs Mehmet money (Twilio + ElevenLabs). The seeded numbers (30 for `calls_5`, 60 for `calls_10`) are placeholders; Mehmet checks them against the real cost per minute before selling.
 - New accounts get the plan in `NEW_ACCOUNT_PLAN` (default `free`; a self-hoster can set `calls_5` so every family gets calls). This replaces `NEW_ACCOUNT_CALL_MINUTES`.
 - Mehmet gives calls to a family by hand with one SQL line: `update accounts set plan_id = 'calls_5' where id = '<id>';` (`'free'` turns them off again).
@@ -85,7 +87,7 @@ Phase 1 was paused the same morning because strangers would spend Mehmet's API m
    - how long: until the family deletes its account; then it is deleted from our database at once (backups roll off within 7 days);
    - how to delete: the "Delete my account" button, or email `hello@pillena.com`;
    - who runs it and the contact address `hello@pillena.com`. No personal name or home address in the repo.
-3. **"Delete my account"** in Settings. The carer types `DELETE` to confirm. The server deletes every row of that account (events, reminders, doses, schedules, medicines, people, alert contacts, carers, the account) and the Supabase login (admin API with the service key), then the page logs out. Reminders for that family stop at once. **The operator account (Mehmet's) can't be deleted this way**: the button is hidden and the route answers 400, so the family's own reminders can never vanish by mistake. A rejected or pending account can also delete itself.
+3. **"Delete my account"** in Settings. The carer types `DELETE` to confirm. The server deletes every row of that account (events, reminders, doses, schedules, medicines, people, alert contacts, carers, the account) and the Supabase login (admin API with the service key), then the page logs out. Reminders for that family stop at once. **The super admin account (Mehmet's) can't be deleted this way**: the button is hidden and the route answers 400, so the family's own reminders can never vanish by mistake. A rejected or pending account can also delete itself.
 4. **Public launch is allowed now.** The "No public launch until Phase 4" non-goal below is replaced: the privacy page and account deletion are part of Phase 1.
 5. **Unchanged from the morning plan:** the repo is public (no email in the migration); "Sign up" opens the real Create-an-account page and the waiting list form goes (the `signups` rows stay; Mehmet emails those people himself); Mehmet approves everyone who signs up.
 
@@ -102,7 +104,7 @@ Pillena works for one family today (the developer's own family). Mehmet wants ot
 - Mehmet's live data moves into "Mehmet's account" **without a gap in the user's reminders**.
 
 ## Non-goals (later phases)
-- No invites, billing, landing page, operator dashboard or database row rules (approach B).
+- No invites, billing, landing page, super admin dashboard or database row rules (approach B).
 - A login belongs to **one** account in Phase 1. Being a carer in two accounts is a Phase 2 question.
 - No public launch. The sign-up works, but we don't share it outside the family until Phase 4's privacy policy and "delete my account" are live (the "anywhere" decision needs GDPR first).
 
@@ -202,12 +204,12 @@ Pages on the website (Hookvio's `hookai-analyzer/src/pages/SignUp.tsx`, `SignIn.
   1. Verify the token. If there is none or it is bad, return **401**. Supabase only gives a token after the email is confirmed (or after Google), so an unconfirmed user never reaches step 2.
   2. Find the carer by `auth_user_id`. If found, the account is the carer's account.
   3. If no carer: create the account (timezone from the browser, sent by the page; `NEW_ACCOUNT_CALL_MINUTES` minutes) and its owner carer, then continue. A unique `auth_user_id` makes two first requests at the same time create one account.
-- `ADMIN_EMAIL` no longer limits who can log in. It now names the **operator** (Mehmet): the account whose owner has this email is the operator account.
+- `ADMIN_EMAIL` no longer limits who can log in. It now names the **super admin** (Mehmet): the account whose owner has this email is the super admin account.
 
 ### Approval of new accounts
 - **Switch:** `APPROVAL_REQUIRED` (Railway variable, default `true`). When `false`, new accounts are `approved` at once.
-- **New account:** created with status `pending`. Pillena sends a Telegram message to the operator account's linked alert contacts (Mehmet): *"New Pillena sign-up: name@email.com (Google / email). Approve?"* with **Approve** / **Reject** buttons.
-- **Buttons:** they carry the account id. The webhook accepts them only from a chat that is an alert contact of the operator account. Approve → `approved`; Reject → `rejected`. The message is edited to show the result, so a second press does nothing.
+- **New account:** created with status `pending`. Pillena sends a Telegram message to the super admin account's linked alert contacts (Mehmet): *"New Pillena sign-up: name@email.com (Google / email). Approve?"* with **Approve** / **Reject** buttons.
+- **Buttons:** they carry the account id. The webhook accepts them only from a chat that is an alert contact of the super admin account. Approve → `approved`; Reject → `rejected`. The message is edited to show the result, so a second press does nothing.
 - **While `pending` or `rejected`:** every `/api` data route answers **403** with `{ status }`. One route, `/api/me`, returns the account status so the page can show:
   - pending: "Thanks for signing up. Your account is waiting for approval. We'll email you as soon as it's decided."
   - rejected: "Sorry, your sign-up was not accepted."
@@ -219,7 +221,7 @@ Pages on the website (Hookvio's `hookai-analyzer/src/pages/SignUp.tsx`, `SignIn.
   - Behind a `Mailer` interface with a fake for tests, like `Telegram` and `Caller` today.
   - **If the email fails:** the approval still counts. The error is logged, and Mehmet's Telegram message is edited to say "Approved, but the email failed — tell them yourself." Not retried.
   - With `APPROVAL_REQUIRED=false`, no approval email is sent (the account works at once).
-- **No operator alert contact linked:** the account stays pending and a warning is logged. Mehmet can also approve with one SQL line (in the runbook).
+- **No super admin alert contact linked:** the account stays pending and a warning is logged. Mehmet can also approve with one SQL line (in the runbook).
 - **Mehmet's own account:** set to `approved` by the migration.
 
 ### Limits that protect us from strangers
@@ -317,10 +319,10 @@ Pages on the website (Hookvio's `hookai-analyzer/src/pages/SignUp.tsx`, `SignIn.
   - forgot / reset password call the right functions;
   - no page calls `signInWithOtp` any more.
 - **Approval:**
-  - a new account starts `pending` and the operator's alert chat gets one message with Approve / Reject;
+  - a new account starts `pending` and the super admin's alert chat gets one message with Approve / Reject;
   - while pending or rejected, every data route answers 403 and `/api/me` shows the status;
   - Approve → the routes work; Reject → they stay closed; a second press changes nothing;
-  - a button pressed from a chat that is not the operator's is ignored;
+  - a button pressed from a chat that is not the super admin's is ignored;
   - Approve sends the "ready" email to the user's address; Reject sends the "not accepted" email;
   - a failed email still approves, and the Telegram message says the email failed;
   - `APPROVAL_REQUIRED=false` → new accounts are approved at once and no message or email is sent;
@@ -356,7 +358,7 @@ Pages on the website (Hookvio's `hookai-analyzer/src/pages/SignUp.tsx`, `SignIn.
 5. **Custom SMTP** (for example Resend) is needed, or confirmation emails won't reach real users.
 6. **No public launch** until Phase 4's privacy policy and "delete my account" are live.
 7. **Approval emails come from `hello@pillena.com`** through the same email service as the sign-up emails. A failed email does not undo the approval.
-8. **The approval message goes to the operator account's alert contacts** (found by `ADMIN_EMAIL`), so no new Telegram setting is needed.
+8. **The approval message goes to the super admin account's alert contacts** (found by `ADMIN_EMAIL`), so no new Telegram setting is needed.
 
 ## Left to the builder
 - File and function names beyond those above, and how `forAccount` is built (a wrapper or SQL filters in each method).
