@@ -1,11 +1,11 @@
 /**
- * Runs the repo contract against a real Supabase project.
+ * Runs the repo contract against a real Supabase project (or `supabase start`) where migration 1 is applied.
  * Only when SUPABASE_TEST_URL and SUPABASE_TEST_SERVICE_KEY are set. Use a TEST project, never production:
- * cleanup deletes every row (all tables) after each test.
+ * the tests create logins and accounts, and cleanup deletes the logins they made (their accounts and rows go by cascade).
  */
 import { createClient } from '@supabase/supabase-js';
 import { SupabaseRepo } from '../src/repo/supabase.js';
-import type { Repo } from '../src/types.js';
+import type { NewAccount } from '../src/types.js';
 import { runRepoContract } from './repo-contract.js';
 
 const url = process.env.SUPABASE_TEST_URL;
@@ -15,14 +15,29 @@ runRepoContract(
   'SupabaseRepo',
   async () => {
     const db = createClient(url!, key!, { auth: { persistSession: false } });
+    const logins = new Set<string>();
+
+    /** carers.auth_user_id references auth.users, so every test login must exist there first. */
+    class TestRepo extends SupabaseRepo {
+      override async createAccountWithOwner(input: NewAccount) {
+        if (!logins.has(input.authUserId)) {
+          // The admin API accepts an explicit id; the typings do not list it.
+          const attrs = { id: input.authUserId, email: `${input.authUserId}@example.com`, email_confirm: true };
+          const { error } = await db.auth.admin.createUser(attrs as Parameters<typeof db.auth.admin.createUser>[0]);
+          if (error) throw new Error(`create test login: ${error.message}`);
+          logins.add(input.authUserId);
+        }
+        return super.createAccountWithOwner(input);
+      }
+    }
+
     return {
-      // TEMPORARY (Task 1): Task 2 makes SupabaseRepo a real Repo, then this cast goes.
-      repo: new SupabaseRepo(db) as unknown as Repo,
+      repo: new TestRepo(db),
       async cleanup() {
-        // people cascade to medicines, schedules, doses, reminders, events.
-        for (const table of ['people', 'alert_contacts']) {
-          const { error } = await db.from(table).delete().not('id', 'is', null);
-          if (error) throw new Error(`cleanup ${table}: ${error.message}`);
+        // Deleting a login removes its carer, then its account, then every row of the account.
+        for (const id of logins) {
+          const { error } = await db.auth.admin.deleteUser(id);
+          if (error) throw new Error(`cleanup login ${id}: ${error.message}`);
         }
       },
     };

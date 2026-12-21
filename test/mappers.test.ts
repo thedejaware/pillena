@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  accountFromRow,
   alertContactFromRow,
+  carerFromRow,
   doseFromRow,
   dosePatchToRow,
   eventFromRow,
@@ -45,15 +47,70 @@ describe('mappers', () => {
     });
   });
 
+  it('person: consent dates become Dates', () => {
+    expect(
+      personFromRow({
+        id: 'p',
+        account_id: 'acc1',
+        name: 'x',
+        phone: '1',
+        telegram_chat_id: null,
+        timezone: 'UTC',
+        active: true,
+        call_consent: 'asked',
+        call_consent_at: '2026-12-05T05:00:00+00:00',
+        call_consent_asked_at: '2026-12-04T05:00:00+00:00',
+      }),
+    ).toMatchObject({
+      callConsent: 'asked',
+      callConsentAt: new Date('2026-12-05T05:00:00Z'),
+      callConsentAskedAt: new Date('2026-12-04T05:00:00Z'),
+    });
+  });
+
   it('person patch: only the given keys, snake_case, null kept, undefined dropped', () => {
     expect(personPatchToRow({ telegramChatId: 5, timezone: undefined, name: undefined })).toEqual({ telegram_chat_id: 5 });
     expect(personPatchToRow({})).toEqual({});
+    expect(personPatchToRow({ callConsent: 'yes', callConsentAt: new Date('2026-12-05T05:00:00Z'), callConsentAskedAt: null })).toEqual({
+      call_consent: 'yes',
+      call_consent_at: '2026-12-05T05:00:00.000Z',
+      call_consent_asked_at: null,
+    });
+  });
+
+  it('account (with its plan), plan and carer rows', () => {
+    const plan = { id: 'calls_5', name: 'AI calls, up to 5 people', calls_enabled: true, call_minutes_per_month: 30, max_people: 5, price_cents: 500, currency: 'USD', is_public: true };
+    const row = { id: 'acc1', name: 'demo', timezone: 'Asia/Dubai', plan_id: 'calls_5', created_at: '2026-12-05T05:00:00+00:00', plans: plan };
+    expect(accountFromRow(row)).toEqual({
+      id: 'acc1',
+      name: 'demo',
+      timezone: 'Asia/Dubai',
+      plan: { id: 'calls_5', name: 'AI calls, up to 5 people', callsEnabled: true, callMinutesPerMonth: 30, maxPeople: 5, priceCents: 500, currency: 'USD', isPublic: true },
+      callMinutesPerMonth: 30,
+      maxPeople: 5,
+      createdAt: new Date('2026-12-05T05:00:00Z'),
+    });
+    const free = accountFromRow({ ...row, plan_id: 'free', plans: { ...plan, id: 'free', calls_enabled: false, call_minutes_per_month: 30 } });
+    expect(free).toMatchObject({ callMinutesPerMonth: 0, maxPeople: 5, plan: { id: 'free', callsEnabled: false } });
+    expect(carerFromRow({ id: 'c1', account_id: 'acc1', auth_user_id: 'u1', email: 'a@example.com', role: 'owner' })).toEqual({
+      id: 'c1',
+      accountId: 'acc1',
+      authUserId: 'u1',
+      email: 'a@example.com',
+      role: 'owner',
+    });
   });
 
   it('alert contact and medicine', () => {
-    expect(alertContactFromRow({ id: 'a', name: 'M', telegram_chat_id: null })).toEqual({ id: 'a', name: 'M', telegramChatId: null });
-    expect(medicineFromRow({ id: 'm', person_id: 'p', nickname: 'n', active: true })).toEqual({
+    expect(alertContactFromRow({ id: 'a', account_id: 'acc1', name: 'M', telegram_chat_id: null })).toEqual({
+      id: 'a',
+      accountId: 'acc1',
+      name: 'M',
+      telegramChatId: null,
+    });
+    expect(medicineFromRow({ id: 'm', account_id: 'acc1', person_id: 'p', nickname: 'n', active: true })).toEqual({
       id: 'm',
+      accountId: 'acc1',
       personId: 'p',
       nickname: 'n',
       active: true,
