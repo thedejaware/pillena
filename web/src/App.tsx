@@ -4,8 +4,11 @@ import { Alerts } from './Alerts';
 import { createApi, messageOf } from './api';
 import { currentToken } from './auth';
 import { Landing } from './Landing';
-import { Login } from './Login';
-import { SignUp } from './SignUp';
+import { CheckEmail } from './auth/CheckEmail';
+import { CreateAccount } from './auth/CreateAccount';
+import { ForgotPassword } from './auth/ForgotPassword';
+import { ResetPassword } from './auth/ResetPassword';
+import { SignIn } from './auth/SignIn';
 import { Logo } from './Logo';
 import { People } from './People';
 import { PersonDetail } from './PersonDetail';
@@ -16,9 +19,12 @@ import type { PublicConfig } from './types';
 /** How long a returning visitor waits for the saved-login check before the landing page shows. */
 export const SESSION_WAIT_MS = 4000;
 
-/** An app page someone can open by link, e.g. #/alerts. Not the landing page or the login form. */
+/** The sign-in, create-account, check-email and forgot-password pages. */
+const AUTH_PAGES = ['#/login', '#/signup', '#/check-email', '#/forgot'];
+
+/** An app page someone can open by link, e.g. #/alerts. Not the landing page or an auth page. */
 function isAppPage(hash: string): boolean {
-  return hash.startsWith('#/') && hash !== '#/' && hash !== '#/login' && hash !== '#/signup';
+  return hash.startsWith('#/') && hash !== '#/' && hash !== '#/reset' && !AUTH_PAGES.includes(hash);
 }
 
 function useHash(): string {
@@ -74,8 +80,8 @@ export function App() {
   const supabase = useRef<SupabaseClient | null>(null);
   const [running, setRunning] = useState(0);
   const hash = useHash();
-  // Mehmet's email from the sign-up page, for the login form.
-  const [loginEmail, setLoginEmail] = useState<string | undefined>(undefined);
+  // The email just used on Create an account, shown on the check-email page.
+  const [signedUpEmail, setSignedUpEmail] = useState<string | undefined>(undefined);
 
   // The page to open after logging in: a page link opened while logged out, else Overview.
   const afterLogin = useRef(isAppPage(window.location.hash) ? window.location.hash : '#/overview');
@@ -83,8 +89,8 @@ export function App() {
   const setToken = useCallback((t: string | null) => {
     tokenRef.current = t;
     setTokenState(t);
-    // Logged in from the login form: open the page they came for, so the address and the tab bar match.
-    if (t && window.location.hash === '#/login') {
+    // Logged in from an auth page: open the page they came for, so the address and the tab bar match.
+    if (t && AUTH_PAGES.includes(window.location.hash)) {
       window.location.hash = afterLogin.current;
       afterLogin.current = '#/overview';
     }
@@ -117,11 +123,19 @@ export function App() {
         // Show nothing until we know about a saved session, so a logged-in user never sees the landing page flash.
         if (!c.devMode && c.supabaseUrl) {
           try {
-            supabase.current = createClient(c.supabaseUrl, c.supabaseAnonKey);
+            // PKCE: email links and Google come back as ?code=… (a query), not a #access_token hash that breaks hash routes.
+            supabase.current = createClient(c.supabaseUrl, c.supabaseAnonKey, { auth: { flowType: 'pkce' } });
+            const reset = new URLSearchParams(window.location.search).get('auth') === 'reset';
+            supabase.current.auth.onAuthStateChange((event) => {
+              if (event === 'PASSWORD_RECOVERY') window.location.hash = '#/reset';
+            });
             const check = supabase.current.auth
               .getSession()
               .then(({ data }) => {
                 if (data.session) setToken(data.session.access_token);
+                if (reset) window.location.hash = '#/reset';
+                // The session is read: take ?code=… and ?auth=… out of the address.
+                if (window.location.search) window.history.replaceState(null, '', window.location.pathname + window.location.hash);
               })
               .catch(() => {
                 // no saved session: show the landing page
@@ -139,19 +153,27 @@ export function App() {
 
   if (loadError) return <p role="alert" className="error pad">{loadError}</p>;
   if (!config) return <p className="pad muted">Loading…</p>;
-  if (!token && hash === '#/signup') {
-    return (
-      <SignUp
-        api={api}
-        onLogin={(email) => {
-          setLoginEmail(email);
-          window.location.hash = '#/login';
-        }}
-      />
-    );
+  const client = supabase.current;
+  if (client && hash === '#/reset') {
+    return <ResetPassword supabase={client} onDone={() => (window.location.hash = token ? '#/overview' : '#/login')} />;
   }
-  if (!token && hash !== '#/login') return <Landing />;
-  if (!token) return <Login config={config} onToken={setToken} supabase={supabase.current ?? undefined} initialEmail={loginEmail} />;
+  if (!token) {
+    if (client && hash === '#/signup') {
+      return (
+        <CreateAccount
+          supabase={client}
+          onSignedUp={(email) => {
+            setSignedUpEmail(email);
+            window.location.hash = '#/check-email';
+          }}
+        />
+      );
+    }
+    if (client && hash === '#/check-email') return <CheckEmail email={signedUpEmail} />;
+    if (client && hash === '#/forgot') return <ForgotPassword supabase={client} />;
+    if (!AUTH_PAGES.includes(hash)) return <Landing />;
+    return <SignIn devMode={config.devMode} supabase={client} onToken={setToken} />;
+  }
 
   const personMatch = /^#\/people\/(.+)$/.exec(hash);
   let screen;

@@ -10,11 +10,15 @@ const session = vi.hoisted(() => ({
   token: 'dev' as string | null,
   /** null = never answers (a stalled network). */
   delayMs: 20 as number | null,
+  /** The options App passed to createClient. */
+  options: undefined as unknown,
 }));
 
 vi.mock('@supabase/supabase-js', () => ({
-  createClient: () => ({
+  createClient: (_url: string, _key: string, options?: unknown) => ({
     auth: {
+      __options: (session.options = options),
+      onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
       getSession: () =>
         session.delayMs === null
           ? new Promise(() => {})
@@ -29,6 +33,7 @@ vi.mock('@supabase/supabase-js', () => ({
 const config = { devMode: false, supabaseUrl: 'https://x.supabase.co', supabaseAnonKey: 'anon', botUsername: 'b' };
 
 beforeEach(() => {
+  window.history.replaceState(null, '', '/');
   window.location.hash = '';
   session.token = 'dev';
   session.delayMs = 20;
@@ -69,9 +74,30 @@ it('shows the landing page after a few seconds when the session check hangs', as
   expect(await screen.findByRole('heading', { name: "Medicine reminders that don't give up." })).toBeInTheDocument();
 });
 
-it('an expired login opens the login form, not the landing page', async () => {
+it('a 401 (expired or banned login) signs the page out and shows Sign in, not the landing page', async () => {
   session.token = 'expired';
   render(<App />);
-  expect(await screen.findByLabelText('Email')).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
   expect(window.location.hash).toBe('#/login');
+});
+
+it('creates the Supabase client with the PKCE flow, so links come back as ?code= and not a #hash', async () => {
+  render(<App />);
+  await screen.findByRole('navigation', { name: 'Main' });
+  expect(session.options).toMatchObject({ auth: { flowType: 'pkce' } });
+});
+
+it('loading with ?auth=reset opens the reset page and removes the query from the address', async () => {
+  window.history.replaceState(null, '', '/?auth=reset&code=abc');
+  render(<App />);
+  expect(await screen.findByRole('heading', { name: 'Choose a new password' })).toBeInTheDocument();
+  expect(window.location.search).toBe('');
+  expect(window.location.hash).toBe('#/reset');
+});
+
+it('loading with ?auth=confirmed lands in the app and removes the query', async () => {
+  window.history.replaceState(null, '', '/?auth=confirmed&code=abc');
+  render(<App />);
+  expect(await screen.findByRole('navigation', { name: 'Main' })).toBeInTheDocument();
+  expect(window.location.search).toBe('');
 });

@@ -35,6 +35,17 @@ describe('api client', () => {
     expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer tok');
     expect(init?.body).toBe(JSON.stringify({ name: 'Sara' }));
   });
+  it('sends the browser time zone on every request', async () => {
+    const f = fakeFetch(200, {});
+    await createApi({ getToken: () => 't', fetchImpl: f as never }).get('/people');
+    expect((f.mock.calls[0]![1]?.headers as Record<string, string>)['X-Timezone']).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  });
+  it('me() reads /api/me', async () => {
+    const me = { email: 'a@example.com', account: { id: '1' } };
+    const f = fakeFetch(200, me);
+    expect(await createApi({ getToken: () => 't', fetchImpl: f as never }).me()).toEqual(me);
+    expect(f.mock.calls[0]![0]).toBe('/api/me');
+  });
   it('waits for an async token (fresh from Supabase)', async () => {
     const f = fakeFetch(200, {});
     await createApi({ getToken: async () => 'fresh', fetchImpl: f as never }).get('/people');

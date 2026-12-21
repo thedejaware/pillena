@@ -22,6 +22,20 @@ export interface Api {
   patch<T = unknown>(path: string, body?: unknown): Promise<T>;
   del<T = unknown>(path: string): Promise<T>;
   postBlob(path: string): Promise<Blob>;
+  /** Who is signed in, and their account. */
+  me(): Promise<Me>;
+}
+
+export interface Me {
+  email: string;
+  account: {
+    id: string;
+    name: string;
+    timezone: string;
+    callMinutesPerMonth: number;
+    maxPeople: number;
+    plan: { id: string; name: string; callsEnabled: boolean };
+  };
 }
 
 export function createApi(opts: ApiOptions): Api {
@@ -35,7 +49,7 @@ export function createApi(opts: ApiOptions): Api {
     }
   }
   async function send(method: string, path: string, body?: unknown): Promise<Response> {
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = { 'X-Timezone': Intl.DateTimeFormat().resolvedOptions().timeZone };
     const token = await opts.getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
     if (body !== undefined) headers['content-type'] = 'application/json';
@@ -63,6 +77,7 @@ export function createApi(opts: ApiOptions): Api {
   }
   const json = <T,>(method: string, path: string, body?: unknown) => track(async () => (await (await send(method, path, body)).json()) as T);
   return {
+    me: () => json<Me>('GET', '/me'),
     get: (p) => json('GET', p),
     post: (p, b) => json('POST', p, b),
     patch: (p, b) => json('PATCH', p, b),

@@ -73,13 +73,13 @@ describe('login in dev mode', () => {
     expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument();
     expect(window.location.hash).toBe('#/overview');
   });
-  it('shows email and code login when not in dev mode', async () => {
+  it('shows email and password sign-in when not in dev mode', async () => {
     mockFetch({ devMode: false, supabaseUrl: 'https://x.supabase.co', supabaseAnonKey: 'anon', botUsername: 'b' });
     render(<App />);
     expect(await screen.findByLabelText('Email')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1, name: 'Pillena' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Pillena' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Send code' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Sign in (dev mode)' })).not.toBeInTheDocument();
   });
   it('shows a loading bar and blocks buttons while a request runs', async () => {
@@ -126,19 +126,20 @@ describe('landing page', () => {
     expect(await screen.findByRole('heading', { name: 'Alerts' })).toBeInTheDocument();
     expect(window.location.hash).toBe('#/alerts');
   });
-  it('a sign-up link opens the sign-up page; your own email goes on to the login form', async () => {
-    window.location.hash = '#/signup';
-    const f = vi.fn(async (url: string) => {
-      if (url === '/api/public-config') return new Response(JSON.stringify({ devMode: true, supabaseUrl: '', supabaseAnonKey: '', botUsername: 'b' }));
-      if (url === '/api/signups') return new Response(JSON.stringify({ status: 'login' }));
-      return new Response(JSON.stringify([]));
-    });
-    vi.stubGlobal('fetch', f);
+  it('Sign up on the landing page opens #/signup, which is the Create an account page', async () => {
+    mockFetch(cfg);
     render(<App />);
-    const user = userEvent.setup();
-    await user.type(await screen.findByLabelText('Email address'), 'admin@example.com');
-    await user.click(screen.getByRole('button', { name: 'Sign up' }));
-    expect(await screen.findByRole('button', { name: 'Sign in (dev mode)' })).toBeInTheDocument();
-    expect(window.location.hash).toBe('#/login');
+    await userEvent.setup().click((await screen.findAllByRole('link', { name: 'Sign up' }))[0]!);
+    expect(window.location.hash).toBe('#/signup');
+    expect(await screen.findByRole('heading', { name: 'Create an account' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Confirm password')).toBeInTheDocument();
+  });
+  it('after the first sign-in the user lands on the app, with no waiting screen', async () => {
+    window.location.hash = '#/login';
+    mockFetch({ devMode: true, supabaseUrl: '', supabaseAnonKey: '', botUsername: 'b' });
+    render(<App />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Sign in (dev mode)' }));
+    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/overview');
   });
 });
