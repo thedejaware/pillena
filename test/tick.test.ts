@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { generateDoses } from '../src/engine/generate.js';
 import { runTick, startScheduler } from '../src/engine/tick.js';
-import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, testConfig } from '../src/fakes.js';
+import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, seedAccount, testConfig } from '../src/fakes.js';
 import { MemoryRepo } from '../src/repo/memory.js';
 import { TelegramError } from '../src/telegram/client.js';
 import type { AppConfig, Deps, Logger } from '../src/types.js';
@@ -31,17 +31,19 @@ function setup(config: Partial<AppConfig> = {}) {
     now: () => clock,
   };
   const setNow = (d: Date) => (clock = d);
-  return { repo, telegram, caller, tts, deps, errors, warnings, setNow };
+  const acct = seedAccount(repo).then((a) => a.repo);
+  return { repo, acct, telegram, caller, tts, deps, errors, warnings, setNow };
 }
 type Ctx = ReturnType<typeof setup>;
 
 async function seedPerson(ctx: Ctx, opts: { linked?: boolean; name?: string; meds?: string[] } = {}) {
-  const person = await ctx.repo.createPerson({ name: opts.name ?? 'Mum', phone: '+971500000001' });
+  const acct = await ctx.acct;
+  const person = await acct.createPerson({ name: opts.name ?? 'Mum', phone: '+971500000001' });
   if (opts.linked !== false) await ctx.repo.updatePerson(person.id, { telegramChatId: 111 });
   const meds = [];
   for (const nickname of opts.meds ?? ['morning pill']) {
-    const medicine = await ctx.repo.createMedicine({ personId: person.id, nickname });
-    const schedule = await ctx.repo.createSchedule({
+    const medicine = await acct.createMedicine({ personId: person.id, nickname });
+    const schedule = await acct.createSchedule({
       medicineId: medicine.id,
       schedule: { kind: 'fixed', times: ['09:00'] },
       ladder: { telegramCount: 3, stepWaitMinutes: 20, callEnabled: true },
@@ -52,9 +54,10 @@ async function seedPerson(ctx: Ctx, opts: { linked?: boolean; name?: string; med
 }
 
 async function linkedAlertContact(ctx: Ctx, chatId: number | null) {
-  const c = await ctx.repo.createAlertContact({ name: 'Mehmet' });
+  const acct = await ctx.acct;
+  const c = await acct.createAlertContact({ name: 'Mehmet' });
   if (chatId !== null) {
-    await ctx.repo.setLinkToken({ kind: 'alert_contact', id: c.id }, `t${chatId}`, new Date('2027-01-01'));
+    await acct.setLinkToken({ kind: 'alert_contact', id: c.id }, `t${chatId}`, new Date('2027-01-01'));
     await ctx.repo.consumeLinkToken(`t${chatId}`, chatId, new Date('2026-12-01'));
   }
   return c;
@@ -267,7 +270,7 @@ describe('runTick: special cases', () => {
     const ctx = setup({ callMinutesPerMonth: 15 });
     const { person } = await seedPerson(ctx);
     ctx.setNow(new Date('2026-12-02T10:00:00Z'));
-    const old = await ctx.repo.createReminder({ personId: person.id, doseIds: [], channel: 'call' });
+    const old = await ctx.repo.createReminder({ accountId: person.accountId, personId: person.id, doseIds: [], channel: 'call' });
     await ctx.repo.updateReminder(old.id, { callSeconds: 15 * 60 });
     ctx.setNow(at(-60));
     await generateDoses(ctx.deps);
@@ -280,7 +283,7 @@ describe('runTick: special cases', () => {
     const ctx = setup({ callMinutesPerMonth: 15 });
     const { person } = await seedPerson(ctx);
     ctx.setNow(new Date('2026-11-20T10:00:00Z'));
-    const old = await ctx.repo.createReminder({ personId: person.id, doseIds: [], channel: 'call' });
+    const old = await ctx.repo.createReminder({ accountId: person.accountId, personId: person.id, doseIds: [], channel: 'call' });
     await ctx.repo.updateReminder(old.id, { callSeconds: 15 * 60 });
     ctx.setNow(at(-60));
     await generateDoses(ctx.deps);
@@ -310,7 +313,7 @@ describe('runTick: special cases', () => {
       await linkedAlertContact(ctx, 999);
       await generateDoses(ctx.deps);
       await run(ctx, 0, 61);
-      if (result) await ctx.repo.addEvent({ doseId: onlyDose(ctx).id, type: 'call_webhook', payload: { result, seconds: 9 } });
+      if (result) await ctx.repo.addEvent({ accountId: onlyDose(ctx).accountId, doseId: onlyDose(ctx).id, type: 'call_webhook', payload: { result, seconds: 9 } });
       await run(ctx, 62, 85);
       return alerts(ctx)[0]!.text!;
     }

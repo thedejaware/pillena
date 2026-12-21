@@ -1,14 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { confirmDoses } from '../src/confirm.js';
 import { MemoryRepo } from '../src/repo/memory.js';
-import { FakeCaller, FakeTelegram, FakeTts, FakeAuth, silentLog, testConfig } from '../src/fakes.js';
+import { FakeCaller, FakeTelegram, FakeTts, FakeAuth, seedAccount, silentLog, testConfig } from '../src/fakes.js';
 import { DEFAULT_LADDER } from '../src/domain/ladder.js';
-import type { Deps, Dose, Person } from '../src/types.js';
+import type { AccountRepo, Deps, Dose, Person } from '../src/types.js';
 
 const NOW = new Date('2026-12-04T10:00:00Z');
 const DUE = new Date('2026-12-04T08:00:00Z'); // 12:00 in Dubai
 
 let repo: MemoryRepo;
+let acct: AccountRepo;
 let tg: FakeTelegram;
 let deps: Deps;
 let person: Person;
@@ -27,14 +28,15 @@ beforeEach(async () => {
     log: silentLog,
     now: () => NOW,
   };
-  person = await repo.createPerson({ name: 'Ayla', phone: '+971500000000', timezone: 'Asia/Dubai' });
-  const m1 = await repo.createMedicine({ personId: person.id, nickname: 'morning pill' });
-  const m2 = await repo.createMedicine({ personId: person.id, nickname: 'vitamin' });
-  const s1 = await repo.createSchedule({ medicineId: m1.id, schedule: { kind: 'fixed', times: ['12:00'] }, ladder: DEFAULT_LADDER });
-  const s2 = await repo.createSchedule({ medicineId: m2.id, schedule: { kind: 'fixed', times: ['12:00'] }, ladder: DEFAULT_LADDER });
+  acct = (await seedAccount(repo)).repo;
+  person = await acct.createPerson({ name: 'Ayla', phone: '+971500000000', timezone: 'Asia/Dubai' });
+  const m1 = await acct.createMedicine({ personId: person.id, nickname: 'morning pill' });
+  const m2 = await acct.createMedicine({ personId: person.id, nickname: 'vitamin' });
+  const s1 = await acct.createSchedule({ medicineId: m1.id, schedule: { kind: 'fixed', times: ['12:00'] }, ladder: DEFAULT_LADDER });
+  const s2 = await acct.createSchedule({ medicineId: m2.id, schedule: { kind: 'fixed', times: ['12:00'] }, ladder: DEFAULT_LADDER });
   await repo.insertDoses([
-    { scheduleId: s1.id, medicineId: m1.id, personId: person.id, dueAt: DUE },
-    { scheduleId: s2.id, medicineId: m2.id, personId: person.id, dueAt: DUE },
+    { accountId: person.accountId, scheduleId: s1.id, medicineId: m1.id, personId: person.id, dueAt: DUE },
+    { accountId: person.accountId, scheduleId: s2.id, medicineId: m2.id, personId: person.id, dueAt: DUE },
   ]);
   doses = await repo.listDosesBetween(new Date('2026-12-04T00:00:00Z'), new Date('2026-12-05T00:00:00Z'));
 });
@@ -63,12 +65,12 @@ describe('confirmDoses', () => {
   });
 
   it('missed dose becomes taken + late and alerts every linked contact once per person', async () => {
-    const a1 = await repo.createAlertContact({ name: 'Mehmet' });
-    const a2 = await repo.createAlertContact({ name: 'Sara' });
-    const a3 = await repo.createAlertContact({ name: 'Unlinked' });
-    await repo.setLinkToken({ kind: 'alert_contact', id: a1.id }, 't1', new Date('2027-01-01'));
+    const a1 = await acct.createAlertContact({ name: 'Mehmet' });
+    const a2 = await acct.createAlertContact({ name: 'Sara' });
+    const a3 = await acct.createAlertContact({ name: 'Unlinked' });
+    await acct.setLinkToken({ kind: 'alert_contact', id: a1.id }, 't1', new Date('2027-01-01'));
     await repo.consumeLinkToken('t1', 111, NOW);
-    await repo.setLinkToken({ kind: 'alert_contact', id: a2.id }, 't2', new Date('2027-01-01'));
+    await acct.setLinkToken({ kind: 'alert_contact', id: a2.id }, 't2', new Date('2027-01-01'));
     await repo.consumeLinkToken('t2', 222, NOW);
     void a3;
     for (const d of doses) await repo.updateDose(d.id, { status: 'missed', missedReason: 'no_answer' });
@@ -84,8 +86,8 @@ describe('confirmDoses', () => {
   });
 
   it('a failing alert does not break confirmation', async () => {
-    const a1 = await repo.createAlertContact({ name: 'Mehmet' });
-    await repo.setLinkToken({ kind: 'alert_contact', id: a1.id }, 't1', new Date('2027-01-01'));
+    const a1 = await acct.createAlertContact({ name: 'Mehmet' });
+    await acct.setLinkToken({ kind: 'alert_contact', id: a1.id }, 't1', new Date('2027-01-01'));
     await repo.consumeLinkToken('t1', 111, NOW);
     await repo.updateDose(doses[0]!.id, { status: 'missed' });
     tg.failNext = new Error('telegram down');

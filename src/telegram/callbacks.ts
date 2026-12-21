@@ -32,13 +32,13 @@ export async function handleCallback(q: CallbackQuery, deps: Deps): Promise<void
 
   if (parsed.kind === 'later') {
     const wait = await confirmCallbackWait(reminder.doseIds, deps);
-    await repo.addEvent({ doseId: reminder.doseIds[0] ?? null, type: 'tg_button', payload: { kind: 'later' } });
+    await repo.addEvent({ accountId: reminder.accountId, doseId: reminder.doseIds[0] ?? null, type: 'tg_button', payload: { kind: 'later' } });
     await telegram.answerCallbackQuery(q.id, laterAnswer(wait));
     return;
   }
 
   const { confirmed } = await confirmDoses(reminder.doseIds, 'telegram', deps);
-  for (const d of confirmed) await repo.addEvent({ doseId: d.id, type: 'tg_button', payload: { kind: 'taken' } });
+  for (const d of confirmed) await repo.addEvent({ accountId: d.accountId, doseId: d.id, type: 'tg_button', payload: { kind: 'taken' } });
 
   // Answer first: Telegram stops showing the spinner, and the edit below may wait on retries.
   await telegram.answerCallbackQuery(q.id, 'Thanks! ✅').catch((e: unknown) => {

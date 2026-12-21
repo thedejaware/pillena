@@ -74,9 +74,6 @@ export async function runTick(deps: Deps): Promise<TickResult> {
 
   const cache = new Cache();
   const monthStart = DateTime.fromJSDate(now, { zone: config.defaultTimezone }).startOf('month').toJSDate();
-  const usedSeconds = await repo.callSecondsSince(monthStart);
-  const callMinutesLeft = config.callMinutesPerMonth - usedSeconds / 60;
-
   const ctxs = new Map<string, DoseCtx>();
   const work: DueWork[] = [];
   for (const dose of doses) {
@@ -87,6 +84,8 @@ export async function runTick(deps: Deps): Promise<TickResult> {
       log.warn('Skipping dose: schedule, medicine or person is gone or inactive', { doseId: dose.id });
       continue;
     }
+    const usedSeconds = await cache.get(`u:${dose.accountId}`, () => repo.callSecondsSince(dose.accountId, monthStart));
+    const callMinutesLeft = config.callMinutesPerMonth - usedSeconds / 60;
     const action = nextAction(toState(dose), schedule.ladder, now, { callMinutesLeft });
     ctxs.set(dose.id, { dose, schedule, medicine, person, action });
     work.push({ doseId: dose.id, personId: person.id, action });
@@ -134,7 +133,7 @@ async function sendTelegram(group: WorkGroup, members: DoseCtx[], deps: Deps): P
 
   if (chatId === null) {
     log.warn('Person is not linked to Telegram; skipping to the next step', { personId: person.id });
-    for (const { dose } of members) await repo.addEvent({ doseId: dose.id, type: 'tg_skipped_unlinked' });
+    for (const { dose } of members) await repo.addEvent({ accountId: dose.accountId, doseId: dose.id, type: 'tg_skipped_unlinked' });
     await advanceLadder(members, deps);
     return;
   }
@@ -147,6 +146,7 @@ async function sendTelegram(group: WorkGroup, members: DoseCtx[], deps: Deps): P
   let delivered = false;
   try {
     const reminder = await repo.createReminder({
+      accountId: person.accountId,
       personId: person.id,
       doseIds: group.doseIds,
       channel: 'telegram',
@@ -164,7 +164,7 @@ async function sendTelegram(group: WorkGroup, members: DoseCtx[], deps: Deps): P
     delivered = true;
     await repo.updateReminder(reminder.id, { telegramMessageId: sent.messageId });
     for (const { dose } of members) {
-      await repo.addEvent({ doseId: dose.id, type: 'tg_sent', payload: { reminderId: reminder.id, attempt } });
+      await repo.addEvent({ accountId: dose.accountId, doseId: dose.id, type: 'tg_sent', payload: { reminderId: reminder.id, attempt } });
     }
     log.info('Reminder sent', { doseIds: group.doseIds, medicines: nicknames, attempt });
   } catch (e) {
@@ -176,7 +176,7 @@ async function sendTelegram(group: WorkGroup, members: DoseCtx[], deps: Deps): P
       return;
     }
     for (const { dose } of members) {
-      await repo.addEvent({ doseId: dose.id, type: 'error', payload: { step: 'telegram', attempt: dose.stepIndex + 1, message } });
+      await repo.addEvent({ accountId: dose.accountId, doseId: dose.id, type: 'error', payload: { step: 'telegram', attempt: dose.stepIndex + 1, message } });
     }
     // Leave the others as they are: the next tick (one minute later) tries them again.
     const moveOn = failsForGood(e) ? members : await outOfMinuteTries(members, deps);
@@ -219,17 +219,17 @@ async function startCall(members: DoseCtx[], deps: Deps): Promise<void> {
   const earliest = new Date(Math.min(...members.map((m) => m.dose.dueAt.getTime())));
 
   try {
-    const reminder = await repo.createReminder({ personId: person.id, doseIds, channel: 'call' });
+    const reminder = await repo.createReminder({ accountId: person.accountId, personId: person.id, doseIds, channel: 'call' });
     const { conversationId } = await caller.startCall({
       toNumber: person.phone,
       dynamicVariables: callVariables(person.name, nicknames, earliest, person.timezone),
     });
     await repo.updateReminder(reminder.id, { conversationId });
-    for (const id of doseIds) await repo.addEvent({ doseId: id, type: 'call_started', payload: { reminderId: reminder.id, conversationId } });
+    for (const id of doseIds) await repo.addEvent({ accountId: person.accountId, doseId: id, type: 'call_started', payload: { reminderId: reminder.id, conversationId } });
     log.info('Call started', { doseIds, medicines: nicknames });
   } catch (e) {
     log.error('Call failed', { personId: person.id, error: errText(e) });
-    for (const id of doseIds) await repo.addEvent({ doseId: id, type: 'call_failed', payload: { message: errText(e) } });
+    for (const id of doseIds) await repo.addEvent({ accountId: person.accountId, doseId: id, type: 'call_failed', payload: { message: errText(e) } });
   }
   await advanceLadder(members, deps);
 }
@@ -256,7 +256,7 @@ async function markMissed(members: DoseCtx[], deps: Deps): Promise<void> {
       status: 'missed',
       missedReason: action.type === 'mark_missed' ? action.reason : 'no_answer',
     });
-    await repo.addEvent({ doseId: dose.id, type: 'missed', payload: { reason: action.type === 'mark_missed' ? action.reason : null } });
+    await repo.addEvent({ accountId: dose.accountId, doseId: dose.id, type: 'missed', payload: { reason: action.type === 'mark_missed' ? action.reason : null } });
   }
 
   const earliest = new Date(Math.min(...members.map((m) => m.dose.dueAt.getTime())));
@@ -265,7 +265,7 @@ async function markMissed(members: DoseCtx[], deps: Deps): Promise<void> {
   const missedLine = (alertsSent: number) =>
     log.info('Dose missed', { doseIds: members.map((m) => m.dose.id), medicines: nicknames, reason, alertsSent });
   const text = missedAlertText(person.name, nicknames, earliest, person.timezone, reason, call);
-  const contacts = (await repo.listAlertContacts()).filter((c) => c.telegramChatId !== null);
+  const contacts = (await repo.listAlertContacts(person.accountId)).filter((c) => c.telegramChatId !== null);
   if (contacts.length === 0) {
     log.warn('Dose missed but no alert contact is linked to Telegram', { personId: person.id });
     missedLine(0);
@@ -278,11 +278,11 @@ async function markMissed(members: DoseCtx[], deps: Deps): Promise<void> {
       notified.push(c.id);
     } catch (e) {
       log.error('Alert failed', { contactId: c.id, error: errText(e) });
-      await repo.addEvent({ doseId: first.dose.id, type: 'error', payload: { step: 'alert', contactId: c.id, message: errText(e) } });
+      await repo.addEvent({ accountId: first.dose.accountId, doseId: first.dose.id, type: 'error', payload: { step: 'alert', contactId: c.id, message: errText(e) } });
     }
   }
   if (notified.length > 0) {
-    for (const { dose } of members) await repo.addEvent({ doseId: dose.id, type: 'alert_sent', payload: { contactIds: notified } });
+    for (const { dose } of members) await repo.addEvent({ accountId: dose.accountId, doseId: dose.id, type: 'alert_sent', payload: { contactIds: notified } });
   }
   missedLine(notified.length);
 }

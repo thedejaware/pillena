@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { elevenLabsRoutes, verifySignature } from '../src/elevenlabs/webhook.js';
 import { MemoryRepo } from '../src/repo/memory.js';
-import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, testConfig } from '../src/fakes.js';
+import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, seedAccount, testConfig } from '../src/fakes.js';
 import { DEFAULT_LADDER } from '../src/domain/ladder.js';
 import type { Deps, Dose, Reminder } from '../src/types.js';
 
@@ -61,12 +61,13 @@ beforeEach(async () => {
     now: () => NOW,
   };
   app = elevenLabsRoutes(deps);
-  const person = await repo.createPerson({ name: 'Ayla', phone: '+971500000000' });
-  const med = await repo.createMedicine({ personId: person.id, nickname: 'pill' });
-  const sched = await repo.createSchedule({ medicineId: med.id, schedule: { kind: 'fixed', times: ['12:00'] }, ladder: DEFAULT_LADDER });
-  await repo.insertDoses([{ scheduleId: sched.id, medicineId: med.id, personId: person.id, dueAt: new Date('2026-12-04T08:00:00Z') }]);
+  const acct = (await seedAccount(repo)).repo;
+  const person = await acct.createPerson({ name: 'Ayla', phone: '+971500000000' });
+  const med = await acct.createMedicine({ personId: person.id, nickname: 'pill' });
+  const sched = await acct.createSchedule({ medicineId: med.id, schedule: { kind: 'fixed', times: ['12:00'] }, ladder: DEFAULT_LADDER });
+  await repo.insertDoses([{ accountId: person.accountId, scheduleId: sched.id, medicineId: med.id, personId: person.id, dueAt: new Date('2026-12-04T08:00:00Z') }]);
   dose = (await repo.listDosesBetween(new Date('2026-12-04T00:00:00Z'), new Date('2026-12-05T00:00:00Z')))[0]!;
-  reminder = await repo.createReminder({ personId: person.id, doseIds: [dose.id], channel: 'call', conversationId: 'conv_1' });
+  reminder = await repo.createReminder({ accountId: person.accountId, personId: person.id, doseIds: [dose.id], channel: 'call', conversationId: 'conv_1' });
 });
 
 describe('verifySignature', () => {

@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { sendBlockEndNotices, sendBlockNotices } from '../src/engine/blockNotice.js';
 import { generateDoses } from '../src/engine/generate.js';
 import { runTick } from '../src/engine/tick.js';
-import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, testConfig } from '../src/fakes.js';
+import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, seedAccount, testConfig } from '../src/fakes.js';
 import { MemoryRepo } from '../src/repo/memory.js';
 import type { DayRule } from '../src/domain/days.js';
 import type { Deps, Logger } from '../src/types.js';
@@ -36,17 +36,18 @@ function setup() {
 type Ctx = ReturnType<typeof setup>;
 
 async function seed(ctx: Ctx, days?: DayRule) {
-  const person = await ctx.repo.createPerson({ name: 'Mum', phone: '+971500000001', timezone: 'Asia/Dubai' });
+  const acct = (await seedAccount(ctx.repo)).repo;
+  const person = await acct.createPerson({ name: 'Mum', phone: '+971500000001', timezone: 'Asia/Dubai' });
   await ctx.repo.updatePerson(person.id, { telegramChatId: 111 });
-  const medicine = await ctx.repo.createMedicine({ personId: person.id, nickname: 'Revive' });
-  const schedule = await ctx.repo.createSchedule({
+  const medicine = await acct.createMedicine({ personId: person.id, nickname: 'Revive' });
+  const schedule = await acct.createSchedule({
     medicineId: medicine.id,
     schedule: { kind: 'fixed', times: ['09:00'] },
     ladder: { telegramCount: 3, stepWaitMinutes: 20, callEnabled: true },
     ...(days ? { days } : {}),
   });
-  const contact = await ctx.repo.createAlertContact({ name: 'Mehmet' });
-  await ctx.repo.setLinkToken({ kind: 'alert_contact', id: contact.id }, 't999', new Date('2027-01-01'));
+  const contact = await acct.createAlertContact({ name: 'Mehmet' });
+  await acct.setLinkToken({ kind: 'alert_contact', id: contact.id }, 't999', new Date('2027-01-01'));
   await ctx.repo.consumeLinkToken('t999', 999, new Date('2026-12-01'));
   return { person, medicine, schedule };
 }
@@ -101,7 +102,7 @@ describe('timer log lines', () => {
     const { schedule } = await seed(ctx, { kind: 'cycle', onDays: 21, offDays: 7, startDate: '2026-11-28' });
     const day = (local: string) => new Date(`${local.replace(' ', 'T')}:00+04:00`);
     await ctx.repo.insertDoses([
-      { scheduleId: schedule.id, medicineId: schedule.medicineId, personId: (await ctx.repo.getMedicine(schedule.medicineId))!.personId, dueAt: day('2026-12-18 09:00') },
+      { accountId: schedule.accountId, scheduleId: schedule.id, medicineId: schedule.medicineId, personId: (await ctx.repo.getMedicine(schedule.medicineId))!.personId, dueAt: day('2026-12-18 09:00') },
     ]);
     const dose = (await ctx.repo.listDosesBetween(day('2026-12-18 00:00'), day('2026-12-18 23:59')))[0]!;
     await ctx.repo.updateDose(dose.id, { status: 'taken' });

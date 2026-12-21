@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sendBlockNotices } from '../src/engine/blockNotice.js';
 import { runTick } from '../src/engine/tick.js';
-import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, silentLog, testConfig } from '../src/fakes.js';
+import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, seedAccount, silentLog, testConfig } from '../src/fakes.js';
 import { MemoryRepo } from '../src/repo/memory.js';
 import type { DayRule } from '../src/domain/days.js';
 import type { Deps } from '../src/types.js';
@@ -25,14 +25,16 @@ function setup() {
     log: silentLog,
     now: () => clock,
   };
-  return { repo, telegram, deps, setNow: (local: string) => (clock = dubai(local)) };
+  const acct = seedAccount(repo).then((a) => a.repo);
+  return { repo, acct, telegram, deps, setNow: (local: string) => (clock = dubai(local)) };
 }
 
 async function seed(ctx: ReturnType<typeof setup>, opts: { days?: DayRule; nickname?: string; linked?: boolean } = {}) {
-  const person = await ctx.repo.createPerson({ name: 'Demo', phone: '+971500000001', timezone: 'Asia/Dubai' });
-  if (opts.linked !== false) await ctx.repo.updatePerson(person.id, { telegramChatId: 555 });
-  const medicine = await ctx.repo.createMedicine({ personId: person.id, nickname: opts.nickname ?? 'D Vitamin' });
-  const schedule = await ctx.repo.createSchedule({
+  const acct = await ctx.acct;
+  const person = await acct.createPerson({ name: 'Demo', phone: '+971500000001', timezone: 'Asia/Dubai' });
+  if (opts.linked !== false) await acct.updatePerson(person.id, { telegramChatId: 555 });
+  const medicine = await acct.createMedicine({ personId: person.id, nickname: opts.nickname ?? 'D Vitamin' });
+  const schedule = await acct.createSchedule({
     medicineId: medicine.id,
     schedule: { kind: 'fixed', times: ['09:00'] },
     ladder: { telegramCount: 3, stepWaitMinutes: 20, callEnabled: true },
@@ -107,7 +109,7 @@ describe('sendBlockNotices', () => {
     const ctx = setup();
     await seed(ctx, { linked: false });
     const b = await seed(ctx);
-    await ctx.repo.updateMedicine(b.medicine.id, { active: false });
+    await (await ctx.acct).updateMedicine(b.medicine.id, { active: false });
     const c = await seed(ctx);
     await ctx.repo.updateSchedule(c.schedule.id, { active: false });
     ctx.setNow('2026-12-25 20:00');

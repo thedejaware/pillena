@@ -13,7 +13,7 @@ import { ElevenLabsCaller, ElevenLabsTts } from './elevenlabs/client.js';
 import { SupabaseAuthVerifier } from './http/auth.js';
 import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, consoleLog } from './fakes.js';
 import { seedDemo } from './dev-seed.js';
-import type { Deps } from './types.js';
+import type { Deps, Repo } from './types.js';
 
 async function main() {
   const { config, secrets } = loadEnv(process.env);
@@ -22,7 +22,7 @@ async function main() {
 
   if (config.devMode || !secrets) {
     const repo = new MemoryRepo();
-    await seedDemo(repo);
+    await seedDemo(repo, config.adminEmail);
     const telegram = new FakeTelegram();
     const caller = new FakeCaller();
     // Show in the terminal what would be sent.
@@ -49,7 +49,8 @@ async function main() {
       global: { fetch: withTimeout(globalThis.fetch, DATABASE_TIMEOUT_MS) },
     });
     deps = {
-      repo: new SupabaseRepo(supabase),
+      // TEMPORARY (Task 1): Task 2 makes SupabaseRepo a real Repo, then this cast goes.
+      repo: new SupabaseRepo(supabase) as unknown as Repo,
       telegram: new HttpTelegramClient({ token: secrets.telegramBotToken }),
       caller: new ElevenLabsCaller({
         apiKey: secrets.elevenLabsApiKey,

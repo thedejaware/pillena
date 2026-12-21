@@ -17,11 +17,9 @@ import type {
   PersonPatch,
   Reminder,
   ReminderPatch,
-  Repo,
   ScheduleContext,
   SchedulePatch,
   ScheduleRow,
-  Signup,
 } from '../types.js';
 import {
   alertContactFromRow,
@@ -50,7 +48,8 @@ function check(error: DbError | null, what: string): void {
 
 const LINK_TABLES = { person: 'people', alert_contact: 'alert_contacts' } as const;
 
-export class SupabaseRepo implements Repo {
+// TEMPORARY (Task 1): not `implements Repo` yet. Task 2 rewrites this class as the full account-aware Repo.
+export class SupabaseRepo {
   constructor(private db: SupabaseClient) {}
 
   // ----- helpers -----
@@ -108,21 +107,6 @@ export class SupabaseRepo implements Repo {
     return alertContactFromRow(r!);
   }
 
-  // ----- sign-ups -----
-  async addSignup(email: string, at: Date): Promise<boolean> {
-    const rows = await this.many(
-      this.db.from('signups').upsert({ email: email.toLowerCase(), created_at: at.toISOString() }, { onConflict: 'email', ignoreDuplicates: true }).select('email'),
-      'addSignup',
-    );
-    return rows.length > 0;
-  }
-  async listSignups(): Promise<Signup[]> {
-    return (await this.many(this.db.from('signups').select('email, created_at').order('created_at'), 'listSignups')).map((r) => ({
-      email: String(r.email),
-      createdAt: new Date(String(r.created_at)),
-    }));
-  }
-
   async deleteAlertContact(id: string): Promise<void> {
     const { error } = await this.db.from('alert_contacts').delete().eq('id', id);
     check(error, 'deleteAlertContact');
@@ -146,11 +130,11 @@ export class SupabaseRepo implements Repo {
           .update({ telegram_chat_id: chatId, telegram_link_token: null, telegram_link_expires_at: null })
           .eq('telegram_link_token', token)
           .gt('telegram_link_expires_at', now.toISOString())
-          .select('id, name'),
+          .select('id, name, account_id'),
         'consumeLinkToken',
       );
       const hit = rows[0];
-      if (hit) return { kind, id: hit.id, name: hit.name };
+      if (hit) return { kind, id: hit.id, name: hit.name, accountId: hit.account_id };
     }
     // Unknown or expired. Burn an expired token so it cannot linger.
     for (const table of Object.values(LINK_TABLES)) {

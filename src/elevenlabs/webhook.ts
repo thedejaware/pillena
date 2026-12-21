@@ -107,14 +107,14 @@ async function handle(event: ElevenEvent, deps: Deps): Promise<void> {
     const result = answer(findAnswerValue(event.data?.analysis?.data_collection_results, log));
     if (result === 'yes') await confirmDoses(reminder.doseIds, 'call', deps);
     for (const doseId of reminder.doseIds) {
-      await repo.addEvent({ doseId, type: 'call_webhook', payload: { result, seconds: seconds ?? null } });
+      await repo.addEvent({ accountId: reminder.accountId, doseId, type: 'call_webhook', payload: { result, seconds: seconds ?? null } });
     }
     return;
   }
 
   if (type.includes('failure')) {
     for (const doseId of reminder.doseIds) {
-      await repo.addEvent({ doseId, type: 'call_failed', payload: { type } });
+      await repo.addEvent({ accountId: reminder.accountId, doseId, type: 'call_failed', payload: { type } });
     }
   }
 }

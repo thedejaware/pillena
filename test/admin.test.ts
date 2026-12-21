@@ -1,20 +1,22 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { adminRoutes } from '../src/http/admin.js';
-import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, silentLog, testConfig } from '../src/fakes.js';
+import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, seedAccount, silentLog, testConfig } from '../src/fakes.js';
 import { MemoryRepo } from '../src/repo/memory.js';
-import type { AppConfig, Deps } from '../src/types.js';
+import type { AccountRepo, AppConfig, Deps } from '../src/types.js';
 
 const NOW = new Date('2026-12-04T08:00:00Z'); // 12:00 in Dubai
 
 let repo: MemoryRepo;
+let acct: AccountRepo;
 let telegram: FakeTelegram;
 let caller: FakeCaller;
 let tts: FakeTts;
 let changed: string[];
 let app: ReturnType<typeof adminRoutes>;
 
-function setup(cfg: Partial<AppConfig> = {}) {
+async function setup(cfg: Partial<AppConfig> = {}) {
   repo = new MemoryRepo();
+  acct = (await seedAccount(repo, { email: 'admin@example.com' })).repo;
   telegram = new FakeTelegram();
   caller = new FakeCaller();
   tts = new FakeTts();
@@ -45,9 +47,9 @@ const call = (method: string, path: string, body?: unknown, token: string | null
 const json = async (r: Response) => (await r.json()) as any;
 
 async function seed() {
-  const person = await repo.createPerson({ name: 'Sara', phone: '+971501234567' });
-  const med = await repo.createMedicine({ personId: person.id, nickname: 'morning pill' });
-  const sch = await repo.createSchedule({
+  const person = await acct.createPerson({ name: 'Sara', phone: '+971501234567' });
+  const med = await acct.createMedicine({ personId: person.id, nickname: 'morning pill' });
+  const sch = await acct.createSchedule({
     medicineId: med.id,
     schedule: { kind: 'fixed', times: ['09:00'] },
     ladder: { telegramCount: 3, stepWaitMinutes: 20, callEnabled: true },
@@ -57,14 +59,14 @@ async function seed() {
 
 describe('auth', () => {
   it('public-config needs no token', async () => {
-    setup({ supabaseUrl: 'https://x.supabase.co', supabaseAnonKey: 'anon' });
+    await setup({ supabaseUrl: 'https://x.supabase.co', supabaseAnonKey: 'anon' });
     const r = await call('GET', '/public-config', undefined, null);
     expect(await json(r)).toEqual({ devMode: true, supabaseUrl: 'https://x.supabase.co', supabaseAnonKey: 'anon', botUsername: 'pillena_bot' });
   });
   it('401 without or with a bad token, 403 for another email', async () => {
     expect((await call('GET', '/people', undefined, null)).status).toBe(401);
     expect((await call('GET', '/people', undefined, 'nope')).status).toBe(401);
-    setup({ adminEmail: 'someone@else.com' });
+    await setup({ adminEmail: 'someone@else.com' });
     expect((await call('GET', '/people')).status).toBe(403);
   });
   it('email match is case-insensitive', async () => {
@@ -74,7 +76,7 @@ describe('auth', () => {
 
 describe('people', () => {
   it('creates with default timezone, lists, patches', async () => {
-    setup({ defaultTimezone: 'Europe/London' });
+    await setup({ defaultTimezone: 'Europe/London' });
     const r = await call('POST', '/people', { name: 'Sara', phone: '+971501234567' });
     expect(r.status).toBe(201);
     const p = await json(r);
@@ -132,7 +134,7 @@ describe('medicines', () => {
   });
   it('active change calls the hook for each schedule', async () => {
     const { med, sch } = await seed();
-    const s2 = await repo.createSchedule({ medicineId: med.id, schedule: { kind: 'fixed', times: ['21:00'] }, ladder: sch.ladder });
+    const s2 = await acct.createSchedule({ medicineId: med.id, schedule: { kind: 'fixed', times: ['21:00'] }, ladder: sch.ladder });
     await call('PATCH', `/medicines/${med.id}`, { active: false });
     expect(changed.sort()).toEqual([sch.id, s2.id].sort());
     changed.length = 0;
@@ -241,8 +243,8 @@ describe('doses', () => {
   it('lists doses of a local day with details', async () => {
     const { person, med, sch } = await seed();
     const inDay = new Date('2026-12-04T05:00:00Z'); // 09:00 Dubai
-    await repo.insertDoses([{ scheduleId: sch.id, medicineId: med.id, personId: person.id, dueAt: inDay }]);
-    await repo.insertDoses([{ scheduleId: sch.id, medicineId: med.id, personId: person.id, dueAt: new Date('2026-12-05T05:00:00Z') }]);
+    await repo.insertDoses([{ accountId: person.accountId, scheduleId: sch.id, medicineId: med.id, personId: person.id, dueAt: inDay }]);
+    await repo.insertDoses([{ accountId: person.accountId, scheduleId: sch.id, medicineId: med.id, personId: person.id, dueAt: new Date('2026-12-05T05:00:00Z') }]);
     const dose = (await repo.listDosesBetween(inDay, new Date(inDay.getTime() + 1)))[0]!;
     await repo.updateDose(dose.id, {
       status: 'taken',
@@ -289,7 +291,7 @@ describe('doses', () => {
   });
   it('calendar: every day of a month with its doses (real or planned), compact', async () => {
     const { person, med, sch } = await seed();
-    const d = await repo.insertDoses([{ scheduleId: sch.id, medicineId: med.id, personId: person.id, dueAt: new Date('2026-12-04T05:00:00Z') }]);
+    const d = await repo.insertDoses([{ accountId: person.accountId, scheduleId: sch.id, medicineId: med.id, personId: person.id, dueAt: new Date('2026-12-04T05:00:00Z') }]);
     expect(d).toBe(1);
     const [dose] = await repo.listDosesBetween(new Date('2026-12-04T00:00:00Z'), new Date('2026-12-05T00:00:00Z'));
     await repo.updateDose(dose!.id, { status: 'taken' });
@@ -306,7 +308,7 @@ describe('doses', () => {
   });
   it('a real dose is shown instead of its planned twin', async () => {
     const { person, med, sch } = await seed();
-    await repo.insertDoses([{ scheduleId: sch.id, medicineId: med.id, personId: person.id, dueAt: new Date('2026-12-05T05:00:00Z') }]);
+    await repo.insertDoses([{ accountId: person.accountId, scheduleId: sch.id, medicineId: med.id, personId: person.id, dueAt: new Date('2026-12-05T05:00:00Z') }]);
     const list = await json(await call('GET', '/doses?date=2026-12-05'));
     expect(list.map((d: { status: string }) => d.status)).toEqual(['pending']);
   });
@@ -323,15 +325,15 @@ describe('doses', () => {
   it('planned and real doses come back in time order', async () => {
     const { person, med, sch } = await seed();
     await repo.updateSchedule(sch.id, { schedule: { kind: 'fixed', times: ['09:00', '15:00'] } });
-    await repo.insertDoses([{ scheduleId: sch.id, medicineId: med.id, personId: person.id, dueAt: new Date('2026-12-05T11:00:00Z') }]);
+    await repo.insertDoses([{ accountId: person.accountId, scheduleId: sch.id, medicineId: med.id, personId: person.id, dueAt: new Date('2026-12-05T11:00:00Z') }]);
     const list = await json(await call('GET', '/doses?date=2026-12-05'));
     expect(list.map((d: { localDue: string; status: string }) => `${d.localDue} ${d.status}`)).toEqual(['09:00 planned', '15:00 pending']);
   });
   it('lists events of a dose', async () => {
     const { person, med, sch } = await seed();
-    await repo.insertDoses([{ scheduleId: sch.id, medicineId: med.id, personId: person.id, dueAt: NOW }]);
+    await repo.insertDoses([{ accountId: person.accountId, scheduleId: sch.id, medicineId: med.id, personId: person.id, dueAt: NOW }]);
     const dose = (await repo.listDosesBetween(NOW, new Date(NOW.getTime() + 1)))[0]!;
-    await repo.addEvent({ doseId: dose.id, type: 'tg_sent', payload: { n: 1 } });
+    await repo.addEvent({ accountId: person.accountId, doseId: dose.id, type: 'tg_sent', payload: { n: 1 } });
     const ev = await json(await call('GET', `/doses/${dose.id}/events`));
     expect(ev).toHaveLength(1);
     expect(ev[0]).toMatchObject({ type: 'tg_sent', payload: { n: 1 } });
@@ -342,10 +344,10 @@ describe('usage', () => {
   it('sums call seconds since the start of the month in the default timezone', async () => {
     const { person } = await seed();
     repo.now = () => new Date('2026-12-02T10:00:00Z');
-    const r1 = await repo.createReminder({ personId: person.id, doseIds: [], channel: 'call' });
+    const r1 = await repo.createReminder({ accountId: person.accountId, personId: person.id, doseIds: [], channel: 'call' });
     await repo.updateReminder(r1.id, { callSeconds: 270 });
     repo.now = () => new Date('2026-11-20T10:00:00Z');
-    const r2 = await repo.createReminder({ personId: person.id, doseIds: [], channel: 'call' });
+    const r2 = await repo.createReminder({ accountId: person.accountId, personId: person.id, doseIds: [], channel: 'call' });
     await repo.updateReminder(r2.id, { callSeconds: 600 });
     expect(await json(await call('GET', '/usage'))).toEqual({ callMinutesUsed: 4.5, callMinutesLimit: 15 });
   });
@@ -353,9 +355,9 @@ describe('usage', () => {
 
 describe('tests and voice preview', () => {
   it('sends a Telegram test to linked alert contacts only', async () => {
-    const a = await repo.createAlertContact({ name: 'A' });
-    await repo.createAlertContact({ name: 'B' });
-    await repo.setLinkToken({ kind: 'alert_contact', id: a.id }, 'tok', new Date(NOW.getTime() + 1000));
+    const a = await acct.createAlertContact({ name: 'A' });
+    await acct.createAlertContact({ name: 'B' });
+    await acct.setLinkToken({ kind: 'alert_contact', id: a.id }, 'tok', new Date(NOW.getTime() + 1000));
     await repo.consumeLinkToken('tok', 99, NOW);
     const r = await json(await call('POST', '/test/telegram'));
     expect(r).toEqual({ sent: 1 });

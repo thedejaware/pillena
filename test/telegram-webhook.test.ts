@@ -1,16 +1,17 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { telegramRoutes } from '../src/telegram/webhook.js';
 import { MemoryRepo } from '../src/repo/memory.js';
-import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, silentLog, testConfig } from '../src/fakes.js';
+import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, seedAccount, silentLog, testConfig } from '../src/fakes.js';
 import { DEFAULT_LADDER } from '../src/domain/ladder.js';
 import { LINKED_ALERT, LINKED_PERSON, LINK_INVALID, linkedPersonText } from '../src/domain/messages.js';
-import type { Deps, Dose, Person, Reminder } from '../src/types.js';
+import type { AccountRepo, Deps, Dose, Person, Reminder } from '../src/types.js';
 
 const NOW = new Date('2026-12-04T10:00:00Z');
 const DUE = new Date('2026-12-04T08:00:00Z');
 const SECRET = 'tg-secret';
 
 let repo: MemoryRepo;
+let acct: AccountRepo;
 let tg: FakeTelegram;
 let deps: Deps;
 let app: ReturnType<typeof telegramRoutes>;
@@ -40,17 +41,18 @@ beforeEach(async () => {
     now: () => NOW,
   };
   app = telegramRoutes(deps);
-  person = await repo.createPerson({ name: 'Ayla', phone: '+971500000000', timezone: 'Asia/Dubai' });
+  acct = (await seedAccount(repo)).repo;
+  person = await acct.createPerson({ name: 'Ayla', phone: '+971500000000', timezone: 'Asia/Dubai' });
   await repo.updatePerson(person.id, { telegramChatId: 555 });
-  const med = await repo.createMedicine({ personId: person.id, nickname: 'morning pill' });
-  const sched = await repo.createSchedule({
+  const med = await acct.createMedicine({ personId: person.id, nickname: 'morning pill' });
+  const sched = await acct.createSchedule({
     medicineId: med.id,
     schedule: { kind: 'fixed', times: ['12:00'] },
     ladder: { ...DEFAULT_LADDER, stepWaitMinutes: 30 },
   });
-  await repo.insertDoses([{ scheduleId: sched.id, medicineId: med.id, personId: person.id, dueAt: DUE }]);
+  await repo.insertDoses([{ accountId: person.accountId, scheduleId: sched.id, medicineId: med.id, personId: person.id, dueAt: DUE }]);
   dose = (await repo.listDosesBetween(new Date('2026-12-04T00:00:00Z'), new Date('2026-12-05T00:00:00Z')))[0]!;
-  reminder = await repo.createReminder({ personId: person.id, doseIds: [dose.id], channel: 'telegram', telegramChatId: 555, telegramMessageId: 42 });
+  reminder = await repo.createReminder({ accountId: person.accountId, personId: person.id, doseIds: [dose.id], channel: 'telegram', telegramChatId: 555, telegramMessageId: 42 });
 });
 
 describe('secret header', () => {
@@ -63,7 +65,7 @@ describe('secret header', () => {
 
 describe('linking', () => {
   it('links a person and replies', async () => {
-    await repo.setLinkToken({ kind: 'person', id: person.id }, 'tok1', new Date('2027-01-01'));
+    await acct.setLinkToken({ kind: 'person', id: person.id }, 'tok1', new Date('2027-01-01'));
     const res = await post({ message: { text: '/start tok1', chat: { id: 999, type: 'private' } } });
     expect(res.status).toBe(200);
     expect(tg.sent).toEqual([{ kind: 'message', chatId: 999, messageId: 1000, text: LINKED_PERSON, buttons: undefined }]);
@@ -73,7 +75,7 @@ describe('linking', () => {
   it('tells a linked person which number will call, when CALL_FROM_NUMBER is set', async () => {
     deps.config = testConfig({ telegramWebhookSecret: SECRET, callFromNumber: '+1 555 010 0000' });
     app = telegramRoutes(deps);
-    await repo.setLinkToken({ kind: 'person', id: person.id }, 'tok1', new Date('2027-01-01'));
+    await acct.setLinkToken({ kind: 'person', id: person.id }, 'tok1', new Date('2027-01-01'));
     await post({ message: { text: '/start tok1', chat: { id: 999, type: 'private' } } });
     expect(tg.sent[0]!.text).toBe(linkedPersonText('+1 555 010 0000'));
     expect(tg.sent[0]!.text).toContain('+1 555 010 0000');
@@ -82,18 +84,18 @@ describe('linking', () => {
   it('alert contacts never get the call number (they are never called)', async () => {
     deps.config = testConfig({ telegramWebhookSecret: SECRET, callFromNumber: '+1 555 010 0000' });
     app = telegramRoutes(deps);
-    const a = await repo.createAlertContact({ name: 'Helper' });
-    await repo.setLinkToken({ kind: 'alert_contact', id: a.id }, 'tok2', new Date('2027-01-01'));
+    const a = await acct.createAlertContact({ name: 'Helper' });
+    await acct.setLinkToken({ kind: 'alert_contact', id: a.id }, 'tok2', new Date('2027-01-01'));
     await post({ message: { text: '/start tok2', chat: { id: 777, type: 'private' } } });
     expect(tg.sent[0]!.text).toBe(LINKED_ALERT);
   });
 
   it('links an alert contact', async () => {
-    const a = await repo.createAlertContact({ name: 'Mehmet' });
-    await repo.setLinkToken({ kind: 'alert_contact', id: a.id }, 'tok2', new Date('2027-01-01'));
+    const a = await acct.createAlertContact({ name: 'Mehmet' });
+    await acct.setLinkToken({ kind: 'alert_contact', id: a.id }, 'tok2', new Date('2027-01-01'));
     await post({ message: { text: '/start tok2', chat: { id: 777, type: 'private' } } });
     expect(tg.sent[0]!.text).toBe(LINKED_ALERT);
-    expect((await repo.listAlertContacts())[0]!.telegramChatId).toBe(777);
+    expect((await acct.listAlertContacts())[0]!.telegramChatId).toBe(777);
   });
 
   it('bad or reused code gets LINK_INVALID', async () => {
@@ -102,7 +104,7 @@ describe('linking', () => {
   });
 
   it('ignores other messages, bare /start and group chats', async () => {
-    await repo.setLinkToken({ kind: 'person', id: person.id }, 'tok1', new Date('2027-01-01'));
+    await acct.setLinkToken({ kind: 'person', id: person.id }, 'tok1', new Date('2027-01-01'));
     await post({ message: { text: 'hello', chat: { id: 1, type: 'private' } } });
     await post({ message: { text: '/start', chat: { id: 1, type: 'private' } } });
     await post({ message: { text: '/start tok1', chat: { id: 1, type: 'group' } } });
@@ -166,7 +168,7 @@ describe('callback guards', () => {
   });
 
   it('unknown reminder, bad data, or call reminder: silent answer', async () => {
-    const call = await repo.createReminder({ personId: person.id, doseIds: [dose.id], channel: 'call', conversationId: 'c1' });
+    const call = await repo.createReminder({ accountId: person.accountId, personId: person.id, doseIds: [dose.id], channel: 'call', conversationId: 'c1' });
     await press('tk:9999');
     await press('garbage');
     await press(`tk:${call.id}`);

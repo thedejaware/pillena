@@ -3,7 +3,7 @@ import { blockEndText } from '../src/domain/messages.js';
 import { nextTakingDay } from '../src/domain/days.js';
 import { sendBlockEndNotices } from '../src/engine/blockNotice.js';
 import { runTick } from '../src/engine/tick.js';
-import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, silentLog, testConfig } from '../src/fakes.js';
+import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, seedAccount, silentLog, testConfig } from '../src/fakes.js';
 import { MemoryRepo } from '../src/repo/memory.js';
 import type { DayRule } from '../src/domain/days.js';
 import type { Deps } from '../src/types.js';
@@ -27,24 +27,26 @@ function setup() {
     log: silentLog,
     now: () => clock,
   };
-  return { repo, telegram, deps, setNow: (local: string) => (clock = dubai(local)) };
+  const acct = seedAccount(repo).then((a) => a.repo);
+  return { repo, acct, telegram, deps, setNow: (local: string) => (clock = dubai(local)) };
 }
 
 type Ctx = ReturnType<typeof setup>;
 
 async function seed(ctx: Ctx, opts: { days?: DayRule; nickname?: string; linked?: boolean; times?: string[]; day?: string } = {}) {
-  const person = await ctx.repo.createPerson({ name: 'Demo', phone: '+971500000001', timezone: 'Asia/Dubai' });
-  if (opts.linked !== false) await ctx.repo.updatePerson(person.id, { telegramChatId: 555 });
-  const medicine = await ctx.repo.createMedicine({ personId: person.id, nickname: opts.nickname ?? 'Revive' });
+  const acct = await ctx.acct;
+  const person = await acct.createPerson({ name: 'Demo', phone: '+971500000001', timezone: 'Asia/Dubai' });
+  if (opts.linked !== false) await acct.updatePerson(person.id, { telegramChatId: 555 });
+  const medicine = await acct.createMedicine({ personId: person.id, nickname: opts.nickname ?? 'Revive' });
   const times = opts.times ?? ['12:00'];
-  const schedule = await ctx.repo.createSchedule({
+  const schedule = await acct.createSchedule({
     medicineId: medicine.id,
     schedule: { kind: 'fixed', times },
     ladder: { telegramCount: 3, stepWaitMinutes: 20, callEnabled: true },
     days: opts.days ?? CYCLE,
   });
   const day = opts.day ?? '2026-12-18';
-  await ctx.repo.insertDoses(times.map((t) => ({ scheduleId: schedule.id, medicineId: medicine.id, personId: person.id, dueAt: dubai(`${day} ${t}`) })));
+  await ctx.repo.insertDoses(times.map((t) => ({ accountId: person.accountId, scheduleId: schedule.id, medicineId: medicine.id, personId: person.id, dueAt: dubai(`${day} ${t}`) })));
   const doses = (await ctx.repo.listDosesBetween(dubai(`${day} 00:00`), dubai(`${day} 23:59`))).filter((d) => d.scheduleId === schedule.id);
   return { person, medicine, schedule, doses };
 }

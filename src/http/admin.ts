@@ -7,8 +7,9 @@ import { validateSchedule } from '../domain/schedule.js';
 import { localTime } from '../domain/messages.js';
 import { DAILY, validateDayRule, type DayRule } from '../domain/days.js';
 import { dosesOnDay } from '../engine/generate.js';
-import type { Deps, LadderConfig, NewDose, Schedule } from '../types.js';
-import { registerSignupRoute } from './signups.js';
+import type { AccountRepo, Deps, LadderConfig, NewDose, Schedule } from '../types.js';
+
+type AdminEnv = { Variables: { repo: AccountRepo } };
 
 export interface AdminHooks {
   onScheduleChanged(scheduleId: string): Promise<void>;
@@ -98,9 +99,9 @@ function checkSchedule(schedule: Schedule | undefined, ladder: LadderConfig | un
   if (errors.length) throw new HttpError(400, errors[0]!, errors);
 }
 
-export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
-  const { repo, config } = deps;
-  const app = new Hono();
+export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
+  const { config } = deps;
+  const app = new Hono<AdminEnv>();
 
   app.onError((err, c) => {
     if (err instanceof HttpError) {
@@ -119,21 +120,22 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
     }),
   );
 
-  // The public sign-up box (waiting list). No login needed.
-  registerSignupRoute(app, deps);
-
-  // Everything below needs the admin.
+  // Everything below needs the admin. TEMPORARY (Task 4 replaces it): the account is the admin's own.
   app.use('*', async (c, next) => {
     const m = /^Bearer (.+)$/i.exec(c.req.header('Authorization') ?? '');
     const user = m ? await deps.auth.verify(m[1]!) : null;
     if (!user) throw new HttpError(401, 'Please sign in.');
     if (user.email.toLowerCase() !== config.adminEmail.toLowerCase()) throw new HttpError(403, 'This account is not allowed.');
+    const owner = await deps.repo.findOwnerByEmail(user.email);
+    if (!owner) throw new HttpError(403, 'This account is not allowed.');
+    c.set('repo', deps.repo.forAccount(owner.account.id));
     await next();
   });
 
   // ----- people -----
-  app.get('/people', async (c) => c.json(await repo.listPeople()));
+  app.get('/people', async (c) => c.json(await c.get('repo').listPeople()));
   app.post('/people', async (c) => {
+    const repo = c.get('repo');
     const input = await body(c, newPerson);
     const person = await repo.createPerson({
       name: input.name,
@@ -143,10 +145,11 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
     return c.json(person, 201);
   });
   app.patch('/people/:id', async (c) => {
+    const repo = c.get('repo');
     const id = c.req.param('id');
     const before = found(await repo.getPerson(id), 'Person');
     const patch = await body(c, personPatch);
-    const updated = await repo.updatePerson(id, patch);
+    const updated = found(await repo.updatePerson(id, patch), 'Person');
     // Pausing or moving to another timezone changes which doses exist.
     if (updated.active !== before.active || updated.timezone !== before.timezone) {
       for (const m of await repo.listMedicines(id)) {
@@ -157,51 +160,56 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
   });
 
   // ----- linking -----
-  const makeLink = async (kind: 'person' | 'alert_contact', id: string) => {
+  const makeLink = async (repo: AccountRepo, kind: 'person' | 'alert_contact', id: string) => {
     const token = randomBytes(16).toString('base64url');
     const expiresAt = new Date(deps.now().getTime() + 24 * 3600_000);
-    await repo.setLinkToken({ kind, id }, token, expiresAt);
+    found((await repo.setLinkToken({ kind, id }, token, expiresAt)) || null, kind === 'person' ? 'Person' : 'Alert contact');
     return { url: `https://t.me/${config.telegramBotUsername}?start=${token}`, expiresAt: expiresAt.toISOString() };
   };
   app.post('/people/:id/link', async (c) => {
+    const repo = c.get('repo');
     const id = c.req.param('id');
     found(await repo.getPerson(id), 'Person');
-    return c.json(await makeLink('person', id));
+    return c.json(await makeLink(repo, 'person', id));
   });
   app.post('/alert-contacts/:id/link', async (c) => {
+    const repo = c.get('repo');
     const id = c.req.param('id');
-    found((await repo.listAlertContacts()).find((a) => a.id === id), 'Alert contact');
-    return c.json(await makeLink('alert_contact', id));
+    found(await repo.getAlertContact(id), 'Alert contact');
+    return c.json(await makeLink(repo, 'alert_contact', id));
   });
 
   // ----- alert contacts -----
-  app.get('/alert-contacts', async (c) => c.json(await repo.listAlertContacts()));
+  app.get('/alert-contacts', async (c) => c.json(await c.get('repo').listAlertContacts()));
   app.post('/alert-contacts', async (c) => {
     const input = await body(c, z.object({ name }));
-    return c.json(await repo.createAlertContact({ name: input.name }), 201);
+    return c.json(await c.get('repo').createAlertContact({ name: input.name }), 201);
   });
   app.delete('/alert-contacts/:id', async (c) => {
-    await repo.deleteAlertContact(c.req.param('id'));
+    await c.get('repo').deleteAlertContact(c.req.param('id'));
     return c.json({ ok: true });
   });
 
   // ----- medicines -----
   app.get('/people/:id/medicines', async (c) => {
+    const repo = c.get('repo');
     const id = c.req.param('id');
     found(await repo.getPerson(id), 'Person');
     return c.json(await repo.listMedicines(id));
   });
   app.post('/people/:id/medicines', async (c) => {
+    const repo = c.get('repo');
     const id = c.req.param('id');
     found(await repo.getPerson(id), 'Person');
     const input = await body(c, newMedicine);
     return c.json(await repo.createMedicine({ personId: id, nickname: input.nickname }), 201);
   });
   app.patch('/medicines/:id', async (c) => {
+    const repo = c.get('repo');
     const id = c.req.param('id');
     const med = found(await repo.getMedicine(id), 'Medicine');
     const input = await body(c, medicinePatch);
-    const updated = await repo.updateMedicine(id, input);
+    const updated = found(await repo.updateMedicine(id, input), 'Medicine');
     if (input.active !== undefined && input.active !== med.active) {
       for (const s of await repo.listSchedules(id)) await hooks.onScheduleChanged(s.id);
     }
@@ -210,11 +218,13 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
 
   // ----- schedules -----
   app.get('/medicines/:id/schedules', async (c) => {
+    const repo = c.get('repo');
     const id = c.req.param('id');
     found(await repo.getMedicine(id), 'Medicine');
     return c.json(await repo.listSchedules(id));
   });
   app.post('/medicines/:id/schedules', async (c) => {
+    const repo = c.get('repo');
     const id = c.req.param('id');
     found(await repo.getMedicine(id), 'Medicine');
     const input = await body(c, newSchedule, true);
@@ -225,13 +235,14 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
     return c.json(row, 201);
   });
   app.patch('/schedules/:id', async (c) => {
+    const repo = c.get('repo');
     const id = c.req.param('id');
     found(await repo.getSchedule(id), 'Schedule');
     const input = await body(c, schedulePatch, true);
     checkSchedule(input.schedule, input.ladder, input.days);
     // blockNoticeFor is kept: it holds a block start date, so a moved block still gets its own heads-up,
     // and saving the same rule again does not send a second one.
-    const row = await repo.updateSchedule(id, input);
+    const row = found(await repo.updateSchedule(id, input), 'Schedule');
     await hooks.onScheduleChanged(id);
     return c.json(row);
   });
@@ -243,14 +254,14 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
    * One local day (default timezone): the saved dose rows, plus what the active schedules will make
    * on that day as "planned" (rows exist only for today and tomorrow). Sorted by time.
    */
-  type Contexts = Awaited<ReturnType<typeof repo.listActiveScheduleContexts>>;
-  type Dose = Awaited<ReturnType<typeof repo.listDosesBetween>>[number];
+  type Contexts = Awaited<ReturnType<AccountRepo['listActiveScheduleContexts']>>;
+  type Dose = Awaited<ReturnType<AccountRepo['listDosesBetween']>>[number];
 
   /** Lookups shared by all days of one request, so a month does not ask the database again for each day. */
-  function newLookups() {
-    const people = new Map<string, Awaited<ReturnType<typeof repo.getPerson>>>();
-    const meds = new Map<string, Awaited<ReturnType<typeof repo.getMedicine>>>();
-    const schedules = new Map<string, Awaited<ReturnType<typeof repo.getSchedule>>>();
+  function newLookups(repo: AccountRepo) {
+    const people = new Map<string, Awaited<ReturnType<AccountRepo['getPerson']>>>();
+    const meds = new Map<string, Awaited<ReturnType<AccountRepo['getMedicine']>>>();
+    const schedules = new Map<string, Awaited<ReturnType<AccountRepo['getSchedule']>>>();
     const cached = async <T>(m: Map<string, T>, key: string, load: () => Promise<T>) => {
       if (!m.has(key)) m.set(key, await load());
       return m.get(key)!;
@@ -320,6 +331,7 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
   }
 
   app.get('/doses', async (c) => {
+    const repo = c.get('repo');
     const tz = config.defaultTimezone;
     const raw = c.req.query('date');
     if (raw !== undefined && !dateQuery.safeParse(raw).success) throw new HttpError(400, 'Date must look like 2026-12-04.');
@@ -327,11 +339,12 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
     if (!day.isValid) throw new HttpError(400, 'Date must look like 2026-12-04.');
     const from = day.startOf('day');
     const doses = await repo.listDosesBetween(from.toJSDate(), from.plus({ days: 1 }).toJSDate());
-    return c.json(await dayItems(from, doses, await repo.listActiveScheduleContexts(), newLookups()));
+    return c.json(await dayItems(from, doses, await repo.listActiveScheduleContexts(), newLookups(repo)));
   });
 
   /** A whole month for the calendar: each day with its doses (real or planned), only what the grid needs. */
   app.get('/calendar', async (c) => {
+    const repo = c.get('repo');
     const tz = config.defaultTimezone;
     const raw = c.req.query('month') ?? '';
     const month = /^\d{4}-\d{2}$/.test(raw) ? DateTime.fromISO(`${raw}-01`, { zone: tz }) : null;
@@ -339,7 +352,7 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
     const contexts = await repo.listActiveScheduleContexts();
     const first = month.startOf('month');
     const all = await repo.listDosesBetween(first.toJSDate(), first.plus({ months: 1 }).toJSDate());
-    const look = newLookups();
+    const look = newLookups(repo);
     const days = [];
     for (let d = first; d.month === first.month; d = d.plus({ days: 1 })) {
       const start = d.toJSDate();
@@ -353,8 +366,9 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
     return c.json({ days });
   });
   app.get('/doses/:id/events', async (c) => {
+    const repo = c.get('repo');
     const id = c.req.param('id');
-    found((await repo.getDoses([id]))[0], 'Dose');
+    found(await repo.getDose(id), 'Dose');
     const events = await repo.listEvents(id);
     return c.json(events.map((e) => ({ id: e.id, type: e.type, payload: e.payload, createdAt: e.createdAt.toISOString() })));
   });
@@ -362,14 +376,14 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono {
   // ----- usage -----
   app.get('/usage', async (c) => {
     const start = DateTime.fromJSDate(deps.now(), { zone: config.defaultTimezone }).startOf('month').toJSDate();
-    const seconds = await repo.callSecondsSince(start);
+    const seconds = await c.get('repo').callSecondsSince(start);
     return c.json({ callMinutesUsed: Math.round((seconds / 60) * 10) / 10, callMinutesLimit: config.callMinutesPerMonth });
   });
 
   // ----- tests -----
   app.post('/test/telegram', async (c) => {
     let sent = 0;
-    for (const a of await repo.listAlertContacts()) {
+    for (const a of await c.get('repo').listAlertContacts()) {
       if (a.telegramChatId === null) continue;
       try {
         await deps.telegram.sendMessage(a.telegramChatId, 'Pillena test ✅ Telegram works.');

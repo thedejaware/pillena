@@ -5,6 +5,7 @@
  */
 import { createClient } from '@supabase/supabase-js';
 import { SupabaseRepo } from '../src/repo/supabase.js';
+import type { Repo } from '../src/types.js';
 import { runRepoContract } from './repo-contract.js';
 
 const url = process.env.SUPABASE_TEST_URL;
@@ -15,7 +16,8 @@ runRepoContract(
   async () => {
     const db = createClient(url!, key!, { auth: { persistSession: false } });
     return {
-      repo: new SupabaseRepo(db),
+      // TEMPORARY (Task 1): Task 2 makes SupabaseRepo a real Repo, then this cast goes.
+      repo: new SupabaseRepo(db) as unknown as Repo,
       async cleanup() {
         // people cascade to medicines, schedules, doses, reminders, events.
         for (const table of ['people', 'alert_contacts']) {

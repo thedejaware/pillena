@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateDoses, regenerateSchedule } from '../src/engine/generate.js';
-import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, testConfig } from '../src/fakes.js';
+import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, seedAccount, testConfig } from '../src/fakes.js';
 import { MemoryRepo } from '../src/repo/memory.js';
 import type { Deps, Logger } from '../src/types.js';
 
@@ -23,14 +23,15 @@ function setup(nowIso: string) {
 }
 
 async function seed(repo: MemoryRepo, times = ['08:00', '20:00'], timezone = 'Asia/Dubai') {
-  const person = await repo.createPerson({ name: 'Mum', phone: '+971500000000', timezone });
-  const medicine = await repo.createMedicine({ personId: person.id, nickname: 'morning pill' });
-  const schedule = await repo.createSchedule({
+  const acct = (await seedAccount(repo)).repo;
+  const person = await acct.createPerson({ name: 'Mum', phone: '+971500000000', timezone });
+  const medicine = await acct.createMedicine({ personId: person.id, nickname: 'morning pill' });
+  const schedule = await acct.createSchedule({
     medicineId: medicine.id,
     schedule: { kind: 'fixed', times },
     ladder: { telegramCount: 3, stepWaitMinutes: 20, callEnabled: true },
   });
-  return { person, medicine, schedule };
+  return { acct, person, medicine, schedule };
 }
 
 describe('generateDoses with day rules', () => {
@@ -110,21 +111,21 @@ describe('generateDoses', () => {
 
   it('skips inactive schedules, medicines and people', async () => {
     const { repo, deps } = setup('2026-12-05T00:00:00Z');
-    const { person, medicine, schedule } = await seed(repo);
+    const { person, medicine, schedule, acct } = await seed(repo);
     await repo.updateSchedule(schedule.id, { active: false });
     expect(await generateDoses(deps)).toBe(0);
     await repo.updateSchedule(schedule.id, { active: true });
-    await repo.updateMedicine(medicine.id, { active: false });
+    await acct.updateMedicine(medicine.id, { active: false });
     expect(await generateDoses(deps)).toBe(0);
-    await repo.updateMedicine(medicine.id, { active: true });
+    await acct.updateMedicine(medicine.id, { active: true });
     await repo.updatePerson(person.id, { active: false });
     expect(await generateDoses(deps)).toBe(0);
   });
 
   it('skips an invalid schedule with a warning and still handles the others', async () => {
     const { repo, deps, warnings } = setup('2026-12-05T00:00:00Z');
-    const { medicine } = await seed(repo, ['08:00']);
-    await repo.createSchedule({
+    const { medicine, acct } = await seed(repo, ['08:00']);
+    await acct.createSchedule({
       medicineId: medicine.id,
       schedule: { kind: 'fixed', times: ['25:99'] },
       ladder: { telegramCount: 3, stepWaitMinutes: 20, callEnabled: true },

@@ -43,15 +43,14 @@ export async function confirmDoses(doseIds: string[], via: ConfirmChannel, deps:
 
 async function alertLate(late: Dose[], deps: Deps): Promise<void> {
   const { repo, telegram, log } = deps;
-  const contacts = (await repo.listAlertContacts()).filter((c) => c.telegramChatId !== null);
-  if (contacts.length === 0) return;
-
   const byPerson = new Map<string, Dose[]>();
   for (const d of late) byPerson.set(d.personId, [...(byPerson.get(d.personId) ?? []), d]);
 
   for (const [personId, group] of byPerson) {
     const person = await repo.getPerson(personId);
     if (!person) continue;
+    const contacts = (await repo.listAlertContacts(person.accountId)).filter((c) => c.telegramChatId !== null);
+    if (contacts.length === 0) continue;
     const nicknames: string[] = [];
     for (const d of group) {
       const m = await repo.getMedicine(d.medicineId);
@@ -62,7 +61,7 @@ async function alertLate(late: Dose[], deps: Deps): Promise<void> {
     for (const c of contacts) {
       try {
         await telegram.sendMessage(c.telegramChatId!, text);
-        await repo.addEvent({ doseId: group[0]!.id, type: 'alert_sent', payload: { kind: 'late_taken', contactId: c.id } });
+        await repo.addEvent({ accountId: person.accountId, doseId: group[0]!.id, type: 'alert_sent', payload: { kind: 'late_taken', contactId: c.id } });
       } catch (e) {
         log.error('late alert send failed', { contactId: c.id, error: errText(e) });
       }

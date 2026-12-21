@@ -40,11 +40,15 @@ function pick(patch: object, map: Record<string, string>, conv: Record<string, (
 export function personFromRow(r: Row): Person {
   return {
     id: r.id,
+    accountId: r.account_id,
     name: r.name,
     phone: r.phone,
     telegramChatId: r.telegram_chat_id == null ? null : Number(r.telegram_chat_id),
     timezone: r.timezone,
     active: r.active,
+    callConsent: r.call_consent,
+    callConsentAt: dateOrNull(r.call_consent_at),
+    callConsentAskedAt: dateOrNull(r.call_consent_asked_at),
   };
 }
 export function personPatchToRow(p: PersonPatch): Row {
@@ -59,13 +63,14 @@ export function personPatchToRow(p: PersonPatch): Row {
 
 // ---------- alert contacts ----------
 export function alertContactFromRow(r: Row): AlertContact {
-  return { id: r.id, name: r.name, telegramChatId: r.telegram_chat_id == null ? null : Number(r.telegram_chat_id) };
+  return { id: r.id, accountId: r.account_id, name: r.name, telegramChatId: r.telegram_chat_id == null ? null : Number(r.telegram_chat_id) };
 }
 
 // ---------- medicines ----------
 export function medicineFromRow(r: Row): Medicine {
   return {
     id: r.id,
+    accountId: r.account_id,
     personId: r.person_id,
     nickname: r.nickname,
     active: r.active,
@@ -88,6 +93,7 @@ export function scheduleFromRow(r: Row): ScheduleRow {
         };
   return {
     id: r.id,
+    accountId: r.account_id,
     medicineId: r.medicine_id,
     schedule,
     ladder: {
@@ -155,6 +161,7 @@ export function schedulePatchToRow(p: SchedulePatch): Row {
 export function doseFromRow(r: Row): Dose {
   return {
     id: r.id,
+    accountId: r.account_id,
     scheduleId: r.schedule_id,
     medicineId: r.medicine_id,
     personId: r.person_id,
@@ -188,6 +195,7 @@ export function dosePatchToRow(p: DosePatch): Row {
 export function reminderFromRow(r: Row): Reminder {
   return {
     id: Number(r.id),
+    accountId: r.account_id,
     personId: r.person_id,
     doseIds: r.dose_ids,
     channel: r.channel,
@@ -211,6 +219,7 @@ export function reminderPatchToRow(p: ReminderPatch): Row {
 export function eventFromRow(r: Row): EventRow {
   return {
     id: Number(r.id),
+    accountId: r.account_id,
     doseId: r.dose_id ?? null,
     type: r.type,
     payload: r.payload ?? null,

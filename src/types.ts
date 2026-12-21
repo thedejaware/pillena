@@ -10,8 +10,55 @@ export type { Schedule, LadderConfig, ConfirmChannel, MissedReason };
 
 // ---------- Entities ----------
 
+// ---------- Accounts and plans ----------
+
+export type PlanId = string; // 'free' | 'calls_5' | 'calls_10' | 'super_admin' today; rows live in the plans table
+
+export interface Plan {
+  id: PlanId;
+  name: string;
+  callsEnabled: boolean;
+  callMinutesPerMonth: number;
+  maxPeople: number;
+  priceCents: number;
+  currency: string;
+  isPublic: boolean;
+}
+
+/** callMinutesPerMonth and maxPeople are read from the account's plan (callMinutesPerMonth = 0 when the plan has calls off). */
+export interface Account {
+  id: string;
+  name: string;
+  timezone: string;
+  plan: Plan;
+  callMinutesPerMonth: number;
+  maxPeople: number;
+  createdAt: Date;
+}
+
+export interface Carer {
+  id: string;
+  accountId: string;
+  authUserId: string;
+  email: string;
+  role: 'owner' | 'member';
+}
+
+export type CallConsent = 'none' | 'asked' | 'yes' | 'no';
+
+export interface NewAccount {
+  authUserId: string;
+  email: string;
+  name: string;
+  timezone: string;
+  planId: PlanId;
+}
+
+// ---------- Entities ----------
+
 export interface Person {
   id: string;
+  accountId: string;
   name: string;
   /** E.164, e.g. +9715xxxxxxxx */
   phone: string;
@@ -19,10 +66,14 @@ export interface Person {
   /** IANA zone, e.g. Asia/Dubai */
   timezone: string;
   active: boolean;
+  callConsent: CallConsent;
+  callConsentAt: Date | null;
+  callConsentAskedAt: Date | null;
 }
 
 export interface Medicine {
   id: string;
+  accountId: string;
   personId: string;
   /** "morning pill". Never the real drug name (Telegram is not end-to-end encrypted). */
   nickname: string;
@@ -31,6 +82,7 @@ export interface Medicine {
 
 export interface ScheduleRow {
   id: string;
+  accountId: string;
   medicineId: string;
   schedule: Schedule;
   ladder: LadderConfig;
@@ -45,6 +97,7 @@ export type DoseStatus = 'pending' | 'taken' | 'missed';
 
 export interface Dose {
   id: string;
+  accountId: string;
   scheduleId: string;
   medicineId: string;
   personId: string;
@@ -61,6 +114,7 @@ export interface Dose {
 
 export interface AlertContact {
   id: string;
+  accountId: string;
   name: string;
   telegramChatId: number | null;
 }
@@ -68,6 +122,7 @@ export interface AlertContact {
 /** One Telegram message or one phone call that covers one or more doses. */
 export interface Reminder {
   id: number;
+  accountId: string;
   personId: string;
   doseIds: string[];
   channel: 'telegram' | 'call';
@@ -92,10 +147,14 @@ export type EventType =
   | 'alert_sent'
   | 'block_notice'
   | 'block_end_notice'
+  | 'test_call'
+  | 'consent_asked'
+  | 'consent_answer'
   | 'error';
 
 export interface EventRow {
   id: number;
+  accountId: string;
   doseId: string | null;
   type: EventType;
   payload: unknown;
@@ -106,22 +165,23 @@ export interface EventRow {
 
 export type NewPerson = Pick<Person, 'name' | 'phone'> &
   Partial<Pick<Person, 'timezone' | 'active'>>;
-export type PersonPatch = Partial<Omit<Person, 'id'>>;
+export type PersonPatch = Partial<Omit<Person, 'id' | 'accountId'>>;
 
 export type NewMedicine = Pick<Medicine, 'personId' | 'nickname'> & Partial<Pick<Medicine, 'active'>>;
-export type MedicinePatch = Partial<Omit<Medicine, 'id' | 'personId'>>;
+export type MedicinePatch = Partial<Omit<Medicine, 'id' | 'accountId' | 'personId'>>;
 
 export type NewSchedule = Pick<ScheduleRow, 'medicineId' | 'schedule' | 'ladder'> & Partial<Pick<ScheduleRow, 'days' | 'active'>>;
 export type SchedulePatch = Partial<Pick<ScheduleRow, 'schedule' | 'ladder' | 'days' | 'blockNoticeFor' | 'active'>>;
 
-export type NewDose = Pick<Dose, 'scheduleId' | 'medicineId' | 'personId' | 'dueAt'>;
-export type DosePatch = Partial<Omit<Dose, 'id' | 'scheduleId' | 'medicineId' | 'personId' | 'dueAt'>>;
+/** The engine copies accountId from the schedule context's person. */
+export type NewDose = Pick<Dose, 'accountId' | 'scheduleId' | 'medicineId' | 'personId' | 'dueAt'>;
+export type DosePatch = Partial<Omit<Dose, 'id' | 'accountId' | 'scheduleId' | 'medicineId' | 'personId' | 'dueAt'>>;
 
-export type NewReminder = Pick<Reminder, 'personId' | 'doseIds' | 'channel'> &
+export type NewReminder = Pick<Reminder, 'accountId' | 'personId' | 'doseIds' | 'channel'> &
   Partial<Pick<Reminder, 'telegramChatId' | 'telegramMessageId' | 'conversationId'>>;
 export type ReminderPatch = Partial<Pick<Reminder, 'telegramChatId' | 'telegramMessageId' | 'conversationId' | 'callSeconds'>>;
 
-export type LinkTarget = { kind: 'person' | 'alert_contact'; id: string; name: string };
+export type LinkTarget = { kind: 'person' | 'alert_contact'; id: string; name: string; accountId: string };
 
 export interface ScheduleContext {
   schedule: ScheduleRow;
@@ -131,49 +191,72 @@ export interface ScheduleContext {
 
 // ---------- Ports ----------
 
-/** All storage. Implemented by repo/memory.ts (tests, dev mode) and repo/supabase.ts (production). */
-/** One email from the public sign-up box. */
-export interface Signup {
-  email: string;
-  createdAt: Date;
-}
-
-export interface Repo {
-  // people
+/**
+ * Storage locked to one account. The only repo admin routes ever see.
+ * A row of another account is "not found": reads return null / [], updates return null,
+ * deletes and link-token changes return false, creates under a foreign parent throw.
+ */
+export interface AccountRepo {
+  readonly accountId: string;
+  getAccount(): Promise<Account>;
   listPeople(): Promise<Person[]>;
   getPerson(id: string): Promise<Person | null>;
   createPerson(input: NewPerson): Promise<Person>;
-  updatePerson(id: string, patch: PersonPatch): Promise<Person>;
-  findPersonByChatId(chatId: number): Promise<Person | null>;
-
-  // alert contacts (people who get "missed" alerts, e.g. Mehmet)
+  updatePerson(id: string, patch: PersonPatch): Promise<Person | null>;
+  countPeople(): Promise<number>;
   listAlertContacts(): Promise<AlertContact[]>;
+  getAlertContact(id: string): Promise<AlertContact | null>;
   createAlertContact(input: { name: string }): Promise<AlertContact>;
-  deleteAlertContact(id: string): Promise<void>;
-
-  // sign-ups: the public waiting list on pillena.com (email only, no account yet)
-  /** Saves a lowercased email. true if it is new, false if it was already on the list. */
-  addSignup(email: string, at: Date): Promise<boolean>;
-  listSignups(): Promise<Signup[]>;
-
-  // Telegram linking with one-time codes (t.me/<bot>?start=<token>)
-  setLinkToken(target: { kind: 'person' | 'alert_contact'; id: string }, token: string, expiresAt: Date): Promise<void>;
-  /** Saves chatId on the target and clears the token. null if unknown or expired. Single use. */
-  consumeLinkToken(token: string, chatId: number, now: Date): Promise<LinkTarget | null>;
-
-  // medicines
+  deleteAlertContact(id: string): Promise<boolean>;
+  setLinkToken(target: { kind: 'person' | 'alert_contact'; id: string }, token: string, expiresAt: Date): Promise<boolean>;
   listMedicines(personId: string): Promise<Medicine[]>;
   getMedicine(id: string): Promise<Medicine | null>;
   createMedicine(input: NewMedicine): Promise<Medicine>;
-  updateMedicine(id: string, patch: MedicinePatch): Promise<Medicine>;
-
-  // schedules
+  updateMedicine(id: string, patch: MedicinePatch): Promise<Medicine | null>;
   listSchedules(medicineId: string): Promise<ScheduleRow[]>;
   getSchedule(id: string): Promise<ScheduleRow | null>;
   createSchedule(input: NewSchedule): Promise<ScheduleRow>;
+  updateSchedule(id: string, patch: SchedulePatch): Promise<ScheduleRow | null>;
+  listActiveScheduleContexts(): Promise<ScheduleContext[]>;
+  listDosesBetween(from: Date, to: Date): Promise<Dose[]>;
+  getDose(id: string): Promise<Dose | null>;
+  listEvents(doseId: string): Promise<EventRow[]>;
+  addEvent(e: { doseId?: string | null; type: EventType; payload?: unknown }): Promise<void>;
+  countEventsSince(type: EventType, since: Date): Promise<number>;
+  callSecondsSince(since: Date): Promise<number>;
+}
+
+/** System view: engine and webhooks, across accounts. Implemented by repo/memory.ts (tests, dev mode) and repo/supabase.ts (production). */
+export interface Repo {
+  forAccount(accountId: string): AccountRepo;
+
+  // accounts
+  /** Creates the account and its owner carer. If the login already has one, returns it with created: false. */
+  createAccountWithOwner(input: NewAccount): Promise<{ account: Account; carer: Carer; created: boolean }>;
+  findCarerByAuthUserId(authUserId: string): Promise<Carer | null>;
+  findOwnerByEmail(email: string): Promise<{ account: Account; carer: Carer } | null>;
+  getAccount(id: string): Promise<Account | null>;
+  /** Sets the plan (used by tests and later by payments; Phase 1 has no route for it). Throws on an unknown plan id. */
+  setAccountPlan(accountId: string, planId: PlanId): Promise<Account>;
+
+  // people, medicines, schedules (by id, across accounts)
+  getPerson(id: string): Promise<Person | null>;
+  updatePerson(id: string, patch: PersonPatch): Promise<Person>;
+  getMedicine(id: string): Promise<Medicine | null>;
+  getSchedule(id: string): Promise<ScheduleRow | null>;
   updateSchedule(id: string, patch: SchedulePatch): Promise<ScheduleRow>;
   /** Active schedules whose medicine and person are active too. */
   listActiveScheduleContexts(): Promise<ScheduleContext[]>;
+
+  // alert contacts (people who get "missed" alerts, e.g. Mehmet)
+  listAlertContacts(accountId: string): Promise<AlertContact[]>;
+
+  // Telegram linking with one-time codes (t.me/<bot>?start=<token>)
+  /**
+   * Saves chatId on the target and clears the token. null if unknown or expired. Single use.
+   * Throws when the chat is already linked to another person (or alert contact) of the same account.
+   */
+  consumeLinkToken(token: string, chatId: number, now: Date): Promise<LinkTarget | null>;
 
   // doses
   /** Inserts, silently skipping (scheduleId, dueAt) pairs that already exist. Returns how many were new. */
@@ -192,11 +275,11 @@ export interface Repo {
   updateReminder(id: number, patch: ReminderPatch): Promise<Reminder>;
   getReminder(id: number): Promise<Reminder | null>;
   findReminderByConversationId(conversationId: string): Promise<Reminder | null>;
-  /** Sum of callSeconds for call reminders created at or after `since`. */
-  callSecondsSince(since: Date): Promise<number>;
+  /** Sum of callSeconds for call reminders of one account created at or after `since`. */
+  callSecondsSince(accountId: string, since: Date): Promise<number>;
 
   // log
-  addEvent(e: { doseId?: string | null; type: EventType; payload?: unknown }): Promise<void>;
+  addEvent(e: { accountId: string; doseId?: string | null; type: EventType; payload?: unknown }): Promise<void>;
   listEvents(doseId: string): Promise<EventRow[]>;
 }
 

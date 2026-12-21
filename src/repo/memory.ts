@@ -1,14 +1,20 @@
 /** In-memory Repo for tests and dev mode. Same behaviour as the Supabase repo. */
 import { randomUUID } from 'node:crypto';
 import { DAILY } from '../domain/days.js';
+import { SEED_PLANS } from '../plans.js';
 import type {
+  Account,
+  AccountRepo,
   AlertContact,
+  Carer,
   Dose,
   DosePatch,
   EventRow,
+  EventType,
   LinkTarget,
   Medicine,
   MedicinePatch,
+  NewAccount,
   NewDose,
   NewMedicine,
   NewPerson,
@@ -16,19 +22,28 @@ import type {
   NewSchedule,
   Person,
   PersonPatch,
+  Plan,
+  PlanId,
   Reminder,
   ReminderPatch,
   Repo,
   ScheduleContext,
   SchedulePatch,
   ScheduleRow,
-  Signup,
 } from '../types.js';
 
 interface LinkToken {
   kind: 'person' | 'alert_contact';
   id: string;
   expiresAt: Date;
+}
+
+interface AccountData {
+  id: string;
+  name: string;
+  timezone: string;
+  planId: PlanId;
+  createdAt: Date;
 }
 
 const clone = <T>(v: T): T => structuredClone(v);
@@ -39,6 +54,9 @@ function must<T>(v: T | undefined, what: string): T {
 }
 
 export class MemoryRepo implements Repo {
+  plans = new Map<PlanId, Plan>(SEED_PLANS.map((p) => [p.id, clone(p)]));
+  accounts = new Map<string, AccountData>();
+  carers = new Map<string, Carer>();
   people = new Map<string, Person>();
   alertContacts = new Map<string, AlertContact>();
   medicines = new Map<string, Medicine>();
@@ -50,69 +68,74 @@ export class MemoryRepo implements Repo {
   private nextReminderId = 1;
   private nextEventId = 1;
 
-  /** Used for Reminder.createdAt. Tests can replace it. */
+  /** Used for Reminder.createdAt and EventRow.createdAt. Tests can replace it. */
   now: () => Date = () => new Date();
 
-  // ----- people -----
-  async listPeople() {
-    return [...this.people.values()].map(clone).sort((a, b) => a.name.localeCompare(b.name));
+  forAccount(accountId: string): AccountRepo {
+    return new MemoryAccountRepo(this, accountId);
   }
+
+  // ----- accounts -----
+  private toAccount(a: AccountData): Account {
+    const plan = clone(must(this.plans.get(a.planId), 'plan'));
+    return {
+      id: a.id,
+      name: a.name,
+      timezone: a.timezone,
+      plan,
+      callMinutesPerMonth: plan.callsEnabled ? plan.callMinutesPerMonth : 0,
+      maxPeople: plan.maxPeople,
+      createdAt: new Date(a.createdAt),
+    };
+  }
+
+  async createAccountWithOwner(input: NewAccount) {
+    const existing = [...this.carers.values()].find((c) => c.authUserId === input.authUserId);
+    if (existing) return { account: this.toAccount(must(this.accounts.get(existing.accountId), 'account')), carer: clone(existing), created: false };
+    must(this.plans.get(input.planId), 'plan');
+    const a: AccountData = { id: randomUUID(), name: input.name, timezone: input.timezone, planId: input.planId, createdAt: this.now() };
+    this.accounts.set(a.id, a);
+    const carer: Carer = { id: randomUUID(), accountId: a.id, authUserId: input.authUserId, email: input.email, role: 'owner' };
+    this.carers.set(carer.id, carer);
+    return { account: this.toAccount(a), carer: clone(carer), created: true };
+  }
+  async findCarerByAuthUserId(authUserId: string) {
+    const c = [...this.carers.values()].find((x) => x.authUserId === authUserId);
+    return c ? clone(c) : null;
+  }
+  async findOwnerByEmail(email: string) {
+    const c = [...this.carers.values()].find((x) => x.role === 'owner' && x.email.toLowerCase() === email.toLowerCase());
+    const a = c ? this.accounts.get(c.accountId) : undefined;
+    return c && a ? { account: this.toAccount(a), carer: clone(c) } : null;
+  }
+  async getAccount(id: string) {
+    const a = this.accounts.get(id);
+    return a ? this.toAccount(a) : null;
+  }
+  async setAccountPlan(accountId: string, planId: PlanId) {
+    const a = must(this.accounts.get(accountId), 'account');
+    must(this.plans.get(planId), 'plan');
+    a.planId = planId;
+    return this.toAccount(a);
+  }
+
+  // ----- people -----
   async getPerson(id: string) {
     const p = this.people.get(id);
     return p ? clone(p) : null;
-  }
-  async createPerson(input: NewPerson) {
-    const p: Person = {
-      id: randomUUID(),
-      name: input.name,
-      phone: input.phone,
-      telegramChatId: null,
-      timezone: input.timezone ?? 'Asia/Dubai',
-      active: input.active ?? true,
-    };
-    this.people.set(p.id, p);
-    return clone(p);
   }
   async updatePerson(id: string, patch: PersonPatch) {
     const p = { ...must(this.people.get(id), 'person'), ...patch, id };
     this.people.set(id, p);
     return clone(p);
   }
-  async findPersonByChatId(chatId: number) {
-    const p = [...this.people.values()].find((x) => x.telegramChatId === chatId);
-    return p ? clone(p) : null;
-  }
 
   // ----- alert contacts -----
-  async listAlertContacts() {
-    return [...this.alertContacts.values()].map(clone);
-  }
-  async createAlertContact(input: { name: string }) {
-    const a: AlertContact = { id: randomUUID(), name: input.name, telegramChatId: null };
-    this.alertContacts.set(a.id, a);
-    return clone(a);
-  }
-  async deleteAlertContact(id: string) {
-    this.alertContacts.delete(id);
-  }
-
-  // ----- sign-ups -----
-  private signups = new Map<string, Signup>();
-  async addSignup(email: string, at: Date) {
-    const key = email.toLowerCase();
-    if (this.signups.has(key)) return false;
-    this.signups.set(key, { email: key, createdAt: new Date(at) });
-    return true;
-  }
-  async listSignups() {
-    return [...this.signups.values()].map((s) => ({ ...s, createdAt: new Date(s.createdAt) }));
+  async listAlertContacts(accountId: string) {
+    return [...this.alertContacts.values()].filter((a) => a.accountId === accountId).map(clone);
   }
 
   // ----- linking -----
-  async setLinkToken(target: { kind: 'person' | 'alert_contact'; id: string }, token: string, expiresAt: Date) {
-    for (const [t, v] of this.linkTokens) if (v.kind === target.kind && v.id === target.id) this.linkTokens.delete(t);
-    this.linkTokens.set(token, { ...target, expiresAt });
-  }
   async consumeLinkToken(token: string, chatId: number, now: Date): Promise<LinkTarget | null> {
     const t = this.linkTokens.get(token);
     if (!t) return null;
@@ -121,59 +144,31 @@ export class MemoryRepo implements Repo {
     if (t.kind === 'person') {
       const p = this.people.get(t.id);
       if (!p) return null;
+      if ([...this.people.values()].some((x) => x.id !== p.id && x.accountId === p.accountId && x.telegramChatId === chatId)) {
+        throw new Error('chat already linked in this account');
+      }
       p.telegramChatId = chatId;
-      return { kind: 'person', id: p.id, name: p.name };
+      return { kind: 'person', id: p.id, name: p.name, accountId: p.accountId };
     }
     const a = this.alertContacts.get(t.id);
     if (!a) return null;
+    if ([...this.alertContacts.values()].some((x) => x.id !== a.id && x.accountId === a.accountId && x.telegramChatId === chatId)) {
+      throw new Error('chat already linked in this account');
+    }
     a.telegramChatId = chatId;
-    return { kind: 'alert_contact', id: a.id, name: a.name };
+    return { kind: 'alert_contact', id: a.id, name: a.name, accountId: a.accountId };
   }
 
   // ----- medicines -----
-  async listMedicines(personId: string) {
-    return [...this.medicines.values()].filter((m) => m.personId === personId).map(clone);
-  }
   async getMedicine(id: string) {
     const m = this.medicines.get(id);
     return m ? clone(m) : null;
   }
-  async createMedicine(input: NewMedicine) {
-    const m: Medicine = {
-      id: randomUUID(),
-      personId: input.personId,
-      nickname: input.nickname,
-      active: input.active ?? true,
-    };
-    this.medicines.set(m.id, m);
-    return clone(m);
-  }
-  async updateMedicine(id: string, patch: MedicinePatch) {
-    const m = { ...must(this.medicines.get(id), 'medicine'), ...patch, id };
-    this.medicines.set(id, m);
-    return clone(m);
-  }
 
   // ----- schedules -----
-  async listSchedules(medicineId: string) {
-    return [...this.schedules.values()].filter((s) => s.medicineId === medicineId).map(clone);
-  }
   async getSchedule(id: string) {
     const s = this.schedules.get(id);
     return s ? clone(s) : null;
-  }
-  async createSchedule(input: NewSchedule) {
-    const s: ScheduleRow = {
-      id: randomUUID(),
-      medicineId: input.medicineId,
-      schedule: clone(input.schedule),
-      ladder: clone(input.ladder),
-      days: clone(input.days ?? DAILY),
-      blockNoticeFor: null,
-      active: input.active ?? true,
-    };
-    this.schedules.set(s.id, s);
-    return clone(s);
   }
   async updateSchedule(id: string, patch: SchedulePatch) {
     const s = { ...must(this.schedules.get(id), 'schedule'), ...clone(patch), id };
@@ -203,6 +198,7 @@ export class MemoryRepo implements Repo {
       if (exists) continue;
       const dose: Dose = {
         id: randomUUID(),
+        accountId: d.accountId,
         scheduleId: d.scheduleId,
         medicineId: d.medicineId,
         personId: d.personId,
@@ -255,6 +251,7 @@ export class MemoryRepo implements Repo {
   async createReminder(input: NewReminder) {
     const r: Reminder = {
       id: this.nextReminderId++,
+      accountId: input.accountId,
       personId: input.personId,
       doseIds: [...input.doseIds],
       channel: input.channel,
@@ -280,19 +277,195 @@ export class MemoryRepo implements Repo {
     const r = [...this.reminders.values()].find((x) => x.conversationId === conversationId);
     return r ? clone(r) : null;
   }
-  async callSecondsSince(since: Date) {
+  async callSecondsSince(accountId: string, since: Date) {
     let s = 0;
     for (const r of this.reminders.values()) {
-      if (r.channel === 'call' && r.createdAt >= since) s += r.callSeconds ?? 0;
+      if (r.accountId === accountId && r.channel === 'call' && r.createdAt >= since) s += r.callSeconds ?? 0;
     }
     return s;
   }
 
   // ----- events -----
-  async addEvent(e: { doseId?: string | null; type: EventRow['type']; payload?: unknown }) {
-    this.events.push({ id: this.nextEventId++, doseId: e.doseId ?? null, type: e.type, payload: e.payload ?? null, createdAt: this.now() });
+  async addEvent(e: { accountId: string; doseId?: string | null; type: EventType; payload?: unknown }) {
+    this.events.push({
+      id: this.nextEventId++,
+      accountId: e.accountId,
+      doseId: e.doseId ?? null,
+      type: e.type,
+      payload: e.payload ?? null,
+      createdAt: this.now(),
+    });
   }
   async listEvents(doseId: string) {
     return this.events.filter((e) => e.doseId === doseId).map(clone);
+  }
+}
+
+/** Every read filters by accountId, every create sets it, every update and delete matches id and accountId. */
+class MemoryAccountRepo implements AccountRepo {
+  constructor(
+    private r: MemoryRepo,
+    readonly accountId: string,
+  ) {}
+
+  private mine<T extends { accountId: string }>(row: T | undefined): T | undefined {
+    return row && row.accountId === this.accountId ? row : undefined;
+  }
+
+  async getAccount(): Promise<Account> {
+    const a = await this.r.getAccount(this.accountId);
+    if (!a) throw new Error('account not found');
+    return a;
+  }
+
+  // ----- people -----
+  async listPeople() {
+    return [...this.r.people.values()]
+      .filter((p) => p.accountId === this.accountId)
+      .map(clone)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+  async getPerson(id: string) {
+    const p = this.mine(this.r.people.get(id));
+    return p ? clone(p) : null;
+  }
+  async createPerson(input: NewPerson) {
+    const p: Person = {
+      id: randomUUID(),
+      accountId: this.accountId,
+      name: input.name,
+      phone: input.phone,
+      telegramChatId: null,
+      timezone: input.timezone ?? 'Asia/Dubai',
+      active: input.active ?? true,
+      callConsent: 'none',
+      callConsentAt: null,
+      callConsentAskedAt: null,
+    };
+    this.r.people.set(p.id, p);
+    return clone(p);
+  }
+  async updatePerson(id: string, patch: PersonPatch) {
+    const old = this.mine(this.r.people.get(id));
+    if (!old) return null;
+    const p = { ...old, ...patch, id, accountId: this.accountId };
+    this.r.people.set(id, p);
+    return clone(p);
+  }
+  async countPeople() {
+    return [...this.r.people.values()].filter((p) => p.accountId === this.accountId).length;
+  }
+
+  // ----- alert contacts -----
+  async listAlertContacts() {
+    return this.r.listAlertContacts(this.accountId);
+  }
+  async getAlertContact(id: string) {
+    const a = this.mine(this.r.alertContacts.get(id));
+    return a ? clone(a) : null;
+  }
+  async createAlertContact(input: { name: string }) {
+    const a: AlertContact = { id: randomUUID(), accountId: this.accountId, name: input.name, telegramChatId: null };
+    this.r.alertContacts.set(a.id, a);
+    return clone(a);
+  }
+  async deleteAlertContact(id: string) {
+    if (!this.mine(this.r.alertContacts.get(id))) return false;
+    this.r.alertContacts.delete(id);
+    return true;
+  }
+
+  // ----- linking -----
+  async setLinkToken(target: { kind: 'person' | 'alert_contact'; id: string }, token: string, expiresAt: Date) {
+    const row = this.mine(target.kind === 'person' ? this.r.people.get(target.id) : this.r.alertContacts.get(target.id));
+    if (!row) return false;
+    for (const [t, v] of this.r.linkTokens) if (v.kind === target.kind && v.id === target.id) this.r.linkTokens.delete(t);
+    this.r.linkTokens.set(token, { ...target, expiresAt });
+    return true;
+  }
+
+  // ----- medicines -----
+  async listMedicines(personId: string) {
+    return [...this.r.medicines.values()].filter((m) => m.accountId === this.accountId && m.personId === personId).map(clone);
+  }
+  async getMedicine(id: string) {
+    const m = this.mine(this.r.medicines.get(id));
+    return m ? clone(m) : null;
+  }
+  async createMedicine(input: NewMedicine) {
+    if (!this.mine(this.r.people.get(input.personId))) throw new Error('parent not in account');
+    const m: Medicine = {
+      id: randomUUID(),
+      accountId: this.accountId,
+      personId: input.personId,
+      nickname: input.nickname,
+      active: input.active ?? true,
+    };
+    this.r.medicines.set(m.id, m);
+    return clone(m);
+  }
+  async updateMedicine(id: string, patch: MedicinePatch) {
+    const old = this.mine(this.r.medicines.get(id));
+    if (!old) return null;
+    const m = { ...old, ...patch, id, accountId: this.accountId };
+    this.r.medicines.set(id, m);
+    return clone(m);
+  }
+
+  // ----- schedules -----
+  async listSchedules(medicineId: string) {
+    return [...this.r.schedules.values()].filter((s) => s.accountId === this.accountId && s.medicineId === medicineId).map(clone);
+  }
+  async getSchedule(id: string) {
+    const s = this.mine(this.r.schedules.get(id));
+    return s ? clone(s) : null;
+  }
+  async createSchedule(input: NewSchedule) {
+    if (!this.mine(this.r.medicines.get(input.medicineId))) throw new Error('parent not in account');
+    const s: ScheduleRow = {
+      id: randomUUID(),
+      accountId: this.accountId,
+      medicineId: input.medicineId,
+      schedule: clone(input.schedule),
+      ladder: clone(input.ladder),
+      days: clone(input.days ?? DAILY),
+      blockNoticeFor: null,
+      active: input.active ?? true,
+    };
+    this.r.schedules.set(s.id, s);
+    return clone(s);
+  }
+  async updateSchedule(id: string, patch: SchedulePatch) {
+    const old = this.mine(this.r.schedules.get(id));
+    if (!old) return null;
+    const s = { ...old, ...clone(patch), id, accountId: this.accountId };
+    this.r.schedules.set(id, s);
+    return clone(s);
+  }
+  async listActiveScheduleContexts() {
+    return (await this.r.listActiveScheduleContexts()).filter((c) => c.schedule.accountId === this.accountId);
+  }
+
+  // ----- doses -----
+  async listDosesBetween(from: Date, to: Date) {
+    return (await this.r.listDosesBetween(from, to)).filter((d) => d.accountId === this.accountId);
+  }
+  async getDose(id: string) {
+    const d = this.mine(this.r.doses.get(id));
+    return d ? clone(d) : null;
+  }
+
+  // ----- events and usage -----
+  async listEvents(doseId: string) {
+    return this.r.events.filter((e) => e.accountId === this.accountId && e.doseId === doseId).map(clone);
+  }
+  async addEvent(e: { doseId?: string | null; type: EventType; payload?: unknown }) {
+    await this.r.addEvent({ accountId: this.accountId, ...e });
+  }
+  async countEventsSince(type: EventType, since: Date) {
+    return this.r.events.filter((e) => e.accountId === this.accountId && e.type === type && e.createdAt >= since).length;
+  }
+  async callSecondsSince(since: Date) {
+    return this.r.callSecondsSince(this.accountId, since);
   }
 }

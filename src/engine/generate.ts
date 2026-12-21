@@ -21,7 +21,7 @@ export function dosesOnDay(ctx: ScheduleContext, day: string, now: Date): NewDos
   if (!isTakingDay(schedule.days, day)) return [];
   return dueTimesForDay(schedule.schedule, day, person.timezone)
     .filter((dueAt) => dueAt >= now)
-    .map((dueAt) => ({ scheduleId: schedule.id, medicineId: medicine.id, personId: person.id, dueAt }));
+    .map((dueAt) => ({ accountId: person.accountId, scheduleId: schedule.id, medicineId: medicine.id, personId: person.id, dueAt }));
 }
 
 async function generateFor(ctx: ScheduleContext, deps: Deps): Promise<number> {

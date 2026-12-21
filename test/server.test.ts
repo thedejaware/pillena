@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/server.js';
 import { MemoryRepo } from '../src/repo/memory.js';
-import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, silentLog, testConfig } from '../src/fakes.js';
+import { FakeAuth, FakeCaller, FakeTelegram, FakeTts, seedAccount, silentLog, testConfig } from '../src/fakes.js';
 import { seedDemo } from '../src/dev-seed.js';
 import type { Deps } from '../src/types.js';
 
@@ -53,7 +53,8 @@ describe('buildApp', () => {
   });
 
   it('mounts the admin API under /api with auth', async () => {
-    const { app } = setup();
+    const { app, deps } = setup();
+    await seedAccount(deps.repo, { email: deps.config.adminEmail });
     expect((await app.request('/api/people')).status).toBe(401);
     const ok = await app.request('/api/people', { headers: { Authorization: 'Bearer dev' } });
     expect(ok.status).toBe(200);
@@ -61,7 +62,9 @@ describe('buildApp', () => {
   });
 
   it('unknown API paths are JSON 404, not the page', async () => {
-    const res = await setup().app.request('/api/nope', { headers: { Authorization: 'Bearer dev' } });
+    const { app, deps } = setup();
+    await seedAccount(deps.repo, { email: deps.config.adminEmail });
+    const res = await app.request('/api/nope', { headers: { Authorization: 'Bearer dev' } });
     expect(res.status).toBe(404);
   });
 
@@ -75,9 +78,10 @@ describe('buildApp', () => {
 
   it('calls the hook when a schedule is created through the API', async () => {
     const { app, deps, changed } = setup();
-    await seedDemo(deps.repo);
-    const [person] = await deps.repo.listPeople();
-    const [med] = await deps.repo.listMedicines(person!.id);
+    await seedDemo(deps.repo, deps.config.adminEmail);
+    const acct = deps.repo.forAccount((await deps.repo.findOwnerByEmail(deps.config.adminEmail))!.account.id);
+    const [person] = await acct.listPeople();
+    const [med] = await acct.listMedicines(person!.id);
     const res = await app.request(`/api/medicines/${med!.id}/schedules`, {
       method: 'POST',
       headers: { Authorization: 'Bearer dev', 'Content-Type': 'application/json' },
@@ -91,12 +95,13 @@ describe('buildApp', () => {
 describe('seedDemo', () => {
   it('creates a linked demo person with 3 medicines and a linked alert contact', async () => {
     const repo = new MemoryRepo();
-    await seedDemo(repo);
-    const [p] = await repo.listPeople();
+    await seedDemo(repo, 'admin@example.com');
+    const acct = repo.forAccount((await repo.findOwnerByEmail('admin@example.com'))!.account.id);
+    const [p] = await acct.listPeople();
     expect(p!.telegramChatId).not.toBeNull();
-    expect(await repo.listMedicines(p!.id)).toHaveLength(3);
-    const [a] = await repo.listAlertContacts();
+    expect(await acct.listMedicines(p!.id)).toHaveLength(3);
+    const [a] = await acct.listAlertContacts();
     expect(a!.telegramChatId).not.toBeNull();
-    expect(await repo.listActiveScheduleContexts()).toHaveLength(3);
+    expect(await acct.listActiveScheduleContexts()).toHaveLength(3);
   });
 });

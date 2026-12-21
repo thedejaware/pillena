@@ -51,6 +51,6 @@ async function handleMessage(msg: NonNullable<TgUpdate['message']>, deps: Deps):
     await deps.telegram.sendMessage(chat.id, LINK_INVALID);
     return;
   }
-  await deps.repo.addEvent({ type: 'tg_linked', payload: { kind: target.kind, id: target.id } });
+  await deps.repo.addEvent({ accountId: target.accountId, type: 'tg_linked', payload: { kind: target.kind, id: target.id } });
   await deps.telegram.sendMessage(chat.id, target.kind === 'person' ? linkedPersonText(deps.config.callFromNumber) : LINKED_ALERT);
 }

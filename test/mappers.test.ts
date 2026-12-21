@@ -20,13 +20,26 @@ describe('mappers', () => {
     expect(
       personFromRow({
         id: 'p1',
+        account_id: 'acc1',
         name: 'Mum',
         phone: '+9715',
         telegram_chat_id: '123456789012',
         timezone: 'Asia/Dubai',
         active: true,
+        call_consent: 'none',
       }),
-    ).toEqual({ id: 'p1', name: 'Mum', phone: '+9715', telegramChatId: 123456789012, timezone: 'Asia/Dubai', active: true });
+    ).toEqual({
+      id: 'p1',
+      accountId: 'acc1',
+      name: 'Mum',
+      phone: '+9715',
+      telegramChatId: 123456789012,
+      timezone: 'Asia/Dubai',
+      active: true,
+      callConsent: 'none',
+      callConsentAt: null,
+      callConsentAskedAt: null,
+    });
     expect(personFromRow({ id: 'p', name: 'x', phone: '1', telegram_chat_id: null, timezone: 'UTC', active: false })).toMatchObject({
       telegramChatId: null,
     });

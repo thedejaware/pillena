@@ -42,7 +42,7 @@ export async function sendBlockNotices(deps: Deps): Promise<number> {
       await repo.updateSchedule(schedule.id, { blockNoticeFor: schedule.blockNoticeFor }).catch(() => {});
       continue;
     }
-    await repo.addEvent({ doseId: null, type: 'block_notice', payload: { scheduleId: schedule.id, date: tomorrow } }).catch(() => {});
+    await repo.addEvent({ accountId: person.accountId, doseId: null, type: 'block_notice', payload: { scheduleId: schedule.id, date: tomorrow } }).catch(() => {});
     log.info('Block start note sent', { scheduleId: schedule.id, medicine: medicine.nickname, date: tomorrow });
     sent++;
   }
@@ -75,14 +75,14 @@ export async function sendBlockEndNotices(deps: Deps): Promise<number> {
       if ((await repo.listEvents(last.id)).some((e) => e.type === 'block_end_notice')) continue;
       const nextStart = nextTakingDay(days, today);
       if (!nextStart) continue;
-      await repo.addEvent({ doseId: last.id, type: 'block_end_notice', payload: { scheduleId: schedule.id, nextStart } });
+      await repo.addEvent({ accountId: person.accountId, doseId: last.id, type: 'block_end_notice', payload: { scheduleId: schedule.id, nextStart } });
       try {
         await telegram.sendMessage(person.telegramChatId, blockEndText(medicine.nickname, nextStart, days.offDays), { html: true });
         log.info('Block end note sent', { scheduleId: schedule.id, medicine: medicine.nickname, nextStart });
         sent++;
       } catch (e) {
         log.error('Block end note failed', { scheduleId: schedule.id, error: errText(e) });
-        await repo.addEvent({ doseId: last.id, type: 'error', payload: { step: 'block_end_notice', message: errText(e) } }).catch(() => {});
+        await repo.addEvent({ accountId: person.accountId, doseId: last.id, type: 'error', payload: { step: 'block_end_notice', message: errText(e) } }).catch(() => {});
       }
     } catch (e) {
       log.error('Block end note skipped', { scheduleId: schedule.id, error: errText(e) });

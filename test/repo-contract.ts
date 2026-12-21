@@ -4,7 +4,8 @@
  * `makeRepo` returns a fresh repo and a cleanup function that removes what the tests created.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { Repo } from '../src/types.js';
+import { seedAccount } from '../src/fakes.js';
+import type { Account, AccountRepo, Repo } from '../src/types.js';
 
 export interface RepoHarness {
   repo: Repo;
@@ -13,137 +14,245 @@ export interface RepoHarness {
 
 const LADDER = { telegramCount: 3, stepWaitMinutes: 20, callEnabled: true };
 const d = (iso: string) => new Date(iso);
+const UNKNOWN = '00000000-0000-4000-8000-000000000000';
 
 export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarness>, opts: { skip?: boolean } = {}) {
   describe.skipIf(opts.skip)(`Repo contract: ${name}`, () => {
     let h: RepoHarness;
     let repo: Repo;
+    let acct: AccountRepo;
+    let account: Account;
     beforeEach(async () => {
       h = await makeRepo();
       repo = h.repo;
+      const s = await seedAccount(repo);
+      acct = s.repo;
+      account = s.account;
     });
     afterEach(async () => {
       await h.cleanup();
     });
 
-    async function seed() {
-      const person = await repo.createPerson({ name: 'Contract Mum', phone: '+971500000001' });
-      const medicine = await repo.createMedicine({ personId: person.id, nickname: 'morning pill' });
-      const schedule = await repo.createSchedule({ medicineId: medicine.id, schedule: { kind: 'fixed', times: ['08:00', '20:30'] }, ladder: LADDER });
+    async function seed(a: AccountRepo = acct) {
+      const person = await a.createPerson({ name: 'Contract Mum', phone: '+971500000001' });
+      const medicine = await a.createMedicine({ personId: person.id, nickname: 'morning pill' });
+      const schedule = await a.createSchedule({ medicineId: medicine.id, schedule: { kind: 'fixed', times: ['08:00', '20:30'] }, ladder: LADDER });
       return { person, medicine, schedule };
     }
     const newDose = (s: Awaited<ReturnType<typeof seed>>, iso: string) => ({
+      accountId: s.person.accountId,
       scheduleId: s.schedule.id,
       medicineId: s.medicine.id,
       personId: s.person.id,
       dueAt: d(iso),
     });
 
+    describe('accounts and plans', () => {
+      it('getAccount returns the plan limits (super_admin for the seeded account)', async () => {
+        expect(await acct.getAccount()).toMatchObject({ id: account.id, callMinutesPerMonth: 15, maxPeople: 5, plan: { id: 'super_admin' } });
+      });
+
+      it('free has calls off, calls_10 gives 60 minutes and 10 people, and setAccountPlan changes both at once', async () => {
+        const free = await seedAccount(repo, { planId: 'free' });
+        expect(free.account).toMatchObject({ callMinutesPerMonth: 0, maxPeople: 5 });
+        const up = await repo.setAccountPlan(free.account.id, 'calls_10');
+        expect(up).toMatchObject({ callMinutesPerMonth: 60, maxPeople: 10, plan: { id: 'calls_10' } });
+        expect(await free.repo.getAccount()).toMatchObject({ callMinutesPerMonth: 60, maxPeople: 10 });
+        expect(await repo.getAccount(free.account.id)).toMatchObject({ callMinutesPerMonth: 60 });
+      });
+
+      it('setAccountPlan rejects an unknown plan', async () => {
+        await expect(repo.setAccountPlan(account.id, 'gold')).rejects.toThrow();
+      });
+
+      it('creating an account twice for one login returns the same account', async () => {
+        const first = await seedAccount(repo, { authUserId: '11111111-1111-4111-8111-111111111111' });
+        const again = await repo.createAccountWithOwner({
+          authUserId: '11111111-1111-4111-8111-111111111111',
+          email: 'other@example.com',
+          name: 'demo',
+          timezone: 'Asia/Dubai',
+          planId: 'free',
+        });
+        expect(again.created).toBe(false);
+        expect(again.account.id).toBe(first.account.id);
+        expect((await repo.findCarerByAuthUserId('11111111-1111-4111-8111-111111111111'))?.accountId).toBe(first.account.id);
+        expect((await repo.findOwnerByEmail(first.carer.email))?.account.id).toBe(first.account.id);
+      });
+    });
+
+    describe('one account never sees another', () => {
+      it('hides, refuses to change and refuses to link rows of another account', async () => {
+        const a = await seed();
+        const other = await seedAccount(repo);
+        const b = other.repo;
+        const ac = await acct.createAlertContact({ name: 'Contract Alert A' });
+        await repo.insertDoses([newDose(a, '2026-12-05T04:00:00Z')]);
+        const [dose] = await acct.listDosesBetween(d('2026-12-05T00:00:00Z'), d('2026-12-06T00:00:00Z'));
+
+        expect(await b.getPerson(a.person.id)).toBeNull();
+        expect(await b.getMedicine(a.medicine.id)).toBeNull();
+        expect(await b.getSchedule(a.schedule.id)).toBeNull();
+        expect(await b.getDose(dose!.id)).toBeNull();
+        expect(await b.getAlertContact(ac.id)).toBeNull();
+        expect(await b.listPeople()).toEqual([]);
+        expect(await b.listAlertContacts()).toEqual([]);
+        expect(await b.listMedicines(a.person.id)).toEqual([]);
+        expect(await b.listDosesBetween(d('2026-12-05T00:00:00Z'), d('2026-12-06T00:00:00Z'))).toEqual([]);
+
+        expect(await b.updatePerson(a.person.id, { name: 'x' })).toBeNull();
+        expect(await b.updateMedicine(a.medicine.id, { nickname: 'x' })).toBeNull();
+        expect(await b.updateSchedule(a.schedule.id, { active: false })).toBeNull();
+        expect((await acct.getPerson(a.person.id))!.name).toBe('Contract Mum');
+        expect((await acct.getMedicine(a.medicine.id))!.nickname).toBe('morning pill');
+        expect((await acct.getSchedule(a.schedule.id))!.active).toBe(true);
+
+        expect(await b.deleteAlertContact(ac.id)).toBe(false);
+        expect(await acct.getAlertContact(ac.id)).not.toBeNull();
+        expect(await b.setLinkToken({ kind: 'person', id: a.person.id }, 'xtok', d('2026-12-05T10:00:00Z'))).toBe(false);
+
+        await expect(b.createMedicine({ personId: a.person.id, nickname: 'x' })).rejects.toThrow();
+        await expect(b.createSchedule({ medicineId: a.medicine.id, schedule: { kind: 'fixed', times: ['09:00'] }, ladder: LADDER })).rejects.toThrow();
+      });
+
+      it('counts call seconds, alert contacts and events per account', async () => {
+        const a = await seed();
+        const other = await seedAccount(repo);
+        const b = await seed(other.repo);
+        const before = new Date(Date.now() - 1000);
+        const ca = await repo.createReminder({ accountId: account.id, personId: a.person.id, doseIds: [], channel: 'call' });
+        const cb = await repo.createReminder({ accountId: other.account.id, personId: b.person.id, doseIds: [], channel: 'call' });
+        await repo.updateReminder(ca.id, { callSeconds: 40 });
+        await repo.updateReminder(cb.id, { callSeconds: 25 });
+        expect(await repo.callSecondsSince(account.id, before)).toBe(40);
+        expect(await repo.callSecondsSince(other.account.id, before)).toBe(25);
+        expect(await acct.callSecondsSince(before)).toBe(40);
+
+        await acct.createAlertContact({ name: 'Contract Alert A' });
+        expect(await repo.listAlertContacts(other.account.id)).toEqual([]);
+        expect(await repo.listAlertContacts(account.id)).toHaveLength(1);
+
+        await repo.addEvent({ accountId: account.id, type: 'test_call' });
+        await repo.addEvent({ accountId: other.account.id, type: 'test_call' });
+        await repo.addEvent({ accountId: other.account.id, type: 'test_call' });
+        expect(await acct.countEventsSince('test_call', before)).toBe(1);
+        expect(await other.repo.countEventsSince('test_call', before)).toBe(2);
+      });
+
+      it('the same Telegram chat id can link a person in two accounts, but not two people in one account', async () => {
+        const a = await acct.createPerson({ name: 'Contract A1', phone: '+971500000021' });
+        const a2 = await acct.createPerson({ name: 'Contract A2', phone: '+971500000022' });
+        const other = await seedAccount(repo);
+        const b = await other.repo.createPerson({ name: 'Contract B1', phone: '+971500000023' });
+        const exp = d('2026-12-05T10:00:00Z');
+        const now = d('2026-12-05T09:00:00Z');
+        await acct.setLinkToken({ kind: 'person', id: a.id }, 'xchat-a', exp);
+        await other.repo.setLinkToken({ kind: 'person', id: b.id }, 'xchat-b', exp);
+        await acct.setLinkToken({ kind: 'person', id: a2.id }, 'xchat-a2', exp);
+        expect(await repo.consumeLinkToken('xchat-a', 888001, now)).toMatchObject({ kind: 'person', id: a.id, accountId: account.id });
+        expect(await repo.consumeLinkToken('xchat-b', 888001, now)).toMatchObject({ kind: 'person', id: b.id, accountId: other.account.id });
+        await expect(repo.consumeLinkToken('xchat-a2', 888001, now)).rejects.toThrow();
+      });
+    });
+
     describe('people', () => {
       it('creates with defaults and reads back', async () => {
-        const p = await repo.createPerson({ name: 'Contract A', phone: '+971500000002' });
+        const p = await acct.createPerson({ name: 'Contract A', phone: '+971500000002' });
         expect(p).toMatchObject({
+          accountId: account.id,
           name: 'Contract A',
           phone: '+971500000002',
           telegramChatId: null,
           timezone: 'Asia/Dubai',
           active: true,
+          callConsent: 'none',
+          callConsentAt: null,
+          callConsentAskedAt: null,
         });
+        expect(await acct.getPerson(p.id)).toEqual(p);
         expect(await repo.getPerson(p.id)).toEqual(p);
+        expect(await acct.countPeople()).toBe(1);
       });
 
       it('creates with all options', async () => {
-        const p = await repo.createPerson({
+        const p = await acct.createPerson({
           name: 'Contract B',
           phone: '+971500000003',
           timezone: 'Europe/London',
           active: false,
         });
         expect(p).toMatchObject({ timezone: 'Europe/London', active: false });
-        expect(await repo.getPerson(p.id)).toEqual(p);
+        expect(await acct.getPerson(p.id)).toEqual(p);
       });
 
       it('returns null for an unknown id', async () => {
-        expect(await repo.getPerson('00000000-0000-4000-8000-000000000000')).toBeNull();
+        expect(await acct.getPerson(UNKNOWN)).toBeNull();
       });
 
       it('updates only the given fields', async () => {
-        const p = await repo.createPerson({ name: 'Contract C', phone: '+971500000004' });
-        const u = await repo.updatePerson(p.id, { name: 'Contract C2', telegramChatId: 4242 });
+        const p = await acct.createPerson({ name: 'Contract C', phone: '+971500000004' });
+        const u = await acct.updatePerson(p.id, { name: 'Contract C2', telegramChatId: 4242 });
         expect(u).toMatchObject({ name: 'Contract C2', phone: '+971500000004', telegramChatId: 4242 });
-        const cleared = await repo.updatePerson(p.id, { telegramChatId: null });
+        const cleared = await acct.updatePerson(p.id, { telegramChatId: null });
         expect(cleared).toMatchObject({ telegramChatId: null, name: 'Contract C2' });
       });
 
       it('update with an empty patch returns the person unchanged', async () => {
-        const p = await repo.createPerson({ name: 'Contract D', phone: '+971500000005' });
-        expect(await repo.updatePerson(p.id, {})).toEqual(p);
+        const p = await acct.createPerson({ name: 'Contract D', phone: '+971500000005' });
+        expect(await acct.updatePerson(p.id, {})).toEqual(p);
       });
 
-      it('update of an unknown person throws', async () => {
-        await expect(repo.updatePerson('00000000-0000-4000-8000-000000000000', { name: 'x' })).rejects.toThrow();
+      it('update of an unknown person returns null (account) or throws (system)', async () => {
+        expect(await acct.updatePerson(UNKNOWN, { name: 'x' })).toBeNull();
+        await expect(repo.updatePerson(UNKNOWN, { name: 'x' })).rejects.toThrow();
       });
 
-      it('lists people and finds one by Telegram chat id', async () => {
-        const p = await repo.createPerson({ name: 'Contract E', phone: '+971500000006' });
-        await repo.updatePerson(p.id, { telegramChatId: 777001 });
-        expect((await repo.listPeople()).some((x) => x.id === p.id)).toBe(true);
-        expect((await repo.findPersonByChatId(777001))?.id).toBe(p.id);
-        expect(await repo.findPersonByChatId(777002)).toBeNull();
-      });
-    });
-
-    describe('sign-ups (waiting list)', () => {
-      it('adds an email once and lists it', async () => {
-        const email = `contract-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`;
-        const at = new Date('2026-12-10T08:00:00Z');
-        expect(await repo.addSignup(email, at)).toBe(true);
-        expect(await repo.addSignup(email, at)).toBe(false);
-        const found = (await repo.listSignups()).filter((s) => s.email === email);
-        expect(found).toHaveLength(1);
-        expect(found[0]!.createdAt).toBeInstanceOf(Date);
+      it('lists the people of the account', async () => {
+        const p = await acct.createPerson({ name: 'Contract E', phone: '+971500000006' });
+        expect((await acct.listPeople()).some((x) => x.id === p.id)).toBe(true);
       });
     });
 
     describe('alert contacts and linking', () => {
       it('creates, lists and deletes alert contacts', async () => {
-        const a = await repo.createAlertContact({ name: 'Contract Alert' });
-        expect(a).toMatchObject({ name: 'Contract Alert', telegramChatId: null });
-        expect((await repo.listAlertContacts()).some((x) => x.id === a.id)).toBe(true);
-        await repo.deleteAlertContact(a.id);
-        expect((await repo.listAlertContacts()).some((x) => x.id === a.id)).toBe(false);
+        const a = await acct.createAlertContact({ name: 'Contract Alert' });
+        expect(a).toMatchObject({ accountId: account.id, name: 'Contract Alert', telegramChatId: null });
+        expect((await acct.listAlertContacts()).some((x) => x.id === a.id)).toBe(true);
+        expect(await acct.getAlertContact(a.id)).toEqual(a);
+        expect(await acct.deleteAlertContact(a.id)).toBe(true);
+        expect((await acct.listAlertContacts()).some((x) => x.id === a.id)).toBe(false);
       });
 
       it('links a person with a one-time token', async () => {
-        const p = await repo.createPerson({ name: 'Contract F', phone: '+971500000007' });
-        await repo.setLinkToken({ kind: 'person', id: p.id }, 'ctok-person-1', d('2026-12-05T10:00:00Z'));
+        const p = await acct.createPerson({ name: 'Contract F', phone: '+971500000007' });
+        expect(await acct.setLinkToken({ kind: 'person', id: p.id }, 'ctok-person-1', d('2026-12-05T10:00:00Z'))).toBe(true);
         const t = await repo.consumeLinkToken('ctok-person-1', 555001, d('2026-12-05T09:00:00Z'));
-        expect(t).toEqual({ kind: 'person', id: p.id, name: 'Contract F' });
-        expect((await repo.getPerson(p.id))!.telegramChatId).toBe(555001);
+        expect(t).toEqual({ kind: 'person', id: p.id, name: 'Contract F', accountId: account.id });
+        expect((await acct.getPerson(p.id))!.telegramChatId).toBe(555001);
       });
 
       it('links an alert contact with a one-time token', async () => {
-        const a = await repo.createAlertContact({ name: 'Contract Alert 2' });
-        await repo.setLinkToken({ kind: 'alert_contact', id: a.id }, 'ctok-alert-1', d('2026-12-05T10:00:00Z'));
+        const a = await acct.createAlertContact({ name: 'Contract Alert 2' });
+        await acct.setLinkToken({ kind: 'alert_contact', id: a.id }, 'ctok-alert-1', d('2026-12-05T10:00:00Z'));
         const t = await repo.consumeLinkToken('ctok-alert-1', 555002, d('2026-12-05T09:00:00Z'));
-        expect(t).toEqual({ kind: 'alert_contact', id: a.id, name: 'Contract Alert 2' });
-        const saved = (await repo.listAlertContacts()).find((x) => x.id === a.id);
+        expect(t).toEqual({ kind: 'alert_contact', id: a.id, name: 'Contract Alert 2', accountId: account.id });
+        const saved = (await acct.listAlertContacts()).find((x) => x.id === a.id);
         expect(saved!.telegramChatId).toBe(555002);
       });
 
       it('a token works once only', async () => {
-        const p = await repo.createPerson({ name: 'Contract G', phone: '+971500000008' });
-        await repo.setLinkToken({ kind: 'person', id: p.id }, 'ctok-once', d('2026-12-05T10:00:00Z'));
+        const p = await acct.createPerson({ name: 'Contract G', phone: '+971500000008' });
+        await acct.setLinkToken({ kind: 'person', id: p.id }, 'ctok-once', d('2026-12-05T10:00:00Z'));
         expect(await repo.consumeLinkToken('ctok-once', 555003, d('2026-12-05T09:00:00Z'))).not.toBeNull();
         expect(await repo.consumeLinkToken('ctok-once', 555004, d('2026-12-05T09:00:00Z'))).toBeNull();
-        expect((await repo.getPerson(p.id))!.telegramChatId).toBe(555003);
+        expect((await acct.getPerson(p.id))!.telegramChatId).toBe(555003);
       });
 
       it('an expired token does not link, and is gone', async () => {
-        const p = await repo.createPerson({ name: 'Contract H', phone: '+971500000009' });
-        await repo.setLinkToken({ kind: 'person', id: p.id }, 'ctok-old', d('2026-12-05T10:00:00Z'));
+        const p = await acct.createPerson({ name: 'Contract H', phone: '+971500000009' });
+        await acct.setLinkToken({ kind: 'person', id: p.id }, 'ctok-old', d('2026-12-05T10:00:00Z'));
         expect(await repo.consumeLinkToken('ctok-old', 555005, d('2026-12-05T10:00:00Z'))).toBeNull();
-        expect((await repo.getPerson(p.id))!.telegramChatId).toBeNull();
+        expect((await acct.getPerson(p.id))!.telegramChatId).toBeNull();
         expect(await repo.consumeLinkToken('ctok-old', 555005, d('2026-12-05T09:00:00Z'))).toBeNull();
       });
 
@@ -152,9 +261,9 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
       });
 
       it('a new token replaces the old one for the same target', async () => {
-        const p = await repo.createPerson({ name: 'Contract I', phone: '+971500000010' });
-        await repo.setLinkToken({ kind: 'person', id: p.id }, 'ctok-first', d('2026-12-05T10:00:00Z'));
-        await repo.setLinkToken({ kind: 'person', id: p.id }, 'ctok-second', d('2026-12-05T10:00:00Z'));
+        const p = await acct.createPerson({ name: 'Contract I', phone: '+971500000010' });
+        await acct.setLinkToken({ kind: 'person', id: p.id }, 'ctok-first', d('2026-12-05T10:00:00Z'));
+        await acct.setLinkToken({ kind: 'person', id: p.id }, 'ctok-second', d('2026-12-05T10:00:00Z'));
         expect(await repo.consumeLinkToken('ctok-first', 555007, d('2026-12-05T09:00:00Z'))).toBeNull();
         expect(await repo.consumeLinkToken('ctok-second', 555007, d('2026-12-05T09:00:00Z'))).not.toBeNull();
       });
@@ -162,21 +271,21 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
 
     describe('medicines', () => {
       it('creates with defaults, updates, and reads back', async () => {
-        const p = await repo.createPerson({ name: 'Contract J', phone: '+971500000011' });
-        const m = await repo.createMedicine({ personId: p.id, nickname: 'evening pill' });
-        expect(m).toMatchObject({ personId: p.id, nickname: 'evening pill', active: true });
-        const u = await repo.updateMedicine(m.id, { nickname: 'night pill', active: false });
+        const p = await acct.createPerson({ name: 'Contract J', phone: '+971500000011' });
+        const m = await acct.createMedicine({ personId: p.id, nickname: 'evening pill' });
+        expect(m).toMatchObject({ accountId: account.id, personId: p.id, nickname: 'evening pill', active: true });
+        const u = await acct.updateMedicine(m.id, { nickname: 'night pill', active: false });
         expect(u).toMatchObject({ nickname: 'night pill', active: false });
-        expect(await repo.getMedicine(m.id)).toEqual(u);
-        expect(await repo.getMedicine('00000000-0000-4000-8000-000000000000')).toBeNull();
+        expect(await acct.getMedicine(m.id)).toEqual(u);
+        expect(await acct.getMedicine(UNKNOWN)).toBeNull();
       });
 
       it('lists the medicines of one person only', async () => {
-        const a = await repo.createPerson({ name: 'Contract K', phone: '+971500000012' });
-        const b = await repo.createPerson({ name: 'Contract L', phone: '+971500000013' });
-        const ma = await repo.createMedicine({ personId: a.id, nickname: 'a1' });
-        await repo.createMedicine({ personId: b.id, nickname: 'b1' });
-        expect((await repo.listMedicines(a.id)).map((m) => m.id)).toEqual([ma.id]);
+        const a = await acct.createPerson({ name: 'Contract K', phone: '+971500000012' });
+        const b = await acct.createPerson({ name: 'Contract L', phone: '+971500000013' });
+        const ma = await acct.createMedicine({ personId: a.id, nickname: 'a1' });
+        await acct.createMedicine({ personId: b.id, nickname: 'b1' });
+        expect((await acct.listMedicines(a.id)).map((m) => m.id)).toEqual([ma.id]);
       });
     });
 
@@ -184,79 +293,83 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
       it('round-trips a fixed schedule with HH:MM times and the ladder', async () => {
         const s = await seed();
         expect(s.schedule).toMatchObject({
+          accountId: account.id,
           medicineId: s.medicine.id,
           schedule: { kind: 'fixed', times: ['08:00', '20:30'] },
           ladder: LADDER,
           active: true,
         });
+        expect(await acct.getSchedule(s.schedule.id)).toEqual(s.schedule);
         expect(await repo.getSchedule(s.schedule.id)).toEqual(s.schedule);
-        expect((await repo.listSchedules(s.medicine.id)).map((x) => x.id)).toEqual([s.schedule.id]);
+        expect((await acct.listSchedules(s.medicine.id)).map((x) => x.id)).toEqual([s.schedule.id]);
       });
 
       it('stores the day rule (default daily) and the heads-up date', async () => {
         const s = await seed();
         expect(s.schedule.days).toEqual({ kind: 'daily' });
         expect(s.schedule.blockNoticeFor).toBeNull();
-        const c = await repo.createSchedule({
+        const c = await acct.createSchedule({
           medicineId: s.medicine.id,
           schedule: { kind: 'fixed', times: ['09:00'] },
           ladder: LADDER,
           days: { kind: 'cycle', onDays: 21, offDays: 7, startDate: '2026-11-28' },
         });
         expect(c.days).toEqual({ kind: 'cycle', onDays: 21, offDays: 7, startDate: '2026-11-28' });
-        const u = await repo.updateSchedule(c.id, { days: { kind: 'every_n_days', everyDays: 2, startDate: '2026-12-05' }, blockNoticeFor: '2026-12-26' });
+        const u = (await acct.updateSchedule(c.id, { days: { kind: 'every_n_days', everyDays: 2, startDate: '2026-12-05' }, blockNoticeFor: '2026-12-26' }))!;
         expect(u.days).toEqual({ kind: 'every_n_days', everyDays: 2, startDate: '2026-12-05' });
         expect(u.blockNoticeFor).toBe('2026-12-26');
-        expect(await repo.getSchedule(c.id)).toEqual(u);
+        expect(await acct.getSchedule(c.id)).toEqual(u);
       });
 
       it('round-trips an interval schedule', async () => {
         const s = await seed();
-        const iv = await repo.createSchedule({
+        const iv = await acct.createSchedule({
           medicineId: s.medicine.id,
           schedule: { kind: 'interval', everyHours: 6, windowStart: '06:00', windowEnd: '22:00' },
           ladder: { telegramCount: 4, stepWaitMinutes: 15, callEnabled: false },
         });
         expect(iv.schedule).toEqual({ kind: 'interval', everyHours: 6, windowStart: '06:00', windowEnd: '22:00' });
         expect(iv.ladder).toEqual({ telegramCount: 4, stepWaitMinutes: 15, callEnabled: false });
-        expect(await repo.getSchedule(iv.id)).toEqual(iv);
+        expect(await acct.getSchedule(iv.id)).toEqual(iv);
       });
 
       it('updates the schedule kind and the ladder', async () => {
         const s = await seed();
-        const u = await repo.updateSchedule(s.schedule.id, {
+        const u = (await acct.updateSchedule(s.schedule.id, {
           schedule: { kind: 'interval', everyHours: 8, windowStart: '07:00', windowEnd: '23:00' },
           ladder: { telegramCount: 5, stepWaitMinutes: 10, callEnabled: false },
-        });
+        }))!;
         expect(u.schedule.kind).toBe('interval');
         expect(u.ladder).toEqual({ telegramCount: 5, stepWaitMinutes: 10, callEnabled: false });
-        const back = await repo.updateSchedule(s.schedule.id, { schedule: { kind: 'fixed', times: ['09:00'] } });
+        const back = (await acct.updateSchedule(s.schedule.id, { schedule: { kind: 'fixed', times: ['09:00'] } }))!;
         expect(back.schedule).toEqual({ kind: 'fixed', times: ['09:00'] });
         expect(back.ladder.telegramCount).toBe(5);
-        expect((await repo.updateSchedule(s.schedule.id, { active: false })).active).toBe(false);
+        expect((await acct.updateSchedule(s.schedule.id, { active: false }))!.active).toBe(false);
       });
 
       it('returns null for an unknown schedule', async () => {
-        expect(await repo.getSchedule('00000000-0000-4000-8000-000000000000')).toBeNull();
+        expect(await acct.getSchedule(UNKNOWN)).toBeNull();
+        expect(await repo.getSchedule(UNKNOWN)).toBeNull();
       });
 
       it('lists active contexts only when schedule, medicine and person are all active', async () => {
         const s = await seed();
-        const has = async () => (await repo.listActiveScheduleContexts()).some((c) => c.schedule.id === s.schedule.id);
+        const has = async () => (await acct.listActiveScheduleContexts()).some((c) => c.schedule.id === s.schedule.id);
         expect(await has()).toBe(true);
-        const ctx = (await repo.listActiveScheduleContexts()).find((c) => c.schedule.id === s.schedule.id)!;
+        expect((await repo.listActiveScheduleContexts()).some((c) => c.schedule.id === s.schedule.id)).toBe(true);
+        const ctx = (await acct.listActiveScheduleContexts()).find((c) => c.schedule.id === s.schedule.id)!;
         expect(ctx.medicine.id).toBe(s.medicine.id);
         expect(ctx.person.id).toBe(s.person.id);
 
-        await repo.updateSchedule(s.schedule.id, { active: false });
+        await acct.updateSchedule(s.schedule.id, { active: false });
         expect(await has()).toBe(false);
-        await repo.updateSchedule(s.schedule.id, { active: true });
-        await repo.updateMedicine(s.medicine.id, { active: false });
+        await acct.updateSchedule(s.schedule.id, { active: true });
+        await acct.updateMedicine(s.medicine.id, { active: false });
         expect(await has()).toBe(false);
-        await repo.updateMedicine(s.medicine.id, { active: true });
-        await repo.updatePerson(s.person.id, { active: false });
+        await acct.updateMedicine(s.medicine.id, { active: true });
+        await acct.updatePerson(s.person.id, { active: false });
         expect(await has()).toBe(false);
-        await repo.updatePerson(s.person.id, { active: true });
+        await acct.updatePerson(s.person.id, { active: true });
         expect(await has()).toBe(true);
       });
     });
@@ -345,7 +458,7 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
 
       it('deletes only future, untouched, pending doses of that schedule', async () => {
         const s = await seed();
-        const other = await repo.createSchedule({ medicineId: s.medicine.id, schedule: { kind: 'fixed', times: ['10:00'] }, ladder: LADDER });
+        const other = await acct.createSchedule({ medicineId: s.medicine.id, schedule: { kind: 'fixed', times: ['10:00'] }, ladder: LADDER });
         await repo.insertDoses([
           newDose(s, '2026-12-05T04:00:00Z'), // past
           newDose(s, '2026-12-05T10:00:00Z'), // future, untouched → deleted
@@ -371,8 +484,8 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
     describe('reminders and call minutes', () => {
       it('creates a Telegram reminder and updates it', async () => {
         const s = await seed();
-        const r = await repo.createReminder({ personId: s.person.id, doseIds: ['00000000-0000-4000-8000-000000000001'].slice(0, 0), channel: 'telegram', telegramChatId: 123 });
-        expect(r).toMatchObject({ personId: s.person.id, doseIds: [], channel: 'telegram', telegramChatId: 123, telegramMessageId: null, conversationId: null, callSeconds: null });
+        const r = await repo.createReminder({ accountId: account.id, personId: s.person.id, doseIds: [], channel: 'telegram', telegramChatId: 123 });
+        expect(r).toMatchObject({ accountId: account.id, personId: s.person.id, doseIds: [], channel: 'telegram', telegramChatId: 123, telegramMessageId: null, conversationId: null, callSeconds: null });
         expect(r.createdAt).toBeInstanceOf(Date);
         const u = await repo.updateReminder(r.id, { telegramMessageId: 9001 });
         expect(u.telegramMessageId).toBe(9001);
@@ -386,13 +499,13 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
         await repo.insertDoses([newDose(s, '2026-12-05T04:00:00Z'), newDose(s, '2026-12-05T05:00:00Z')]);
         const doses = await repo.listDosesBetween(d('2026-12-05T00:00:00Z'), d('2026-12-06T00:00:00Z'));
         const ids = doses.map((x) => x.id);
-        const r = await repo.createReminder({ personId: s.person.id, doseIds: ids, channel: 'telegram', telegramChatId: 1 });
+        const r = await repo.createReminder({ accountId: account.id, personId: s.person.id, doseIds: ids, channel: 'telegram', telegramChatId: 1 });
         expect((await repo.getReminder(r.id))!.doseIds).toEqual(ids);
       });
 
       it('finds a call reminder by its conversation id', async () => {
         const s = await seed();
-        const r = await repo.createReminder({ personId: s.person.id, doseIds: [], channel: 'call' });
+        const r = await repo.createReminder({ accountId: account.id, personId: s.person.id, doseIds: [], channel: 'call' });
         await repo.updateReminder(r.id, { conversationId: 'conv_contract_1' });
         expect((await repo.findReminderByConversationId('conv_contract_1'))?.id).toBe(r.id);
         expect(await repo.findReminderByConversationId('conv_unknown')).toBeNull();
@@ -401,20 +514,21 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
       it('sums call seconds of call reminders since a date, and ignores Telegram ones', async () => {
         const s = await seed();
         const before = new Date(Date.now() - 1000);
-        const c1 = await repo.createReminder({ personId: s.person.id, doseIds: [], channel: 'call' });
-        const c2 = await repo.createReminder({ personId: s.person.id, doseIds: [], channel: 'call' });
-        await repo.createReminder({ personId: s.person.id, doseIds: [], channel: 'call' }); // no seconds yet
-        const tg = await repo.createReminder({ personId: s.person.id, doseIds: [], channel: 'telegram', telegramChatId: 1 });
+        const mk = (channel: 'call' | 'telegram', telegramChatId?: number) =>
+          repo.createReminder({ accountId: account.id, personId: s.person.id, doseIds: [], channel, ...(telegramChatId ? { telegramChatId } : {}) });
+        const c1 = await mk('call');
+        const c2 = await mk('call');
+        await mk('call'); // no seconds yet
+        const tg = await mk('telegram', 1);
         await repo.updateReminder(c1.id, { callSeconds: 40 });
         await repo.updateReminder(c2.id, { callSeconds: 25 });
         await repo.updateReminder(tg.id, { callSeconds: 999 });
-        expect(await repo.callSecondsSince(before)).toBeGreaterThanOrEqual(65);
-        expect(await repo.callSecondsSince(new Date(Date.now() + 60_000))).toBe(0);
-        // Exact check relative to the baseline: add one more call and see +30.
-        const base = await repo.callSecondsSince(before);
-        const c3 = await repo.createReminder({ personId: s.person.id, doseIds: [], channel: 'call' });
+        expect(await repo.callSecondsSince(account.id, before)).toBe(65);
+        expect(await acct.callSecondsSince(before)).toBe(65);
+        expect(await repo.callSecondsSince(account.id, new Date(Date.now() + 60_000))).toBe(0);
+        const c3 = await mk('call');
         await repo.updateReminder(c3.id, { callSeconds: 30 });
-        expect(await repo.callSecondsSince(before)).toBe(base + 30);
+        expect(await repo.callSecondsSince(account.id, before)).toBe(95);
       });
     });
 
@@ -423,10 +537,11 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
         const s = await seed();
         await repo.insertDoses([newDose(s, '2026-12-05T04:00:00Z'), newDose(s, '2026-12-05T05:00:00Z')]);
         const [a, b] = await repo.listDosesBetween(d('2026-12-05T00:00:00Z'), d('2026-12-06T00:00:00Z'));
-        await repo.addEvent({ doseId: a!.id, type: 'tg_sent', payload: { attempt: 1 } });
-        await repo.addEvent({ doseId: a!.id, type: 'call_started' });
-        await repo.addEvent({ doseId: b!.id, type: 'missed', payload: { reason: 'no_answer' } });
+        await repo.addEvent({ accountId: account.id, doseId: a!.id, type: 'tg_sent', payload: { attempt: 1 } });
+        await repo.addEvent({ accountId: account.id, doseId: a!.id, type: 'call_started' });
+        await repo.addEvent({ accountId: account.id, doseId: b!.id, type: 'missed', payload: { reason: 'no_answer' } });
         const ev = await repo.listEvents(a!.id);
+        expect((await acct.listEvents(a!.id)).length).toBe(2);
         expect(ev.map((e) => e.type)).toEqual(['tg_sent', 'call_started']);
         expect(ev[0]!.payload).toEqual({ attempt: 1 });
         expect(ev[1]!.payload).toBeNull();
@@ -437,7 +552,8 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
       });
 
       it('accepts an event without a dose', async () => {
-        await expect(repo.addEvent({ type: 'tg_linked', payload: { who: 'x' } })).resolves.toBeUndefined();
+        await expect(repo.addEvent({ accountId: account.id, type: 'tg_linked', payload: { who: 'x' } })).resolves.toBeUndefined();
+        await expect(acct.addEvent({ type: 'tg_linked' })).resolves.toBeUndefined();
       });
     });
   });

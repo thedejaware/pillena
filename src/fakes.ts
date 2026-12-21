@@ -1,7 +1,41 @@
 /**
  * Fake clients for tests and dev mode. They record what would be sent and never call the internet.
  */
-import type { AppConfig, AuthVerifier, InlineButton, Logger, TelegramClient, TextToSpeech, VoiceCaller, VoiceSource } from './types.js';
+import { randomUUID } from 'node:crypto';
+import type {
+  Account,
+  AccountRepo,
+  AppConfig,
+  AuthVerifier,
+  Carer,
+  InlineButton,
+  Logger,
+  NewAccount,
+  Repo,
+  TelegramClient,
+  TextToSpeech,
+  VoiceCaller,
+  VoiceSource,
+} from './types.js';
+
+let accountCounter = 0;
+
+/** Test helper: makes an account with one owner and returns it with its locked repo. */
+export async function seedAccount(
+  repo: Repo,
+  over: Partial<NewAccount> = {},
+): Promise<{ account: Account; carer: Carer; repo: AccountRepo }> {
+  accountCounter++;
+  const { account, carer } = await repo.createAccountWithOwner({
+    authUserId: randomUUID(),
+    email: `owner-${accountCounter}@example.com`,
+    name: 'demo',
+    timezone: 'Asia/Dubai',
+    planId: 'super_admin',
+    ...over,
+  });
+  return { account, carer, repo: repo.forAccount(account.id) };
+}
 
 export interface SentTelegram {
   kind: 'voice' | 'message' | 'edit' | 'answer';
