@@ -78,6 +78,14 @@ describe('validateSchedule', () => {
     ).not.toEqual([]);
   });
 
+  it('rejects an interval under 1 hour (it would never end)', () => {
+    for (const everyHours of [0.5, 0.001]) {
+      expect(
+        validateSchedule({ kind: 'interval', everyHours, windowStart: '08:00', windowEnd: '22:00' }),
+      ).toEqual(['"Every N hours" must be between 1 and 24.']);
+    }
+  });
+
   it('dueTimesForDay throws on an invalid schedule', () => {
     expect(() => dueTimesForDay({ kind: 'fixed', times: ['99:99'] }, '2026-12-05', DUBAI)).toThrow();
   });

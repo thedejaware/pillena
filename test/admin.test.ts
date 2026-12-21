@@ -216,6 +216,14 @@ describe('schedules', () => {
     expect(e.some((x) => x.includes('at least 3'))).toBe(true);
     expect(changed).toEqual([]);
   });
+  it('rejects an interval under 1 hour', async () => {
+    const { med } = await seed();
+    const r = await call('POST', `/medicines/${med.id}/schedules`, {
+      schedule: { kind: 'interval', everyHours: 0.001, windowStart: '08:00', windowEnd: '22:00' },
+    });
+    expect(r.status).toBe(400);
+    expect(changed).toEqual([]);
+  });
   it('accepts a day rule; without one it is daily', async () => {
     const { med } = await seed();
     const days = { kind: 'cycle', onDays: 21, offDays: 7, startDate: '2026-11-28' };

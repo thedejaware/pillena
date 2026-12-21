@@ -49,7 +49,7 @@ const medicinePatch = z.object({
 });
 const scheduleSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('fixed'), times: z.array(z.string()) }),
-  z.object({ kind: z.literal('interval'), everyHours: z.number(), windowStart: z.string(), windowEnd: z.string() }),
+  z.object({ kind: z.literal('interval'), everyHours: z.number().min(1).max(24), windowStart: z.string(), windowEnd: z.string() }),
 ]);
 const dayRuleSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('daily') }),

@@ -12,8 +12,12 @@ Do the steps in this order.
 1. **Resend**: create an account, add the domain `pillena.com`, then add the DNS records Resend shows
    in Cloudflare. Wait until Resend says the domain is verified.
 2. **Supabase → Authentication**:
-   - Sign-up: **on**.
+   - Sign-up: keep it **off** for now. Turn it on in step 5, after the code is deployed. A sign-up
+     before migration 1 would stop migration 1.
    - **Confirm email**: **on**.
+   - **Email Templates**: open "Confirm signup" and "Reset password". Both must use `{{ .ConfirmationURL }}`
+     (a link). They must not use a 6-digit `{{ .Token }}` code. The old login used codes, so the templates
+     may have been edited.
    - Minimum password length: **8**.
    - **SMTP Settings**: custom SMTP with Resend. This is the only place the Resend key goes. It is not a
      Railway variable.
@@ -25,11 +29,9 @@ Do the steps in this order.
 3. **Cloudflare → Email Routing**: make `hello@pillena.com` forward to your own inbox. It is the contact
    address on the privacy page.
 
-## 2. Check your login, then set a password
+## 2. Check your login
 
-1. Check that your login still works with the old code.
-2. On the login page, use **Forgot password** and set a password. The email comes through the new SMTP, so
-   this also proves the SMTP works.
+Check that your login still works with the old code. Setting a password comes after step 5.
 
 ## 3. Backup
 
@@ -38,6 +40,9 @@ Do the steps in this order.
 
 ## 4. Migration 1
 
+0. Before production, run `test/migration-accounts.test.ts` and `test/repo.supabase.test.ts` once against a
+   local database from `supabase start` (needs Docker). Never use production. Passing means every test in
+   both files is green and none is skipped.
 1. Check that no reminder is open: `open_now = 0`. Do not deploy during a test call.
 2. Run `supabase db push`. It applies `20261221000000_accounts.sql`. It stops with an error unless
    `auth.users` has exactly one row (your login).
@@ -54,6 +59,10 @@ The old server code keeps working after migration 1, because the `account_id` co
 1. Merge the branch and push it. Railway deploys it.
 2. Wait until `/health` shows the new commit.
 3. Check that a reminder still flows (Telegram message arrives, **Taken** works).
+4. In Supabase → Authentication, turn **Sign-up** on.
+5. On the new login page, use **Forgot password** and set a password. The email comes through the new SMTP,
+   so this also proves the SMTP works.
+6. The old Railway variable `CALL_MINUTES_PER_MONTH` is no longer used. Mehmet can delete it himself.
 
 ## 6. The waiting list, then migration 2
 
@@ -62,8 +71,8 @@ The old server code keeps working after migration 1, because the `account_id` co
    - Mehmet runs this himself if he wants to write to those people: `select email, created_at from signups;`
    - Copy the emails somewhere safe, outside git.
    - Mehmet says OK to delete the table. Do not continue before that.
-2. **Migration 2.** After the first real tick on the new code, add this file and push it:
-   `supabase/migrations/20261222000000_drop_account_defaults.sql`. It is not in the branch before this step,
+2. **Migration 2.** After the first real tick on the new code, add the file
+   `supabase/migrations/20261222000000_drop_account_defaults.sql`, then run `supabase db push`. It is not in the branch before this step,
    because `supabase db push` would apply it together with migration 1.
 
    ```sql

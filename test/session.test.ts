@@ -33,10 +33,10 @@ function setup(cfg: Partial<AppConfig> = {}) {
     auth: new FakeAuth({
       t1: { userId: 'user-1', email: 'ayla@example.com' },
       t2: { userId: 'user-2', email: 'b@example.com', provider: 'google' },
-      tm: { userId: 'user-m', email: 'mehmet@example.com' },
+      tm: { userId: 'user-m', email: 'owner@example.com' },
     }),
     authAdmin: new FakeAuthAdmin(),
-    config: testConfig({ adminEmail: 'mehmet@example.com', ...cfg }),
+    config: testConfig({ adminEmail: 'owner@example.com', ...cfg }),
     log,
     now: () => now,
   };
@@ -129,7 +129,7 @@ describe('session', () => {
   it("Mehmet's login lands in his existing account: no new account, no notice", async () => {
     const { account } = await repo.createAccountWithOwner({
       authUserId: 'user-m',
-      email: 'mehmet@example.com',
+      email: 'owner@example.com',
       name: 'Mehmet',
       timezone: 'Asia/Dubai',
       planId: 'super_admin',

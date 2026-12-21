@@ -22,7 +22,7 @@ export function validateSchedule(s: Schedule): string[] {
     for (const t of s.times) if (!TIME_RE.test(t)) errors.push(`Invalid time "${t}", use HH:MM.`);
     return errors;
   }
-  if (!Number.isFinite(s.everyHours) || s.everyHours <= 0 || s.everyHours > 24) {
+  if (!Number.isFinite(s.everyHours) || s.everyHours < 1 || s.everyHours > 24) {
     errors.push('"Every N hours" must be between 1 and 24.');
   }
   for (const t of [s.windowStart, s.windowEnd]) {
@@ -42,6 +42,7 @@ function localMinutes(s: Schedule): number[] {
   const start = toMinutes(s.windowStart);
   const end = toMinutes(s.windowEnd);
   const step = Math.round(s.everyHours * 60);
+  if (step <= 0) throw new Error('"Every N hours" must be at least 1.');
   const out: number[] = [];
   for (let m = start; m <= end; m += step) out.push(m);
   return out;
