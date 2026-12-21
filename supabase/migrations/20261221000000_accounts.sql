@@ -131,6 +131,16 @@ alter table reminders add constraint reminders_person_account_fk
 alter table events add constraint events_dose_account_fk
   foreign key (dose_id, account_id) references doses (id, account_id) on delete cascade;
 
+-- The pair links replace the single-column links. PostgREST needs exactly one relationship
+-- between two tables for an embed (select('*, medicines(*)')); two would answer HTTP 300.
+alter table medicines drop constraint medicines_person_id_fkey;
+alter table schedules drop constraint schedules_medicine_id_fkey;
+alter table doses drop constraint doses_schedule_id_fkey;
+alter table doses drop constraint doses_medicine_id_fkey;
+alter table doses drop constraint doses_person_id_fkey;
+alter table reminders drop constraint reminders_person_id_fkey;
+alter table events drop constraint events_dose_id_fkey;
+
 -- ---------- Telegram links are unique per account, not globally ----------
 alter table people drop constraint people_telegram_chat_id_key;
 alter table alert_contacts drop constraint alert_contacts_telegram_chat_id_key;

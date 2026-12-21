@@ -119,6 +119,17 @@ describe.skipIf(!isLocal)('migration 1: accounts', () => {
     expect(r.out.split('\n')).toEqual(['accounts:1', 'second_left:0', 'admin_rows:8']);
   });
 
+  it('drops the single-column links the pair links replace (PostgREST embeds need one relationship)', () => {
+    const r = migrated(`
+      select count(*) from pg_constraint where conname in (
+        'medicines_person_id_fkey', 'schedules_medicine_id_fkey', 'doses_schedule_id_fkey', 'doses_medicine_id_fkey',
+        'doses_person_id_fkey', 'reminders_person_id_fkey', 'events_dose_id_fkey'
+      );
+    `);
+    expect(r.err).toBe('');
+    expect(r.out).toBe('0');
+  });
+
   it('seeds the plans exactly as SEED_PLANS', () => {
     const r = migrated(`
       select coalesce(json_agg(json_build_object(
