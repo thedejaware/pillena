@@ -15,6 +15,62 @@ Status: **approved, updated 2026-12-21. Being built on branch `accounts-phase1`.
 5. **The server sends no email.** Sign-up confirmation and password reset emails still come from Supabase through custom SMTP (Resend, set up in the Supabase dashboard). There is no `RESEND_API_KEY` on the server and no `Mailer`.
 6. Item 3 of 2026-12-20 ("a rejected or pending account can also delete itself") and item 5 ("Mehmet approves everyone") no longer apply: every account can delete itself, except the operator account.
 
+## Plans for AI calls — database only (Mehmet, 2026-12-21)
+
+Mehmet: Phase 1 is Telegram-only, but the system must be ready to sell AI calls. Later, a family upgrades in Settings from the free Telegram-only package to an AI-call package, priced by how many people it covers. **Phase 1 builds only the database and reads the limits from it. No upgrade button, no payment, no billing logic.**
+
+Packages (first prices):
+
+| id | Name | AI calls | People | Price / month |
+| --- | --- | --- | --- | --- |
+| `free` | Free | no (Telegram only) | up to 5 | $0 |
+| `calls_5` | AI calls, up to 5 people | yes | up to 5 | $5 |
+| `calls_10` | AI calls, up to 10 people | yes | up to 10 | $10 |
+| `operator` | Operator (hidden, not for sale) | yes | up to 5 | $0 — Mehmet's own family |
+
+Tables:
+```
+plans
+  id                      text pk                 -- 'free', 'calls_5', 'calls_10', 'operator'
+  name                    text not null
+  calls_enabled           boolean not null
+  call_minutes_per_month  int not null check (call_minutes_per_month >= 0)  -- safety cap per family; 0 when calls are off
+  max_people              int not null check (max_people > 0)
+  price_cents             int not null check (price_cents >= 0)
+  currency                text not null default 'USD'
+  is_public               boolean not null default true   -- false: never shown for sale (operator)
+  sort_order              int not null default 0
+  created_at              timestamptz
+
+accounts
+  + plan_id               text not null default 'free' references plans(id)
+  - call_minutes_per_month                      -- moves to plans
+
+subscriptions                                  -- created now, used only when payments come
+  id                        uuid pk
+  account_id                uuid not null references accounts(id) on delete cascade
+  plan_id                   text not null references plans(id)
+  status                    text not null check (status in ('active','past_due','canceled'))
+  provider                  text not null check (provider in ('manual','stripe','revenuecat'))
+  provider_customer_id      text
+  provider_subscription_id  text unique
+  current_period_start      timestamptz
+  current_period_end        timestamptz
+  canceled_at               timestamptz
+  created_at                timestamptz
+  -- at most one active or past_due subscription per account (partial unique index)
+```
+
+Rules:
+- `accounts.plan_id` is the one source of truth for what a family gets today. Later, the payment webhook writes a `subscriptions` row and sets `accounts.plan_id`; a canceled subscription sets it back to `free`.
+- The server reads an account's limits from its plan: AI calls on or off, call minutes per month, max people. An account's call minutes = `call_minutes_per_month` when `calls_enabled`, else 0.
+- **Call minutes per paid plan are a safety cap, not something sold.** Every call costs Mehmet money (Twilio + ElevenLabs). The seeded numbers (30 for `calls_5`, 60 for `calls_10`) are placeholders; Mehmet checks them against the real cost per minute before selling.
+- New accounts get the plan in `NEW_ACCOUNT_PLAN` (default `free`; a self-hoster can set `calls_5` so every family gets calls). This replaces `NEW_ACCOUNT_CALL_MINUTES`.
+- Mehmet gives calls to a family by hand with one SQL line: `update accounts set plan_id = 'calls_5' where id = '<id>';` (`'free'` turns them off again).
+- The consent rule does not change: even on a paid plan, only people who said Yes are called.
+- Settings shows the plan name (`Plan: Free (Telegram only)`). Nothing else in the web app changes for plans in Phase 1.
+- Moving a family down to a plan with fewer people than it has: not handled in Phase 1 (nobody can change plans yet).
+
 ## Changes on 2026-12-20 (Mehmet) — these win over the text below
 
 Why now: a LinkedIn post (reshared by Mehmet's director) brings visitors to pillena.com. They should be able to create an account, log in and add the people they care for.

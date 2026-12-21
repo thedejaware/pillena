@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Many families can sign up (email + password or Google) and use Pillena at once, with no approval step. Every account sees only its own data. New families are Telegram-only. Nobody is called without saying Yes first. Mehmet stops an abusive account in Supabase → Authentication → Users.
+**Goal:** Many families can sign up (email + password or Google) and use Pillena at once, with no approval step. Every account sees only its own data. New families are Telegram-only. Nobody is called without saying Yes first. Mehmet stops an abusive account in Supabase → Authentication → Users. The database already holds the AI-call plans (free / $5 / $10) for later sales; Phase 1 only reads limits from them.
 
 **Architecture:** Approach A from the spec. The server keeps the service key. Every `/api` request gets an `AccountRepo` locked to the caller's account (`repo.forAccount(id)`). The engine and webhooks use the full `Repo` across accounts. The database enforces that child rows share their parent's `account_id` (pair foreign keys). Consent is a Telegram button. The server sends no email (Supabase sends the sign-up and reset emails).
 
@@ -16,10 +16,11 @@
 2. **"Sign up" opens the real Create-an-account page.** The waiting list is removed: the `/api/signup` route, `src/http/signups.ts`, its tests, the `addSignup` / `listSignups` repo methods and the old email-only `web/src/SignUp.tsx` form. The `signups` table and its rows stay in the database, untouched.
 3. **Public launch is allowed.** The privacy page and "Delete my account" are part of Phase 1 (change 7, Task 10).
 4. **`CALL_FROM_NUMBER`** (added 2026-12-19) stays. After linking, the person gets the linked message (with the number) first, then the consent question.
-5. **New families are Telegram-only (evening change).** `NEW_ACCOUNT_CALL_MINUTES` defaults to **0**. An account with `callMinutesPerMonth = 0` never calls; its missed doses get the new reason `calls_off` and the alert says `no call: calls are not on for this family`. Mehmet raises minutes by SQL (runbook).
+5. **New families are Telegram-only (evening change).** New accounts start on plan `free` (see change 9). An account with `callMinutesPerMonth = 0` never calls; its missed doses get the new reason `calls_off` and the alert says `no call: calls are not on for this family`. Mehmet turns calls on by moving the account to a calls plan with SQL (runbook).
 6. **The `waiting list` lines on the landing page go** (they were restored this evening only so visitors could leave an email until accounts exist).
 7. **Privacy page and "Delete my account"** (spec "Changes on 2026-12-20", items 2–3): Task 10.
 8. **No approval system (2026-12-21).** A new login gets a working account at once. No account status, no Approve/Reject, no approval emails, no waiting screen, no 403 gate, no `APPROVAL_REQUIRED`, no `Mailer` / `RESEND_API_KEY` on the server. Mehmet gets an info-only Telegram notice per new account. **Ban user** in Supabase → the server treats the login as signed out at once (`banned_until` check). **Delete user** in Supabase → the account and all its data go (foreign key to `auth.users` + trigger). The old Task 5 (approval) is gone; tasks after it moved up by one.
+9. **Plans for AI calls, database only (2026-12-21).** Spec section "Plans for AI calls — database only". New tables `plans` and `subscriptions`; `accounts.plan_id` replaces `accounts.call_minutes_per_month`; `NEW_ACCOUNT_PLAN` (default `free`) replaces `NEW_ACCOUNT_CALL_MINUTES`. In code, `Account.callMinutesPerMonth` and `Account.maxPeople` come from the plan, so the engine and routes keep their simple checks. No upgrade button, no payment logic, no repo methods for `subscriptions`.
 
 ## Global Constraints
 
@@ -29,7 +30,7 @@
 - Never run `test/repo.supabase.test.ts` against production. Only a local or throwaway database.
 - Every `/api` data route answers **404** for another account's id (never 403: don't reveal that the row exists).
 - Text the user sees is short, plain English.
-- Values fixed by the spec: new accounts get `NEW_ACCOUNT_CALL_MINUTES` (default **0**) minutes; Mehmet's account **15**; at most **5** people per account; "Ask again" at most once per **24 hours**; at most **3** test calls per account per local day; password rules: at least 8 characters, one capital letter, one number, one special character.
+- Values fixed by the spec: new accounts get plan `NEW_ACCOUNT_PLAN` (default **`free`**: no calls, 5 people); Mehmet's account is on plan **`operator`** (calls on, 15 minutes, 5 people); seeded plans exactly as the spec's table (`calls_5`: 30 min cap, 5 people, 500 cents; `calls_10`: 60 min cap, 10 people, 1000 cents); "Ask again" at most once per **24 hours**; at most **3** test calls per account per local day; password rules: at least 8 characters, one capital letter, one number, one special character.
 - Commit after each task on branch `accounts-phase1`. Never push. Never merge to main.
 
 ## Review Focus
@@ -38,7 +39,8 @@
 2. **Auth redirects and hash routes.** The email-confirm link, the password-reset link and the Google return must end logged in on the right screen, not on a broken `#access_token=...` hash. (Test in Task 6.)
 3. **Missing or bad `X-Timezone` header** on the first request must fall back to `DEFAULT_TIMEZONE`, never a 500. (Test in Task 4.)
 4. **A banned login with a token made before the ban** must get 401 at once, not work until the token expires. And **Delete user** in Supabase must leave no rows of that account behind. (Tests in Tasks 4 and 2.)
-5. **Month start for call minutes is in the account's timezone:** a call at 2026-12-31T21:30Z counts in January for an `Asia/Dubai` account. (Test in Task 3.)
+5. **Plan limits come from the database, not from constants:** an account moved to `calls_10` by SQL can add a 6th–10th person and gets 60 minutes on the next request and the next tick, with no restart. (Tests in Tasks 3 and 4.)
+6. **Month start for call minutes is in the account's timezone:** a call at 2026-12-31T21:30Z counts in January for an `Asia/Dubai` account. (Test in Task 3.)
 
 ---
 
@@ -49,7 +51,7 @@
 | `src/types.ts` | `Account`, `Carer`, `CallConsent`, `AccountRepo`, `Repo` (system); `accountId` on rows |
 | `src/repo/memory.ts` | in-memory `Repo` + `forAccount` (tests, dev mode) |
 | `src/repo/supabase.ts`, `src/repo/mappers.ts` | production `Repo` + `forAccount` |
-| `supabase/migrations/20261221000000_accounts.sql` | migration 1 (accounts, carers, account_id, pair links, consent) |
+| `supabase/migrations/20261221000000_accounts.sql` | migration 1 (plans, accounts, carers, subscriptions, account_id, pair links, consent) |
 | `supabase/migrations/20261222000000_drop_account_defaults.sql` | migration 2 (Task 9, after go-live) |
 | `src/http/session.ts` (new) | `/api` login middleware: token → carer → account (creates it on first login) |
 | `src/accounts/notify.ts` (new) | info-only Telegram notice to the operator about a new account |
@@ -65,19 +67,23 @@
 ### Task 1: Accounts in the data layer (types + memory repo)
 
 **Files:**
+- Create: `src/plans.ts` (`SEED_PLANS: Plan[]`, the spec's table).
 - Modify: `src/types.ts`, `src/repo/memory.ts`, `src/fakes.ts`, `test/repo-contract.ts`, `test/repo.memory.test.ts` (or wherever the memory contract runs), every caller that stops compiling (`src/engine/*.ts`, `src/confirm.ts`, `src/telegram/*.ts`, `src/elevenlabs/webhook.ts`, `src/http/admin.ts`, `src/dev-seed.ts`) and every test that creates rows.
 - Delete: `src/http/signups.ts`, `test/signups.test.ts` (waiting list, change 2).
 
 **Interfaces:**
 - Produces (exact, later tasks use these names):
 ```ts
-export interface Account { id: string; name: string; callMinutesPerMonth: number; timezone: string; createdAt: Date }
+export type PlanId = string; // 'free' | 'calls_5' | 'calls_10' | 'operator' today; rows live in the plans table
+export interface Plan { id: PlanId; name: string; callsEnabled: boolean; callMinutesPerMonth: number; maxPeople: number; priceCents: number; currency: string; isPublic: boolean }
+/** callMinutesPerMonth and maxPeople are read from the account's plan (callMinutesPerMonth = 0 when the plan has calls off). */
+export interface Account { id: string; name: string; timezone: string; plan: Plan; callMinutesPerMonth: number; maxPeople: number; createdAt: Date }
 export interface Carer { id: string; accountId: string; authUserId: string; email: string; role: 'owner' | 'member' }
 export type CallConsent = 'none' | 'asked' | 'yes' | 'no';
 // Person gains: accountId, callConsent: CallConsent, callConsentAt: Date | null, callConsentAskedAt: Date | null
 // Medicine, ScheduleRow, Dose, Reminder, AlertContact, EventRow gain: accountId: string
 // NewDose and NewReminder gain accountId (the engine copies it from the schedule context / person).
-export interface NewAccount { authUserId: string; email: string; name: string; timezone: string; callMinutesPerMonth: number }
+export interface NewAccount { authUserId: string; email: string; name: string; timezone: string; planId: PlanId }
 
 /** Locked to one account. The only repo admin routes ever see. */
 export interface AccountRepo {
@@ -109,6 +115,8 @@ export interface Repo {
   findCarerByAuthUserId(authUserId: string): Promise<Carer | null>;
   findOwnerByEmail(email: string): Promise<{ account: Account; carer: Carer } | null>;
   getAccount(id: string): Promise<Account | null>;
+  /** Sets the plan (used by tests and later by payments; Phase 1 has no route for it). Throws on an unknown plan id. */
+  setAccountPlan(accountId: string, planId: PlanId): Promise<Account>;
   // unchanged engine/webhook methods (by id, across accounts):
   getPerson, getMedicine, getSchedule, updatePerson, updateSchedule, listActiveScheduleContexts,
   insertDoses, listPendingDosesDue, listDosesBetween, getDoses, updateDose, deleteFuturePendingDoses,
@@ -122,13 +130,14 @@ export interface Repo {
 - Removed from `Repo`: `listPeople`, `createPerson`, `createMedicine`, `createSchedule`, `createAlertContact`, `deleteAlertContact`, `setLinkToken`, `findPersonByChatId` (unused), `addSignup`, `listSignups`, and the account-less `listAlertContacts()` / `callSecondsSince(since)`.
 - New `EventType` values: `'test_call'`, `'consent_asked'`, `'consent_answer'`.
 - `LinkTarget` gains `accountId: string`.
-- Test helper in `src/fakes.ts`: `seedAccount(repo: Repo, over?: Partial<NewAccount>): Promise<{ account: Account; carer: Carer; repo: AccountRepo }>`. Defaults: `authUserId` random, `email` `owner-<n>@example.com`, `name` `demo`, `timezone` `Asia/Dubai`, `callMinutesPerMonth` 15.
+- Test helper in `src/fakes.ts`: `seedAccount(repo: Repo, over?: Partial<NewAccount>): Promise<{ account: Account; carer: Carer; repo: AccountRepo }>`. Defaults: `authUserId` random, `email` `owner-<n>@example.com`, `name` `demo`, `timezone` `Asia/Dubai`, `planId` `operator`. The memory repo holds the four plan rows of the spec's table (exported as `SEED_PLANS` from `src/plans.ts`, which the migration test also compares against).
 
 - [ ] **Step 1: Write the failing contract tests** in `test/repo-contract.ts` (they run for both repos):
   - `forAccount(B).getPerson(idOfA)` → `null`; same for `getMedicine`, `getSchedule`, `getDose`, `getAlertContact`; `listPeople()` of B has none of A's rows.
   - `forAccount(B).updatePerson(idOfA, {name:'x'})` → `null`, and A's row is unchanged. Same for medicine, schedule. `deleteAlertContact(idOfA)` → `false`, row still there. `setLinkToken({kind:'person', id: idOfA}, …)` → `false`.
   - `forAccount(B).createMedicine({ personId: idOfA, nickname: 'x' })` rejects (throws). Same for `createSchedule` with A's medicine id.
   - `createAccountWithOwner` twice with the same `authUserId` → second call returns `created: false` and the same account id; `findCarerByAuthUserId` finds it.
+  - `getAccount` returns the plan's limits: an account on `free` → `callMinutesPerMonth 0`, `maxPeople 5`; on `calls_10` → `60` and `10`; `setAccountPlan(id, 'calls_10')` changes both at once; `setAccountPlan(id, 'gold')` rejects.
   - `callSecondsSince(A, since)` ignores B's call seconds. `listAlertContacts(A)` has none of B's.
   - The same Telegram chat id can be linked as a person in A and in B (`consumeLinkToken` succeeds in both); linking it to a second person in the **same** account rejects.
   - `countEventsSince('test_call', since)` counts only this account's events.
@@ -149,17 +158,18 @@ export interface Repo {
 - Consumes: Task 1's `Repo` / `AccountRepo` / row types (implement exactly the same contract).
 
 - [ ] **Step 1: Write the migration SQL**, in one transaction, following spec "Moving the live data" step 1, with these fixed choices:
-  - `accounts` as in the spec **without** `status` and `status_at`; `carers` as in the spec (`carers.account_id … references accounts(id) on delete cascade`) **plus** `auth_user_id uuid not null unique references auth.users(id) on delete cascade`; `alter table … enable row level security` on both (no policies, like every other table).
+  - `plans` first, exactly as the spec's "Plans for AI calls" section, with the four seeded rows (`insert … on conflict (id) do nothing`); `subscriptions` as the spec lists it, with `create unique index subscriptions_one_live on subscriptions(account_id) where status in ('active','past_due')`; RLS on both, no policies.
+  - `accounts` as in the spec **without** `status`, `status_at` and `call_minutes_per_month`, **with** `plan_id text not null default 'free' references plans(id)`; `carers` as in the spec (`carers.account_id … references accounts(id) on delete cascade`) **plus** `auth_user_id uuid not null unique references auth.users(id) on delete cascade`; `alter table … enable row level security` on both (no policies, like every other table).
   - Trigger `carers_delete_empty_account` (after delete on `carers`, for each row): when no carer of `old.account_id` is left, `delete from accounts where id = old.account_id`. So **Delete user** in Supabase → carer gone → account gone → every child row gone by cascade (spec 2026-12-21 item 3). The function is `security definer` with `set search_path = public`.
-  - Operator account: `name 'Pillena'`, `call_minutes_per_month 15`, `timezone 'Asia/Dubai'`. Its owner carer: `auth_user_id` and `email` from **the only row** of `auth.users`; a `DO` block raises `exception 'Expected exactly one login in auth.users, found %'` when the count is not 1. No email literal in the file.
+  - Operator account: `name 'Pillena'`, `plan_id 'operator'`, `timezone 'Asia/Dubai'`. Its owner carer: `auth_user_id` and `email` from **the only row** of `auth.users`; a `DO` block raises `exception 'Expected exactly one login in auth.users, found %'` when the count is not 1. No email literal in the file.
   - `account_id uuid not null references accounts(id) on delete cascade` on `people, medicines, schedules, doses, reminders, events, alert_contacts`, with a temporary default = the operator account id (set with `execute format(... %L ...)` inside the `DO` block), backfilled, then `not null`; an index on each.
   - `unique (id, account_id)` on `people, medicines, schedules, doses`; pair foreign keys exactly as the spec lists, `on delete cascade`.
   - Drop the global `unique (telegram_chat_id)` on `people` and `alert_contacts`; add `unique (account_id, telegram_chat_id)` on both.
   - `people`: `call_consent text not null default 'none' check (call_consent in ('none','asked','yes','no'))`, `call_consent_at timestamptz`, `call_consent_asked_at timestamptz`; then `update people set call_consent = 'yes', call_consent_at = now()`.
   - `doses.missed_reason` check: drop and re-add with `'no_answer','no_call_minutes','no_call_consent','calls_off','quiet_hours'`.
-- [ ] **Step 2: Write the failing tests:** `test/mappers.test.ts` covers the new columns (`account_id`, `call_consent*`, account and carer rows). `test/migration-accounts.test.ts` (skipped without a test database) checks: every old row gets the operator account; every existing person has `call_consent = 'yes'`; an insert without `account_id` (old code path) still works; the migration fails when `auth.users` has 2 rows; deleting a second account's user from `auth.users` removes that account and all its rows and leaves the operator's rows untouched.
+- [ ] **Step 2: Write the failing tests:** `test/mappers.test.ts` covers the new columns (`account_id`, `call_consent*`, account and carer rows). `test/migration-accounts.test.ts` (skipped without a test database) checks: every old row gets the operator account; every existing person has `call_consent = 'yes'`; an insert without `account_id` (old code path) still works; the migration fails when `auth.users` has 2 rows; deleting a second account's user from `auth.users` removes that account and all its rows (its `subscriptions` too) and leaves the operator's rows untouched; the `plans` rows equal `SEED_PLANS`; a second live subscription for one account is refused.
 - [ ] **Step 3: Run** `npx vitest run test/mappers.test.ts` — Expected: FAIL.
-- [ ] **Step 4: Implement** `SupabaseRepo.forAccount` and the account methods. Every `AccountRepo` query adds `.eq('account_id', accountId)`; updates match `id` and `account_id`; a missing row returns `null` / `false`. `createAccountWithOwner`: insert the account, then the carer; on unique violation `23505` for `auth_user_id`, delete the new account and return the existing carer's account with `created: false`. (The memory repo does not model `auth.users`; the cascade and trigger are tested only in the migration test.)
+- [ ] **Step 4: Implement** `SupabaseRepo.forAccount` and the account methods (`getAccount` selects the account with its plan: `select('*, plans(*)')`). Every `AccountRepo` query adds `.eq('account_id', accountId)`; updates match `id` and `account_id`; a missing row returns `null` / `false`. `createAccountWithOwner`: insert the account, then the carer; on unique violation `23505` for `auth_user_id`, delete the new account and return the existing carer's account with `created: false`. (The memory repo does not model `auth.users`; the cascade and trigger are tested only in the migration test.)
 - [ ] **Step 5: Run** `npm test && npm run typecheck` — Expected: pass. If a local database is available (`supabase start`, needs Docker), apply the migration there and run the Supabase contract + migration tests with its URL and key; otherwise write in the task report that they were not run.
 - [ ] **Step 6: Commit** `git commit -m "Migration 1 (accounts, account_id, pair links, call consent, delete-user cascade) and the Supabase AccountRepo"`
 
@@ -171,13 +181,14 @@ export interface Repo {
 
 **Interfaces:**
 - Consumes: Task 1 (`Repo.getAccount`, `listAlertContacts(accountId)`, `callSecondsSince(accountId, since)`).
-- Produces: `MissedReason = 'no_answer' | 'no_call_minutes' | 'no_call_consent' | 'calls_off'`; `LadderContext = { callsOn: boolean; callMinutesLeft: number; callConsent: boolean }` (`callsOn` = `account.callMinutesPerMonth > 0`).
+- Produces: `MissedReason = 'no_answer' | 'no_call_minutes' | 'no_call_consent' | 'calls_off'`; `LadderContext = { callsOn: boolean; callMinutesLeft: number; callConsent: boolean }` (`callsOn` = `account.callMinutesPerMonth > 0`, which is 0 when the plan has calls off).
 
 - [ ] **Step 1: Write the failing tests:**
   - ladder: at the call step, `callsOn: false` → `{ type: 'mark_missed', reason: 'calls_off' }` (checked first); `callConsent: false` → `{ type: 'mark_missed', reason: 'no_call_consent' }` (checked before minutes); `callConsent: true` and minutes left → `{ type: 'call' }`.
-  - tick: an account with `callMinutesPerMonth: 0` and a person with consent `yes` → no call; the dose is missed with `calls_off`, and the alert text contains `no call: calls are not on for this family`.
+  - tick: an account on plan `free` and a person with consent `yes` → no call; the dose is missed with `calls_off`, and the alert text contains `no call: calls are not on for this family`.
   - tick: a missed dose in account A alerts only A's linked contacts; B's contacts get nothing.
-  - tick: A has used all its 2 minutes, B has 15 → B's due call starts, A's dose is marked missed with `no_call_minutes`.
+  - tick: an account moved to `calls_5` with `setAccountPlan` between two ticks → the second tick calls (limits are read per tick, never cached across ticks).
+  - tick: A has used all its minutes, B has minutes left → B's due call starts, A's dose is marked missed with `no_call_minutes`.
   - tick: month start in the account timezone — an `Asia/Dubai` account with a call of 600 s created at `2026-12-31T21:30:00Z`: at `2027-01-01T06:00:00Z` the used minutes this month are 10.
   - tick: a person with `callConsent` `none`, `asked` or `no` is not called; the dose is missed with `no_call_consent`, and the alert text contains `no call: the person has not agreed to calls yet`.
   - confirm: the "took it after all" alert goes only to the dose's account contacts.
@@ -197,22 +208,23 @@ export interface Repo {
 - Produces:
   - `AuthVerifier.verify(token): Promise<{ userId: string; email: string; provider: 'email' | 'google' } | null>` (`provider` from the Supabase user's `app_metadata.provider`; anything not `google` is `email`). The production verifier returns `null` when the user's `banned_until` is in the future (spec 2026-12-21 item 3: don't rely on Supabase refusing the token).
   - `FakeAuth(users: Record<string, { userId: string; email: string; provider?: 'email' | 'google' }>)`: a token maps to a user. Dev mode uses `{ dev: { userId: 'dev-user', email: config.adminEmail } }`.
-  - `AppConfig` gains `newAccountCallMinutes: number` (`NEW_ACCOUNT_CALL_MINUTES`, default `0`, a number ≥ 0).
+  - `AppConfig` gains `newAccountPlan: string` (`NEW_ACCOUNT_PLAN`, default `free`). At start, the server checks the id exists in `plans`; an unknown id stops the start with `NEW_ACCOUNT_PLAN "<id>" is not a plan`.
   - `sessionMiddleware(deps: Deps, hooks: { onNewAccount(account: Account, carer: Carer, provider: 'email' | 'google'): Promise<void> })` — Hono middleware. Sets `c.set('repo', AccountRepo)` and `c.set('account', Account)`. A failing `onNewAccount` is logged and never fails the request.
   - `notifyNewAccount(account: Account, carer: Carer, provider: 'email' | 'google', deps: Deps): Promise<void>` in `src/accounts/notify.ts` — the `onNewAccount` hook that `buildApp` registers.
-  - Route `GET /api/me` → `{ email: string; account: { id, name, timezone, callMinutesPerMonth } }`.
-  - Constant `MAX_PEOPLE_PER_ACCOUNT = 5` in `src/http/admin.ts`.
+  - Route `GET /api/me` → `{ email: string; account: { id, name, timezone, callMinutesPerMonth, maxPeople, plan: { id, name, callsEnabled } } }`.
+  - The people limit is `account.maxPeople` (no constant).
 - Consumes: Task 1 repo methods (`createAccountWithOwner`, `findCarerByAuthUserId`, `findOwnerByEmail`, `listAlertContacts(accountId)`).
 
 - [ ] **Step 1: Write the failing tests** (`test/session.test.ts`, with `FakeAuth` and `MemoryRepo`):
   - no token / bad token → 401 `{ error: 'Please sign in.' }`.
-  - first request of an unknown user with `X-Timezone: Europe/Berlin` → creates one account (`timezone 'Europe/Berlin'`, `callMinutesPerMonth 0`, `name` = the part of the email before `@`) and one owner carer; the same request already succeeds (`GET /api/people` → 200 `[]`); `onNewAccount` called once with provider.
+  - first request of an unknown user with `X-Timezone: Europe/Berlin` → creates one account (`timezone 'Europe/Berlin'`, plan `free` → `callMinutesPerMonth 0`, `maxPeople 5`, `name` = the part of the email before `@`) and one owner carer; the same request already succeeds (`GET /api/people` → 200 `[]`); `onNewAccount` called once with provider.
   - a second request reuses it; two first requests at the same time (`Promise.all`) make one account and one `onNewAccount` call.
   - `onNewAccount` throws → the request still answers 200 and an error is logged with the account id (no email).
   - missing or invalid `X-Timezone` (`'Mars/Olympus'`) → account timezone = `config.defaultTimezone`; never 500.
   - **Mehmet's login:** a carer that already exists (seeded like the migration does) → that account, no new account, no `onNewAccount`.
   - `/api/public-config` still needs no token.
-  - admin: a 6th `POST /api/people` in one account → 400 `{ error: 'An account can have at most 5 people.' }`.
+  - admin: a 6th `POST /api/people` on plan `free` → 400 `{ error: 'Your plan allows at most 5 people.' }`; after `setAccountPlan(id, 'calls_10')` the 6th works and the 11th → 400 `Your plan allows at most 10 people.`
+  - `NEW_ACCOUNT_PLAN=calls_5` → a new account is on `calls_5`.
   - admin: `/doses`, `/calendar`, `/usage` use the account timezone and `account.callMinutesPerMonth` (`/usage` → `callMinutesLimit` = the account's value).
   - Structural: the text of `src/http/admin.ts` does not match `/deps\.repo|\{\s*repo\b[^}]*\}\s*=\s*deps/`.
 - [ ] **Step 2: Write the failing ban and notice tests:**
@@ -221,7 +233,7 @@ export interface Repo {
 - [ ] **Step 3: Run** `npx vitest run test/session.test.ts test/admin.test.ts test/auth.test.ts test/notify.test.ts` — Expected: FAIL.
 - [ ] **Step 4: Implement** `session.ts` and `notify.ts`, and replace Task 1's temporary middleware with the session middleware. `ADMIN_EMAIL` no longer limits who can log in (spec "Who is calling"); it only finds the operator account.
 - [ ] **Step 5: Run** `npm test && npm run typecheck` — Expected: pass.
-- [ ] **Step 6: Commit** `git commit -m "Login session: account per login with no approval, ban check, new-account notice, /api/me, 5-people limit"`
+- [ ] **Step 6: Commit** `git commit -m "Login session: account per login with no approval, ban check, new-account notice, /api/me, plan limits"`
 
 ### Task 5: Call consent and safe test calls
 
@@ -244,7 +256,7 @@ export interface Repo {
   - a consent button pressed from another chat → ignored, consent unchanged.
   - `PATCH /api/people/:id` with a new phone → consent `none` and the question is sent again (if linked); a patch without a phone change keeps consent.
   - ask-consent: works once; a second call within 24 h → 400 `You can ask again tomorrow.`; after 24 h → works.
-  - test call: another account's person → 404; an account with `callMinutesPerMonth: 0` → 400 `Calls are not on for this family.` (checked first); consent not `yes` → 400 `This person has not agreed to calls yet.`; no minutes left → 400 `No call minutes left this month.`; the 4th call in one local day (account timezone) → 400 `Only 3 test calls a day.`; a successful call adds a `test_call` event and calls the person's own phone.
+  - test call: another account's person → 404; an account on plan `free` → 400 `Calls are not on for this family.` (checked first); consent not `yes` → 400 `This person has not agreed to calls yet.`; no minutes left → 400 `No call minutes left this month.`; the 4th call in one local day (account timezone) → 400 `Only 3 test calls a day.`; a successful call adds a `test_call` event and calls the person's own phone.
 - [ ] **Step 2: Run** `npx vitest run test/consent.test.ts test/admin.test.ts test/telegram-webhook.test.ts` — Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** `npm test && npm run typecheck` — Expected: pass.
@@ -288,7 +300,7 @@ export interface Repo {
 - [ ] **Step 1: Write the failing tests:**
   - each person shows `Calls: agreed` / `Calls: waiting for answer` / `Calls: said no` / `Calls: not asked`; a person without Telegram shows `Not on Telegram: Pillena can't ask, so it never calls.`
   - "Ask again" posts to ask-consent and shows the server's error text when refused; it is hidden for `yes` and for people without Telegram.
-  - Settings "Call me now": a select of the account's people whose consent is `yes`; with none, the text `Nobody has agreed to calls yet.` and the button is disabled; when `/api/me` shows `callMinutesPerMonth: 0`, the section shows only `Calls are not on for this family yet. Reminders and alerts work on Telegram.`; the request sends `{ personId }`.
+  - Settings "Call me now": a select of the account's people whose consent is `yes`; with none, the text `Nobody has agreed to calls yet.` and the button is disabled; Settings shows `Plan: Free (Telegram only)` (the plan's name; `(Telegram only)` only when `callsEnabled` is false), with no upgrade button; when `/api/me` shows `callMinutesPerMonth: 0`, the "Call me now" section shows only `Calls are not on for this family yet. Reminders and alerts work on Telegram.`; the request sends `{ personId }`.
   - An account with no people: the overview shows one next step `Add the first person you care for` linking to `#/people`.
   - Landing: the two "Join the list" lines become `Free to start. Reminders come on Telegram.`; every sign-up button opens `#/signup` (now Create an account).
 - [ ] **Step 2: Run** `npx vitest run --config web/vite.config.ts` — Expected: FAIL.
@@ -319,7 +331,7 @@ export interface Repo {
 - Create: `docs/RUNBOOK-PHASE1.md`, `supabase/migrations/20261222000000_drop_account_defaults.sql` (**kept out of the branch until go-live**: write it in the runbook as a code block, and add the file only in the go-live step, because `supabase db push` would apply it together with migration 1)
 
 - [ ] **Step 1:** Dev mode: `FakeAuth` with `dev` (the seeded operator) and `dev-b` (`b@example.com`, a new login → its own empty account); the dev login page shows both buttons (`Sign in (dev mode)`, `Sign in as a new user (dev mode)`). Test: `test/server.test.ts` — `dev-b` gets `[]` people, `dev` gets the seeded people.
-- [ ] **Step 2:** `.env.example` and docs: add `NEW_ACCOUNT_CALL_MINUTES`; remove `CALL_MINUTES_PER_MONTH`. No `APPROVAL_REQUIRED`, no `RESEND_API_KEY`.
+- [ ] **Step 2:** `.env.example` and docs: add `NEW_ACCOUNT_PLAN`; remove `CALL_MINUTES_PER_MONTH`. No `APPROVAL_REQUIRED`, no `RESEND_API_KEY`.
 - [ ] **Step 3:** `docs/RUNBOOK-PHASE1.md`, in order:
   1. Mehmet's dashboard steps (he does them himself; no secret in chat or git): Resend account, add domain `pillena.com`, add its DNS records in Cloudflare; Supabase → Authentication: sign-up ON, Confirm email ON, minimum password 8, custom SMTP with Resend (this is the only place the Resend key goes), Google provider (Google Cloud OAuth client; redirect URI `https://pvnnbzbumfrfwkvvhmhw.supabase.co/auth/v1/callback`), URL config (Site URL `https://pillena.com`, redirects `https://pillena.com/**`, `http://localhost:5173/**`, `http://localhost:3000/**`); Cloudflare Email Routing so `hello@pillena.com` forwards to his inbox (the privacy page's contact address).
   2. Mehmet checks his login still works with the old code, then sets a password with "Forgot password" (it uses the new SMTP).
@@ -329,7 +341,7 @@ export interface Repo {
   6. Add migration 2 and push it after the first real tick on the new code.
   7. The manual checks from the spec's "Done when".
   8. How to stop an account (Supabase → Authentication → Users): **Ban user** → their login and the website stop at once; their people's Telegram reminders keep going. **Delete user** → the account and all its data are deleted (migration 1's cascade + trigger). Plus the SQL to find an account id by email: `select account_id from carers where email = '<email>';`
-  9. One SQL line to turn calls on for a family: `update accounts set call_minutes_per_month = <n> where id = '<account id>';` (0 turns them off again).
+  9. One SQL line to turn calls on for a family: `update accounts set plan_id = 'calls_5' where id = '<account id>';` (`'free'` turns them off again). Change a plan's price or minute cap: `update plans set call_minutes_per_month = <n> where id = 'calls_5';`. Check the minute caps against the real cost per call minute before selling.
 - [ ] **Step 4: Run** `npm test && npm run typecheck && npm run typecheck:web && npx vitest run --config web/vite.config.ts && npm run build` — Expected: all pass.
 - [ ] **Step 5: Commit** `git commit -m "Dev mode with two users, docs for accounts, Phase 1 runbook"`
 
