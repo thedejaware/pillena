@@ -16,6 +16,7 @@ export function Privacy() {
       <h3>What we store</h3>
       <ul>
         <li>The email of each carer who signs in.</li>
+        <li>If you sign in with Google, we get your name, email and profile picture from Google.</li>
         <li>The names, Telegram chats and phone numbers of the people you remind and of your alert contacts.</li>
         <li>Medicine nicknames, schedules and dose history.</li>
         <li>Call records: how long a call was and how it ended.</li>
