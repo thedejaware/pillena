@@ -419,6 +419,23 @@ describe('tests and voice preview', () => {
     expect(r).toEqual({ sent: 1 });
     expect(telegram.sent).toEqual([expect.objectContaining({ kind: 'message', chatId: 99, text: 'Pillena test ✅ Telegram works.' })]);
   });
+  it('Telegram test: the 6th press in one local day is refused, per account', async () => {
+    const a = await acct.createAlertContact({ name: 'A' });
+    await acct.setLinkToken({ kind: 'alert_contact', id: a.id }, 'tok', new Date(NOW.getTime() + 1000));
+    await repo.consumeLinkToken('tok', 99, NOW);
+    // Yesterday in Dubai (23:59) and another account's presses do not count.
+    const other = await seedAccount(repo);
+    repo.now = () => new Date('2026-12-03T19:59:00Z');
+    for (let i = 0; i < 5; i++) await acct.addEvent({ type: 'test_telegram' });
+    repo.now = () => NOW;
+    for (let i = 0; i < 5; i++) await other.repo.addEvent({ type: 'test_telegram' });
+
+    for (let i = 0; i < 5; i++) expect((await call('POST', '/test/telegram')).status).toBe(200);
+    const r = await call('POST', '/test/telegram');
+    expect(r.status).toBe(400);
+    expect((await json(r)).error).toBe('Only 5 test messages a day.');
+    expect(telegram.sent).toHaveLength(5);
+  });
   it('starts a test call to the person own phone and logs a test_call event', async () => {
     repo.now = () => NOW;
     const { person } = await seed();

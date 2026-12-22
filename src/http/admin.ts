@@ -416,8 +416,13 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
 
   // ----- tests -----
   app.post('/test/telegram', async (c) => {
+    const repo = c.get('repo');
+    const today = DateTime.fromJSDate(deps.now(), { zone: c.get('account').timezone }).startOf('day').toJSDate();
+    if ((await repo.countEventsSince('test_telegram', today)) >= 5) throw new HttpError(400, 'Only 5 test messages a day.');
+    // Counted before sending, so a failed send is a press too.
+    await repo.addEvent({ type: 'test_telegram' });
     let sent = 0;
-    for (const a of await c.get('repo').listAlertContacts()) {
+    for (const a of await repo.listAlertContacts()) {
       if (a.telegramChatId === null) continue;
       try {
         await deps.telegram.sendMessage(a.telegramChatId, 'Pillena test ✅ Telegram works.');

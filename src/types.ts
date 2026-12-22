@@ -148,6 +148,7 @@ export type EventType =
   | 'block_notice'
   | 'block_end_notice'
   | 'test_call'
+  | 'test_telegram'
   | 'consent_asked'
   | 'consent_answer'
   | 'error';
