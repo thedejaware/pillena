@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { useState } from 'react';
 import { Logo } from '../Logo';
 
-export function ForgotPassword({ supabase }: { supabase: Pick<SupabaseClient, 'auth'> }) {
+export function ForgotPassword({ supabase, notice }: { supabase: Pick<SupabaseClient, 'auth'>; notice?: string }) {
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
@@ -31,6 +31,11 @@ export function ForgotPassword({ supabase }: { supabase: Pick<SupabaseClient, 'a
         </a>
       </h1>
       <h2>Forgot password</h2>
+      {notice && !sent && (
+        <p role="status" className="auth-notice">
+          {notice}
+        </p>
+      )}
       {sent ? (
         <p>Check your email. If {email.trim()} has an account, we sent a link to choose a new password.</p>
       ) : (

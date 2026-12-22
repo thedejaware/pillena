@@ -1411,6 +1411,12 @@ article.lp-msg-alert {
   font-size: 1.8rem;
   margin: 0;
 }
+.auth-notice {
+  padding: 12px 14px;
+  background: var(--card);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
 .auth-or {
   margin: 0;
   text-align: center;

@@ -7,6 +7,8 @@ interface Props {
   devMode: boolean;
   supabase: Pick<SupabaseClient, 'auth'> | null;
   onToken(token: string): void;
+  /** Shown above the form, e.g. after a confirm link opened on another device. */
+  notice?: string;
 }
 
 const LOGO = (
@@ -17,7 +19,7 @@ const LOGO = (
   </h1>
 );
 
-export function SignIn({ devMode, supabase, onToken }: Props) {
+export function SignIn({ devMode, supabase, onToken, notice }: Props) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -68,6 +70,11 @@ export function SignIn({ devMode, supabase, onToken }: Props) {
     <main className="login stack">
       {LOGO}
       <h2 className="auth-title">Sign in</h2>
+      {notice && (
+        <p role="status" className="auth-notice">
+          {notice}
+        </p>
+      )}
       <button type="button" className="secondary" onClick={() => void google()}>
         Continue with Google
       </button>

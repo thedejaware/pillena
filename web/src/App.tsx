@@ -83,6 +83,8 @@ export function App() {
   const hash = useHash();
   // The email just used on Create an account, shown on the check-email page.
   const [signedUpEmail, setSignedUpEmail] = useState<string | undefined>(undefined);
+  // What to say after an email link that could not log in here. Gone after the next login.
+  const [linkNotice, setLinkNotice] = useState('');
 
   // The page to open after logging in: a page link opened while logged out, else Overview.
   const afterLogin = useRef(isAppPage(window.location.hash) ? window.location.hash : '#/overview');
@@ -90,6 +92,7 @@ export function App() {
   const setToken = useCallback((t: string | null) => {
     tokenRef.current = t;
     setTokenState(t);
+    if (t) setLinkNotice('');
     // Logged in from an auth page: open the page they came for, so the address and the tab bar match.
     if (t && AUTH_PAGES.includes(window.location.hash)) {
       window.location.hash = afterLogin.current;
@@ -125,8 +128,12 @@ export function App() {
         if (!c.devMode && c.supabaseUrl) {
           try {
             // PKCE: email links and Google come back as ?code=… (a query), not a #access_token hash that breaks hash routes.
+            // Read the address first: the client takes ?code=… out of it.
+            const query = new URLSearchParams(window.location.search);
+            const reset = query.get('auth') === 'reset';
+            const confirmed = query.get('auth') === 'confirmed';
+            const linkFailed = query.has('error') || window.location.hash.startsWith('#error=');
             supabase.current = createClient(c.supabaseUrl, c.supabaseAnonKey, { auth: { flowType: 'pkce' } });
-            const reset = new URLSearchParams(window.location.search).get('auth') === 'reset';
             supabase.current.auth.onAuthStateChange((event) => {
               if (event === 'PASSWORD_RECOVERY') window.location.hash = '#/reset';
             });
@@ -134,7 +141,16 @@ export function App() {
               .getSession()
               .then(({ data }) => {
                 if (data.session) setToken(data.session.access_token);
-                if (reset) window.location.hash = '#/reset';
+                // No session: the link was opened on another device than the one that asked for it (PKCE), or it is old.
+                if (reset && !data.session) {
+                  setLinkNotice('This link does not work in this browser. Ask for a new link here, and open it on this device.');
+                  window.location.hash = '#/forgot';
+                } else if (reset) {
+                  window.location.hash = '#/reset';
+                } else if (confirmed && !data.session) {
+                  setLinkNotice(linkFailed ? 'This link has expired or was already used. Try to sign in.' : 'Your email is confirmed. Sign in to continue.');
+                  window.location.hash = '#/login';
+                }
                 // The session is read: take ?code=… and ?auth=… out of the address.
                 if (window.location.search) window.history.replaceState(null, '', window.location.pathname + window.location.hash);
               })
@@ -172,9 +188,9 @@ export function App() {
       );
     }
     if (client && hash === '#/check-email') return <CheckEmail email={signedUpEmail} />;
-    if (client && hash === '#/forgot') return <ForgotPassword supabase={client} />;
+    if (client && hash === '#/forgot') return <ForgotPassword supabase={client} notice={linkNotice} />;
     if (!AUTH_PAGES.includes(hash)) return <Landing />;
-    return <SignIn devMode={config.devMode} supabase={client} onToken={setToken} />;
+    return <SignIn devMode={config.devMode} supabase={client} onToken={setToken} notice={linkNotice} />;
   }
 
   const personMatch = /^#\/people\/(.+)$/.exec(hash);

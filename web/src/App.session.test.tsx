@@ -95,6 +95,32 @@ it('loading with ?auth=reset opens the reset page and removes the query from the
   expect(window.location.hash).toBe('#/reset');
 });
 
+// A link opened on another device has no session here: PKCE only logs in the browser that asked for the link.
+it('a confirm link opened on another device shows Sign in and says the email is confirmed', async () => {
+  session.token = null;
+  window.history.replaceState(null, '', '/?auth=confirmed&code=abc');
+  render(<App />);
+  expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('Your email is confirmed. Sign in to continue.');
+  expect(window.location.search).toBe('');
+});
+
+it('an expired or used confirm link shows Sign in and does not say the email is confirmed', async () => {
+  session.token = null;
+  window.history.replaceState(null, '', '/?auth=confirmed&error=access_denied&error_code=otp_expired#error=access_denied&error_code=otp_expired');
+  render(<App />);
+  expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('This link has expired or was already used. Try to sign in.');
+});
+
+it('a reset link opened on another device asks for a new link instead of showing a form that cannot save', async () => {
+  session.token = null;
+  window.history.replaceState(null, '', '/?auth=reset&code=abc');
+  render(<App />);
+  expect(await screen.findByRole('status')).toHaveTextContent('This link does not work in this browser. Ask for a new link here, and open it on this device.');
+  expect(window.location.hash).toBe('#/forgot');
+});
+
 it('loading with ?auth=confirmed lands in the app and removes the query', async () => {
   window.history.replaceState(null, '', '/?auth=confirmed&code=abc');
   render(<App />);
