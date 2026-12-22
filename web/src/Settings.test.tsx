@@ -29,18 +29,19 @@ function fakeApi(account: unknown, people: unknown[], post = vi.fn(async () => (
 describe('Settings: privacy and Delete my account', () => {
   const del = (fn = vi.fn(async () => ({ ok: true }))) => fn;
 
-  it('has a Privacy link to #/privacy', async () => {
+  it('has a Privacy policy link to #/privacy', async () => {
     render(<Settings api={fakeApi(FREE, [ayla])} />);
-    expect(await screen.findByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '#/privacy');
+    expect(await screen.findByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '#/privacy');
   });
 
-  it('keeps the button disabled until the box holds exactly DELETE, then deletes and signs out', async () => {
+  it('opens the confirm box with Delete, keeps the button disabled until it holds exactly DELETE, then deletes and signs out', async () => {
     const delFn = del();
     const onSignOut = vi.fn();
     const api = { ...fakeApi(FREE, [ayla]), del: delFn } as unknown as Api;
     const user = userEvent.setup();
     render(<Settings api={api} onSignOut={onSignOut} />);
-    const button = await screen.findByRole('button', { name: 'Delete my account' });
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    const button = screen.getByRole('button', { name: 'Delete my account' });
     expect(button).toBeDisabled();
     const box = screen.getByLabelText('Type DELETE to confirm');
     await user.type(box, 'delete');
@@ -61,7 +62,8 @@ describe('Settings: privacy and Delete my account', () => {
     const api = { ...fakeApi(FREE, [ayla]), del: delFn } as unknown as Api;
     const user = userEvent.setup();
     render(<Settings api={api} onSignOut={onSignOut} />);
-    await user.type(await screen.findByLabelText('Type DELETE to confirm'), 'DELETE');
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    await user.type(screen.getByLabelText('Type DELETE to confirm'), 'DELETE');
     await user.click(screen.getByRole('button', { name: 'Delete my account' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Something broke.');
     expect(onSignOut).not.toHaveBeenCalled();
@@ -69,21 +71,22 @@ describe('Settings: privacy and Delete my account', () => {
 
   it('the super admin account has no Delete section', async () => {
     render(<Settings api={fakeApi({ ...FREE, isSuperAdmin: true }, [ayla])} />);
-    expect(await screen.findByText('Plan: Free (Telegram only)')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Delete my account' })).toBeNull();
+    expect(await screen.findByText('Free (Telegram only)')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
   });
 });
 
 describe('Settings', () => {
-  it('shows the plan name, with Telegram only when calls are off, and no upgrade button', async () => {
+  it('shows the signed-in email and the plan name, with Telegram only when calls are off, and no upgrade button', async () => {
     render(<Settings api={fakeApi(FREE, [ayla])} />);
-    expect(await screen.findByText('Plan: Free (Telegram only)')).toBeInTheDocument();
+    expect(await screen.findByText('Free (Telegram only)')).toBeInTheDocument();
+    expect(screen.getByText('a@example.com')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /upgrade/i })).toBeNull();
   });
 
   it('shows only the plan name when calls are on', async () => {
     render(<Settings api={fakeApi(CALLS, [ayla])} />);
-    expect(await screen.findByText('Plan: Calls 5')).toBeInTheDocument();
+    expect(await screen.findByText('Calls 5')).toBeInTheDocument();
   });
 
   it('with no call minutes, the Call me now section shows only the calls-off text', async () => {
