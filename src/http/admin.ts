@@ -141,7 +141,6 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
       isSuperAdmin: await c.get('isSuperAdmin')(),
       account: {
         id: a.id,
-        name: a.name,
         timezone: a.timezone,
         callMinutesPerMonth: a.callMinutesPerMonth,
         maxPeople: a.maxPeople,

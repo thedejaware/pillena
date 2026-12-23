@@ -80,10 +80,9 @@ describe('mappers', () => {
 
   it('account (with its plan), plan and carer rows', () => {
     const plan = { id: 'calls_5', name: 'AI calls, up to 5 people', calls_enabled: true, call_minutes_per_month: 30, max_people: 5, price_cents: 500, currency: 'USD', is_public: true };
-    const row = { id: 'acc1', name: 'demo', timezone: 'Asia/Dubai', plan_id: 'calls_5', created_at: '2026-12-05T05:00:00+00:00', plans: plan };
+    const row = { id: 'acc1', timezone: 'Asia/Dubai', plan_id: 'calls_5', created_at: '2026-12-05T05:00:00+00:00', plans: plan };
     expect(accountFromRow(row)).toEqual({
       id: 'acc1',
-      name: 'demo',
       timezone: 'Asia/Dubai',
       plan: { id: 'calls_5', name: 'AI calls, up to 5 people', callsEnabled: true, callMinutesPerMonth: 30, maxPeople: 5, priceCents: 500, currency: 'USD', isPublic: true },
       callMinutesPerMonth: 30,

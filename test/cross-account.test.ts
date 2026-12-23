@@ -35,7 +35,7 @@ let scheduleChanges: string[];
 
 /** One account with a linked person, a medicine, a schedule, a dose, a reminder and a linked alert contact. */
 async function seedFamily(label: string, authUserId: string, personChat: number, alertChat: number): Promise<Family> {
-  const seeded = await seedAccount(repo, { authUserId, email: `${label}@example.com`, name: `family-${label}` });
+  const seeded = await seedAccount(repo, { authUserId, email: `${label}@example.com` });
   const acct = seeded.repo;
   const person = await acct.createPerson({ name: `Person ${label}`, phone: label === 'alpha' ? '+971500000001' : '+971500000002' });
   await repo.updatePerson(person.id, { telegramChatId: personChat, callConsent: 'yes' });
@@ -128,7 +128,6 @@ const call = (method: string, path: string, opts: { token?: string | null; body?
 /** All of A's ids and names: none may show up in an answer to B. */
 const aSecrets = () => [
   a.account.id,
-  a.account.name,
   a.person.id,
   a.person.name,
   a.person.phone,

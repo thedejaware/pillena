@@ -32,7 +32,6 @@ export interface Me {
   isSuperAdmin: boolean;
   account: {
     id: string;
-    name: string;
     timezone: string;
     callMinutesPerMonth: number;
     maxPeople: number;

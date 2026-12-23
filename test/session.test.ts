@@ -81,7 +81,7 @@ describe('session', () => {
     expect(repo.accounts.size).toBe(1);
     expect(repo.carers.size).toBe(1);
     const account = [...repo.accounts.values()][0]!;
-    expect(account).toMatchObject({ name: 'ayla', timezone: 'Europe/Berlin', planId: 'free' });
+    expect(account).toMatchObject({ timezone: 'Europe/Berlin', planId: 'free' });
     expect([...repo.carers.values()][0]).toMatchObject({ role: 'owner', authUserId: 'user-1', email: 'ayla@example.com' });
     expect(newAccounts).toHaveLength(1);
     expect(newAccounts[0]).toMatchObject({ provider: 'email' });
@@ -130,7 +130,6 @@ describe('session', () => {
     const { account } = await repo.createAccountWithOwner({
       authUserId: 'user-m',
       email: 'owner@example.com',
-      name: 'Mehmet',
       timezone: 'Asia/Dubai',
       planId: 'super_admin',
     });
@@ -153,7 +152,6 @@ describe('session', () => {
       isSuperAdmin: false,
       account: {
         id: [...repo.accounts.keys()][0],
-        name: 'ayla',
         timezone: 'Europe/Berlin',
         callMinutesPerMonth: 0,
         maxPeople: 5,

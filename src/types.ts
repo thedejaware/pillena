@@ -28,7 +28,6 @@ export interface Plan {
 /** callMinutesPerMonth and maxPeople are read from the account's plan (callMinutesPerMonth = 0 when the plan has calls off). */
 export interface Account {
   id: string;
-  name: string;
   timezone: string;
   plan: Plan;
   callMinutesPerMonth: number;
@@ -49,7 +48,6 @@ export type CallConsent = 'none' | 'asked' | 'yes' | 'no';
 export interface NewAccount {
   authUserId: string;
   email: string;
-  name: string;
   timezone: string;
   planId: PlanId;
 }

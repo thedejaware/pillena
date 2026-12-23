@@ -13,7 +13,7 @@ const ayla = { ...base, id: 'p1', name: 'Ayla', telegramChatId: 1, callConsent: 
 const demo = { ...base, id: 'p2', name: 'Demo', telegramChatId: 2, callConsent: 'asked' };
 
 function me(plan: { id: string; name: string; callsEnabled: boolean }, callMinutesPerMonth: number) {
-  return { email: 'a@example.com', account: { id: 'a1', name: 'Demo', timezone: 'Asia/Dubai', callMinutesPerMonth, maxPeople: 5, plan } };
+  return { email: 'a@example.com', account: { id: 'a1', timezone: 'Asia/Dubai', callMinutesPerMonth, maxPeople: 5, plan } };
 }
 const FREE = me({ id: 'free', name: 'Free', callsEnabled: false }, 0);
 const CALLS = me({ id: 'calls_5', name: 'Calls 5', callsEnabled: true }, 30);

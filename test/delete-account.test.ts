@@ -31,7 +31,7 @@ interface Family {
 }
 
 async function seedFamily(label: string, authUserId: string, chat: number, email: string): Promise<Family> {
-  const seeded = await seedAccount(repo, { authUserId, email, name: `family-${label}`, planId: 'free' });
+  const seeded = await seedAccount(repo, { authUserId, email, planId: 'free' });
   const acct = seeded.repo;
   const person = await acct.createPerson({ name: `Person ${label}`, phone: '+971500000001' });
   await repo.updatePerson(person.id, { telegramChatId: chat, callConsent: 'yes' });

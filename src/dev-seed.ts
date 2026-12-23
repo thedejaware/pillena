@@ -15,7 +15,6 @@ export async function seedDemo(repo: Repo, adminEmail: string): Promise<void> {
   const { account } = await repo.createAccountWithOwner({
     authUserId: 'dev-user',
     email: adminEmail,
-    name: 'Demo',
     timezone: 'Asia/Dubai',
     planId: 'super_admin',
   });

@@ -112,7 +112,7 @@ export class SupabaseRepo implements Repo {
 
   async createAccountWithOwner(input: NewAccount): Promise<{ account: Account; carer: Carer; created: boolean }> {
     const acc = await one(
-      this.db.from('accounts').insert({ name: input.name, timezone: input.timezone, plan_id: input.planId }).select(WITH_PLAN).single(),
+      this.db.from('accounts').insert({ timezone: input.timezone, plan_id: input.planId }).select(WITH_PLAN).single(),
       'createAccountWithOwner (account)',
     );
     const { data, error } = await this.db

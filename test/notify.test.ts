@@ -30,7 +30,6 @@ async function superAdmin(repo: MemoryRepo, chatIds: number[]) {
   const { account } = await repo.createAccountWithOwner({
     authUserId: 'user-admin',
     email: 'admin@example.com',
-    name: 'admin',
     timezone: 'Asia/Dubai',
     planId: 'super_admin',
   });
@@ -44,7 +43,7 @@ async function superAdmin(repo: MemoryRepo, chatIds: number[]) {
 }
 
 async function newcomer(repo: MemoryRepo) {
-  return repo.createAccountWithOwner({ authUserId: 'user-b', email: 'b@example.com', name: 'b', timezone: 'Asia/Dubai', planId: 'free' });
+  return repo.createAccountWithOwner({ authUserId: 'user-b', email: 'b@example.com', timezone: 'Asia/Dubai', planId: 'free' });
 }
 
 describe('notifyNewAccount', () => {

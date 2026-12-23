@@ -30,7 +30,6 @@ export async function seedAccount(
   const { account, carer } = await repo.createAccountWithOwner({
     authUserId: randomUUID(),
     email: `owner-${accountCounter}@example.com`,
-    name: 'demo',
     timezone: 'Asia/Dubai',
     planId: 'super_admin',
     ...over,

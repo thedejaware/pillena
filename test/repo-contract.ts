@@ -70,7 +70,6 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
         const again = await repo.createAccountWithOwner({
           authUserId: '11111111-1111-4111-8111-111111111111',
           email: 'other@example.com',
-          name: 'demo',
           timezone: 'Asia/Dubai',
           planId: 'free',
         });

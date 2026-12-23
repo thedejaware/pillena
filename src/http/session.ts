@@ -51,7 +51,6 @@ export function sessionMiddleware(deps: Deps, hooks: SessionHooks): MiddlewareHa
       const made = await deps.repo.createAccountWithOwner({
         authUserId: user.userId,
         email: user.email,
-        name: user.email.split('@')[0] || 'account',
         timezone: requestTimezone(c.req.header('X-Timezone'), deps.config.defaultTimezone),
         planId: deps.config.newAccountPlan,
       });

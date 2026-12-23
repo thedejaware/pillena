@@ -40,7 +40,6 @@ interface LinkToken {
 
 interface AccountData {
   id: string;
-  name: string;
   timezone: string;
   planId: PlanId;
   createdAt: Date;
@@ -80,7 +79,6 @@ export class MemoryRepo implements Repo {
     const plan = clone(must(this.plans.get(a.planId), 'plan'));
     return {
       id: a.id,
-      name: a.name,
       timezone: a.timezone,
       plan,
       callMinutesPerMonth: plan.callsEnabled ? plan.callMinutesPerMonth : 0,
@@ -93,7 +91,7 @@ export class MemoryRepo implements Repo {
     const existing = [...this.carers.values()].find((c) => c.authUserId === input.authUserId);
     if (existing) return { account: this.toAccount(must(this.accounts.get(existing.accountId), 'account')), carer: clone(existing), created: false };
     must(this.plans.get(input.planId), 'plan');
-    const a: AccountData = { id: randomUUID(), name: input.name, timezone: input.timezone, planId: input.planId, createdAt: this.now() };
+    const a: AccountData = { id: randomUUID(), timezone: input.timezone, planId: input.planId, createdAt: this.now() };
     this.accounts.set(a.id, a);
     const carer: Carer = { id: randomUUID(), accountId: a.id, authUserId: input.authUserId, email: input.email, role: 'owner' };
     this.carers.set(carer.id, carer);

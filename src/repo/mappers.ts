@@ -90,7 +90,6 @@ export function accountFromRow(r: Row): Account {
   const plan = planFromRow(r.plans);
   return {
     id: r.id,
-    name: r.name,
     timezone: r.timezone,
     plan,
     callMinutesPerMonth: plan.callsEnabled ? plan.callMinutesPerMonth : 0,
