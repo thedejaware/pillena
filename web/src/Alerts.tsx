@@ -32,6 +32,7 @@ export function Alerts({ api }: { api: Api }) {
               type="button"
               className="secondary"
               onClick={async () => {
+                setError('');
                 await api.del(`/alert-contacts/${c.id}`);
                 await load();
               }}
@@ -42,6 +43,12 @@ export function Alerts({ api }: { api: Api }) {
           <LinkTelegram api={api} path={`/alert-contacts/${c.id}/link`} linked={c.telegramChatId !== null} />
         </div>
       ))}
+      {/* Above the form: below it, the tab bar can hide the text on a phone. */}
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
       <form
         className="card stack"
         onSubmit={async (e) => {
@@ -62,11 +69,6 @@ export function Alerts({ api }: { api: Api }) {
         </label>
         <button type="submit">Add alert contact</button>
       </form>
-      {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
-      )}
     </section>
   );
 }

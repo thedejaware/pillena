@@ -154,6 +154,12 @@ export function PersonDetail({ api, personId }: { api: Api; personId: string }) 
       {meds.map((m) => (
         <MedicineCard key={m.id} api={api} med={m} reload={load} callsOn={callsOn} />
       ))}
+      {/* Above the form: below it, the tab bar can hide the text on a phone. */}
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
       {adding ? (
         <form
           className="card stack"
@@ -178,11 +184,6 @@ export function PersonDetail({ api, personId }: { api: Api; personId: string }) 
         <button type="button" onClick={() => setAdding(true)}>
           Add medicine
         </button>
-      )}
-      {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
       )}
     </section>
   );

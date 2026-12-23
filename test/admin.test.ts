@@ -295,6 +295,61 @@ describe('schedules', () => {
   });
 });
 
+describe('limits per account', () => {
+  it('10 medicines per person, paused ones included; another person has their own 10', async () => {
+    const person = await acct.createPerson({ name: 'Sara', phone: '+971501234567' });
+    const other = await acct.createPerson({ name: 'Demo', phone: '+971501234568' });
+    for (let i = 1; i <= 10; i++) {
+      const med = await acct.createMedicine({ personId: person.id, nickname: `pill ${i}` });
+      if (i === 1) await acct.updateMedicine(med.id, { active: false });
+    }
+    const r = await call('POST', `/people/${person.id}/medicines`, { nickname: 'pill 11' });
+    expect(r.status).toBe(400);
+    expect((await json(r)).error).toBe('You can add at most 10 medicines for one person. Paused ones count too.');
+    expect((await acct.listMedicines(person.id)).length).toBe(10);
+    expect((await call('POST', `/people/${other.id}/medicines`, { nickname: 'pill 1' })).status).toBe(201);
+  });
+
+  it('3 schedules per medicine', async () => {
+    const { med } = await seed(); // has 1
+    const add = () => call('POST', `/medicines/${med.id}/schedules`, { schedule: { kind: 'fixed', times: ['10:00'] } });
+    expect((await add()).status).toBe(201);
+    expect((await add()).status).toBe(201);
+    const r = await add();
+    expect(r.status).toBe(400);
+    expect((await json(r)).errors).toEqual(['A medicine can have at most 3 schedules. Paused ones count too.']);
+  });
+
+  it('6 fixed times in one schedule, for a new one and for an edit; an older, longer one can still be paused', async () => {
+    const { med, sch } = await seed();
+    const six = ['08:00', '10:00', '12:00', '14:00', '16:00', '18:00'];
+    const seven = [...six, '20:00'];
+    expect((await call('PATCH', `/schedules/${sch.id}`, { schedule: { kind: 'fixed', times: six } })).status).toBe(200);
+    const text = ['A schedule can have at most 6 times a day.'];
+    for (const r of [
+      await call('PATCH', `/schedules/${sch.id}`, { schedule: { kind: 'fixed', times: seven } }),
+      await call('POST', `/medicines/${med.id}/schedules`, { schedule: { kind: 'fixed', times: seven } }),
+    ]) {
+      expect(r.status).toBe(400);
+      expect((await json(r)).errors).toEqual(text);
+    }
+    await acct.updateSchedule(sch.id, { schedule: { kind: 'fixed', times: seven } });
+    expect((await call('PATCH', `/schedules/${sch.id}`, { active: false })).status).toBe(200);
+  });
+
+  it('3 alert contacts per account; deleting one makes room', async () => {
+    const add = () => call('POST', '/alert-contacts', { name: 'Demo' });
+    const first = await json(await add());
+    await add();
+    expect((await add()).status).toBe(201);
+    const r = await add();
+    expect(r.status).toBe(400);
+    expect((await json(r)).error).toBe('You can have at most 3 alert contacts.');
+    await call('DELETE', `/alert-contacts/${first.id}`);
+    expect((await add()).status).toBe(201);
+  });
+});
+
 describe('doses', () => {
   it('lists doses of a local day with details', async () => {
     const { person, med, sch } = await seed();

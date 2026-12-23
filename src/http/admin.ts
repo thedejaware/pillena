@@ -27,6 +27,13 @@ class HttpError extends Error {
   }
 }
 
+/**
+ * The most one account can add, on every plan (people have their own limit in the plan).
+ * All families share one server, so one account must not be able to slow down the reminders of the others.
+ * Paused medicines and schedules count: they cannot be deleted, so pausing must not make room without end.
+ */
+const LIMITS = { medicinesPerPerson: 10, schedulesPerMedicine: 3, timesPerSchedule: 6, alertContacts: 3 };
+
 const e164 = z.string().regex(/^\+[1-9]\d{7,14}$/, 'Phone must be in international format, like +971501234567.');
 const timezone = z.string().refine((z) => DateTime.local().setZone(z).isValid, 'Unknown time zone.');
 const name = z.string().trim().min(1, 'Name is required.').max(100);
@@ -95,6 +102,8 @@ function found<T>(v: T | null | undefined, what: string): T {
 function checkSchedule(schedule: Schedule | undefined, ladder: LadderConfig | undefined, days?: DayRule): void {
   const errors = [
     ...(schedule ? validateSchedule(schedule) : []),
+    // Only here, not in validateSchedule: the engine uses that one too and would skip an older, longer schedule.
+    ...(schedule?.kind === 'fixed' && schedule.times.length > LIMITS.timesPerSchedule ? [`A schedule can have at most ${LIMITS.timesPerSchedule} times a day.`] : []),
     ...(ladder ? validateLadder(ladder) : []),
     ...(days ? validateDayRule(days) : []),
   ];
@@ -216,8 +225,10 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
   // ----- alert contacts -----
   app.get('/alert-contacts', async (c) => c.json(await c.get('repo').listAlertContacts()));
   app.post('/alert-contacts', async (c) => {
+    const repo = c.get('repo');
     const input = await body(c, z.object({ name }));
-    return c.json(await c.get('repo').createAlertContact({ name: input.name }), 201);
+    if ((await repo.listAlertContacts()).length >= LIMITS.alertContacts) throw new HttpError(400, `You can have at most ${LIMITS.alertContacts} alert contacts.`);
+    return c.json(await repo.createAlertContact({ name: input.name }), 201);
   });
   app.delete('/alert-contacts/:id', async (c) => {
     found((await c.get('repo').deleteAlertContact(c.req.param('id'))) || null, 'Alert contact');
@@ -236,6 +247,9 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
     const id = c.req.param('id');
     found(await repo.getPerson(id), 'Person');
     const input = await body(c, newMedicine);
+    if ((await repo.listMedicines(id)).length >= LIMITS.medicinesPerPerson) {
+      throw new HttpError(400, `You can add at most ${LIMITS.medicinesPerPerson} medicines for one person. Paused ones count too.`);
+    }
     return c.json(await repo.createMedicine({ personId: id, nickname: input.nickname }), 201);
   });
   app.patch('/medicines/:id', async (c) => {
@@ -264,6 +278,10 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
     const input = await body(c, newSchedule, true);
     const ladder = input.ladder ?? DEFAULT_LADDER;
     checkSchedule(input.schedule, ladder, input.days);
+    if ((await repo.listSchedules(id)).length >= LIMITS.schedulesPerMedicine) {
+      const text = `A medicine can have at most ${LIMITS.schedulesPerMedicine} schedules. Paused ones count too.`;
+      throw new HttpError(400, text, [text]);
+    }
     const row = await repo.createSchedule({ medicineId: id, schedule: input.schedule, ladder, days: input.days ?? DAILY });
     await hooks.onScheduleChanged(row.id);
     return c.json(row, 201);
