@@ -1,5 +1,5 @@
 /**
- * Runs the repo contract against a real Supabase project (or `supabase start`) where migration 1 is applied.
+ * Runs the repo contract against a real Supabase project (or `supabase start`) where all migrations are applied.
  * Only when SUPABASE_TEST_URL and SUPABASE_TEST_SERVICE_KEY are set. Use a TEST project, never production:
  * the tests create logins and accounts, and cleanup deletes the logins they made (their accounts and rows go by cascade).
  */
@@ -17,7 +17,7 @@ runRepoContract(
     const db = createClient(url!, key!, { auth: { persistSession: false } });
     const logins = new Set<string>();
 
-    /** carers.auth_user_id references auth.users, so every test login must exist there first. */
+    /** family_users.user_id references auth.users, so every test login must exist there first. */
     class TestRepo extends SupabaseRepo {
       override async createAccountWithOwner(input: NewAccount) {
         if (!logins.has(input.authUserId)) {

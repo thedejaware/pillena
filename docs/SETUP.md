@@ -42,7 +42,7 @@ your server's variables. Keys never go in git, in an issue or in a chat.
 7. **Your login.** Sign up on your own site. Put the same email in `ADMIN_EMAIL`: that account gets the
    new-account notices on Telegram. To stop someone, Authentication → Users → **Ban user** or **Delete user**.
    Then, in the Supabase SQL editor, put your own account on the super admin plan (use your own email):
-   `update accounts set plan_id = 'super_admin' where id = (select account_id from carers where email = '<ADMIN_EMAIL>');`
+   `update families set plan_id = 'super_admin' where id = (select family_id from family_users where email = '<ADMIN_EMAIL>');`
 
 ## 3. Twilio phone number (15 min)
 

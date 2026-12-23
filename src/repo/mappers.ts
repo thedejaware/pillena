@@ -43,7 +43,7 @@ function pick(patch: object, map: Record<string, string>, conv: Record<string, (
 export function personFromRow(r: Row): Person {
   return {
     id: r.id,
-    accountId: r.account_id,
+    accountId: r.family_id,
     name: r.name,
     phone: r.phone,
     telegramChatId: r.telegram_chat_id == null ? null : Number(r.telegram_chat_id),
@@ -71,7 +71,7 @@ export function personPatchToRow(p: PersonPatch): Row {
   );
 }
 
-// ---------- accounts ----------
+// ---------- accounts (tables: families, family_users) ----------
 export function planFromRow(r: Row): Plan {
   return {
     id: r.id,
@@ -99,19 +99,19 @@ export function accountFromRow(r: Row): Account {
 }
 
 export function carerFromRow(r: Row): Carer {
-  return { id: r.id, accountId: r.account_id, authUserId: r.auth_user_id, email: r.email, role: r.role };
+  return { id: r.id, accountId: r.family_id, authUserId: r.user_id, email: r.email, role: r.role };
 }
 
 // ---------- alert contacts ----------
 export function alertContactFromRow(r: Row): AlertContact {
-  return { id: r.id, accountId: r.account_id, name: r.name, telegramChatId: r.telegram_chat_id == null ? null : Number(r.telegram_chat_id) };
+  return { id: r.id, accountId: r.family_id, name: r.name, telegramChatId: r.telegram_chat_id == null ? null : Number(r.telegram_chat_id) };
 }
 
 // ---------- medicines ----------
 export function medicineFromRow(r: Row): Medicine {
   return {
     id: r.id,
-    accountId: r.account_id,
+    accountId: r.family_id,
     personId: r.person_id,
     nickname: r.nickname,
     active: r.active,
@@ -134,7 +134,7 @@ export function scheduleFromRow(r: Row): ScheduleRow {
         };
   return {
     id: r.id,
-    accountId: r.account_id,
+    accountId: r.family_id,
     medicineId: r.medicine_id,
     schedule,
     ladder: {
@@ -202,7 +202,7 @@ export function schedulePatchToRow(p: SchedulePatch): Row {
 export function doseFromRow(r: Row): Dose {
   return {
     id: r.id,
-    accountId: r.account_id,
+    accountId: r.family_id,
     scheduleId: r.schedule_id,
     medicineId: r.medicine_id,
     personId: r.person_id,
@@ -236,7 +236,7 @@ export function dosePatchToRow(p: DosePatch): Row {
 export function reminderFromRow(r: Row): Reminder {
   return {
     id: Number(r.id),
-    accountId: r.account_id,
+    accountId: r.family_id,
     personId: r.person_id,
     doseIds: r.dose_ids,
     channel: r.channel,
@@ -260,7 +260,7 @@ export function reminderPatchToRow(p: ReminderPatch): Row {
 export function eventFromRow(r: Row): EventRow {
   return {
     id: Number(r.id),
-    accountId: r.account_id,
+    accountId: r.family_id,
     doseId: r.dose_id ?? null,
     type: r.type,
     payload: r.payload ?? null,

@@ -93,7 +93,7 @@ export async function allPages(
 /** Updates one row by id (and by account when given). Returns null when no such row. An empty patch just reads the row. */
 async function updateById(db: SupabaseClient, table: string, id: string | number, row: Row, what: string, accountId?: string): Promise<Row | null> {
   let q = Object.keys(row).length > 0 ? db.from(table).update(row).eq('id', id).select() : db.from(table).select().eq('id', id);
-  if (accountId !== undefined) q = q.eq('account_id', accountId);
+  if (accountId !== undefined) q = q.eq('family_id', accountId);
   return one(q.maybeSingle(), what);
 }
 
@@ -106,24 +106,24 @@ export class SupabaseRepo implements Repo {
 
   // ----- accounts -----
   async getAccount(id: string): Promise<Account | null> {
-    const r = await one(this.db.from('accounts').select(WITH_PLAN).eq('id', id).maybeSingle(), 'getAccount');
+    const r = await one(this.db.from('families').select(WITH_PLAN).eq('id', id).maybeSingle(), 'getAccount');
     return r ? accountFromRow(r) : null;
   }
 
   async createAccountWithOwner(input: NewAccount): Promise<{ account: Account; carer: Carer; created: boolean }> {
     const acc = await one(
-      this.db.from('accounts').insert({ timezone: input.timezone, plan_id: input.planId }).select(WITH_PLAN).single(),
+      this.db.from('families').insert({ timezone: input.timezone, plan_id: input.planId }).select(WITH_PLAN).single(),
       'createAccountWithOwner (account)',
     );
     const { data, error } = await this.db
-      .from('carers')
-      .insert({ account_id: acc!.id, auth_user_id: input.authUserId, email: input.email.toLowerCase(), role: 'owner' })
+      .from('family_users')
+      .insert({ family_id: acc!.id, user_id: input.authUserId, email: input.email.toLowerCase(), role: 'owner' })
       .select()
       .single();
     if (!error) return { account: accountFromRow(acc!), carer: carerFromRow(data!), created: true };
 
     // The new account is not needed in any failure case.
-    const { error: undoError } = await this.db.from('accounts').delete().eq('id', acc!.id);
+    const { error: undoError } = await this.db.from('families').delete().eq('id', acc!.id);
     check(undoError, 'createAccountWithOwner (undo)');
     if (error.code === UNIQUE_VIOLATION) {
       // This login already has an account (two first requests at the same time): use that one.
@@ -136,29 +136,29 @@ export class SupabaseRepo implements Repo {
   }
 
   async findCarerByAuthUserId(authUserId: string): Promise<Carer | null> {
-    const r = await one(this.db.from('carers').select().eq('auth_user_id', authUserId).maybeSingle(), 'findCarerByAuthUserId');
+    const r = await one(this.db.from('family_users').select().eq('user_id', authUserId).maybeSingle(), 'findCarerByAuthUserId');
     return r ? carerFromRow(r) : null;
   }
 
   async findOwnerByEmail(email: string): Promise<{ account: Account; carer: Carer } | null> {
     const r = await one(
-      this.db.from('carers').select().eq('role', 'owner').eq('email', email.toLowerCase()).limit(1).maybeSingle(),
+      this.db.from('family_users').select().eq('role', 'owner').eq('email', email.toLowerCase()).limit(1).maybeSingle(),
       'findOwnerByEmail',
     );
     if (!r) return null;
-    const account = await this.getAccount(r.account_id);
+    const account = await this.getAccount(r.family_id);
     return account ? { account, carer: carerFromRow(r) } : null;
   }
 
   async setAccountPlan(accountId: string, planId: PlanId): Promise<Account> {
-    const r = await one(this.db.from('accounts').update({ plan_id: planId }).eq('id', accountId).select(WITH_PLAN).maybeSingle(), 'setAccountPlan');
+    const r = await one(this.db.from('families').update({ plan_id: planId }).eq('id', accountId).select(WITH_PLAN).maybeSingle(), 'setAccountPlan');
     if (!r) throw new Error(`Supabase: setAccountPlan failed: account ${accountId} not found`);
     return accountFromRow(r);
   }
 
   /** One delete: migration 1's `on delete cascade` removes every child row. */
   async deleteAccount(accountId: string): Promise<void> {
-    const { error } = await this.db.from('accounts').delete().eq('id', accountId);
+    const { error } = await this.db.from('families').delete().eq('id', accountId);
     if (error) throw new Error(`Supabase: deleteAccount failed: ${error.message}`);
   }
 
@@ -191,7 +191,7 @@ export class SupabaseRepo implements Repo {
 
   // ----- alert contacts -----
   async listAlertContacts(accountId: string): Promise<AlertContact[]> {
-    return (await many(this.db.from('alert_contacts').select().eq('account_id', accountId).order('created_at'), 'listAlertContacts')).map(alertContactFromRow);
+    return (await many(this.db.from('alert_contacts').select().eq('family_id', accountId).order('created_at'), 'listAlertContacts')).map(alertContactFromRow);
   }
 
   // ----- linking -----
@@ -203,7 +203,7 @@ export class SupabaseRepo implements Repo {
         .update({ telegram_chat_id: chatId, telegram_link_token: null, telegram_link_expires_at: null })
         .eq('telegram_link_token', token)
         .gt('telegram_link_expires_at', now.toISOString())
-        .select('id, name, account_id');
+        .select('id, name, family_id');
       if (error?.code === UNIQUE_VIOLATION) {
         // The chat is already linked in this account. The failed UPDATE kept the token, so burn it (like the memory repo).
         await this.burnToken(token);
@@ -211,7 +211,7 @@ export class SupabaseRepo implements Repo {
       }
       check(error, 'consumeLinkToken');
       const hit = (data as Row[] | null)?.[0];
-      if (hit) return { kind, id: hit.id, name: hit.name, accountId: hit.account_id };
+      if (hit) return { kind, id: hit.id, name: hit.name, accountId: hit.family_id };
     }
     // Unknown or expired. Burn an expired token so it cannot linger.
     await this.burnToken(token);
@@ -229,7 +229,7 @@ export class SupabaseRepo implements Repo {
   async insertDoses(doses: NewDose[]): Promise<number> {
     if (doses.length === 0) return 0;
     const rows = doses.map((d) => ({
-      account_id: d.accountId,
+      family_id: d.accountId,
       schedule_id: d.scheduleId,
       medicine_id: d.medicineId,
       person_id: d.personId,
@@ -285,7 +285,7 @@ export class SupabaseRepo implements Repo {
 
   // ----- reminders -----
   async createReminder(input: NewReminder): Promise<Reminder> {
-    const row: Row = { account_id: input.accountId, person_id: input.personId, dose_ids: input.doseIds, channel: input.channel };
+    const row: Row = { family_id: input.accountId, person_id: input.personId, dose_ids: input.doseIds, channel: input.channel };
     if (input.telegramChatId !== undefined) row.telegram_chat_id = input.telegramChatId;
     if (input.telegramMessageId !== undefined) row.telegram_message_id = input.telegramMessageId;
     if (input.conversationId !== undefined) row.conversation_id = input.conversationId;
@@ -313,7 +313,7 @@ export class SupabaseRepo implements Repo {
   async addEvent(e: { accountId: string; doseId?: string | null; type: EventType; payload?: unknown }): Promise<void> {
     const { error } = await this.db
       .from('events')
-      .insert({ account_id: e.accountId, dose_id: e.doseId ?? null, type: e.type, payload: e.payload ?? null });
+      .insert({ family_id: e.accountId, dose_id: e.doseId ?? null, type: e.type, payload: e.payload ?? null });
     check(error, 'addEvent');
   }
   async listEvents(doseId: string): Promise<EventRow[]> {
@@ -329,7 +329,7 @@ async function listActiveContexts(db: SupabaseClient, accountId?: string): Promi
       .eq('active', true)
       .eq('medicines.active', true)
       .eq('medicines.people.active', true);
-    if (accountId !== undefined) q = q.eq('account_id', accountId);
+    if (accountId !== undefined) q = q.eq('family_id', accountId);
     return q.order('id').range(a, b);
   }, 'listActiveScheduleContexts');
   return rows.map((r) => {
@@ -341,13 +341,13 @@ async function listActiveContexts(db: SupabaseClient, accountId?: string): Promi
 
 async function callSeconds(db: SupabaseClient, accountId: string, since: Date): Promise<number> {
   const rows = await many(
-    db.from('reminders').select('call_seconds').eq('account_id', accountId).eq('channel', 'call').gte('created_at', since.toISOString()),
+    db.from('reminders').select('call_seconds').eq('family_id', accountId).eq('channel', 'call').gte('created_at', since.toISOString()),
     'callSecondsSince',
   );
   return rows.reduce((sum, r) => sum + (r.call_seconds ?? 0), 0);
 }
 
-/** Every read filters by account_id, every create sets it, every update and delete matches id and account_id. A foreign row is "not found". */
+/** Every read filters by family_id, every create sets it, every update and delete matches id and family_id. A foreign row is "not found". */
 class SupabaseAccountRepo implements AccountRepo {
   constructor(
     private db: SupabaseClient,
@@ -355,21 +355,21 @@ class SupabaseAccountRepo implements AccountRepo {
   ) {}
 
   async getAccount(): Promise<Account> {
-    const r = await one(this.db.from('accounts').select(WITH_PLAN).eq('id', this.accountId).maybeSingle(), 'getAccount');
+    const r = await one(this.db.from('families').select(WITH_PLAN).eq('id', this.accountId).maybeSingle(), 'getAccount');
     if (!r) throw new Error(`Supabase: getAccount failed: account ${this.accountId} not found`);
     return accountFromRow(r);
   }
 
   // ----- people -----
   async listPeople(): Promise<Person[]> {
-    return (await many(this.db.from('people').select().eq('account_id', this.accountId).order('name'), 'listPeople')).map(personFromRow);
+    return (await many(this.db.from('people').select().eq('family_id', this.accountId).order('name'), 'listPeople')).map(personFromRow);
   }
   async getPerson(id: string): Promise<Person | null> {
-    const r = await one(this.db.from('people').select().eq('id', id).eq('account_id', this.accountId).maybeSingle(), 'getPerson');
+    const r = await one(this.db.from('people').select().eq('id', id).eq('family_id', this.accountId).maybeSingle(), 'getPerson');
     return r ? personFromRow(r) : null;
   }
   async createPerson(input: NewPerson): Promise<Person> {
-    const row: Row = { account_id: this.accountId, name: input.name, phone: input.phone };
+    const row: Row = { family_id: this.accountId, name: input.name, phone: input.phone };
     if (input.timezone !== undefined) row.timezone = input.timezone;
     if (input.active !== undefined) row.active = input.active;
     const r = await one(this.db.from('people').insert(row).select().single(), 'createPerson');
@@ -380,28 +380,28 @@ class SupabaseAccountRepo implements AccountRepo {
     return r ? personFromRow(r) : null;
   }
   async countPeople(): Promise<number> {
-    const { count, error } = await this.db.from('people').select('id', { count: 'exact', head: true }).eq('account_id', this.accountId);
+    const { count, error } = await this.db.from('people').select('id', { count: 'exact', head: true }).eq('family_id', this.accountId);
     check(error, 'countPeople');
     return count ?? 0;
   }
 
   // ----- alert contacts -----
   async listAlertContacts(): Promise<AlertContact[]> {
-    return (await many(this.db.from('alert_contacts').select().eq('account_id', this.accountId).order('created_at'), 'listAlertContacts')).map(alertContactFromRow);
+    return (await many(this.db.from('alert_contacts').select().eq('family_id', this.accountId).order('created_at'), 'listAlertContacts')).map(alertContactFromRow);
   }
   async getAlertContact(id: string): Promise<AlertContact | null> {
-    const r = await one(this.db.from('alert_contacts').select().eq('id', id).eq('account_id', this.accountId).maybeSingle(), 'getAlertContact');
+    const r = await one(this.db.from('alert_contacts').select().eq('id', id).eq('family_id', this.accountId).maybeSingle(), 'getAlertContact');
     return r ? alertContactFromRow(r) : null;
   }
   async createAlertContact(input: { name: string }): Promise<AlertContact> {
     const r = await one(
-      this.db.from('alert_contacts').insert({ account_id: this.accountId, name: input.name }).select().single(),
+      this.db.from('alert_contacts').insert({ family_id: this.accountId, name: input.name }).select().single(),
       'createAlertContact',
     );
     return alertContactFromRow(r!);
   }
   async deleteAlertContact(id: string): Promise<boolean> {
-    const rows = await many(this.db.from('alert_contacts').delete().eq('id', id).eq('account_id', this.accountId).select('id'), 'deleteAlertContact');
+    const rows = await many(this.db.from('alert_contacts').delete().eq('id', id).eq('family_id', this.accountId).select('id'), 'deleteAlertContact');
     return rows.length > 0;
   }
 
@@ -412,7 +412,7 @@ class SupabaseAccountRepo implements AccountRepo {
         .from(LINK_TABLES[target.kind])
         .update({ telegram_link_token: token, telegram_link_expires_at: expiresAt.toISOString() })
         .eq('id', target.id)
-        .eq('account_id', this.accountId)
+        .eq('family_id', this.accountId)
         .select('id'),
       'setLinkToken',
     );
@@ -423,18 +423,18 @@ class SupabaseAccountRepo implements AccountRepo {
   async listMedicines(personId: string): Promise<Medicine[]> {
     return (
       await many(
-        this.db.from('medicines').select().eq('account_id', this.accountId).eq('person_id', personId).order('created_at'),
+        this.db.from('medicines').select().eq('family_id', this.accountId).eq('person_id', personId).order('created_at'),
         'listMedicines',
       )
     ).map(medicineFromRow);
   }
   async getMedicine(id: string): Promise<Medicine | null> {
-    const r = await one(this.db.from('medicines').select().eq('id', id).eq('account_id', this.accountId).maybeSingle(), 'getMedicine');
+    const r = await one(this.db.from('medicines').select().eq('id', id).eq('family_id', this.accountId).maybeSingle(), 'getMedicine');
     return r ? medicineFromRow(r) : null;
   }
   async createMedicine(input: NewMedicine): Promise<Medicine> {
-    // A person of another account fails the (person_id, account_id) link in the database.
-    const row: Row = { account_id: this.accountId, person_id: input.personId, nickname: input.nickname };
+    // A person of another account fails the (person_id, family_id) link in the database.
+    const row: Row = { family_id: this.accountId, person_id: input.personId, nickname: input.nickname };
     if (input.active !== undefined) row.active = input.active;
     const r = await one(this.db.from('medicines').insert(row).select().single(), 'createMedicine');
     return medicineFromRow(r!);
@@ -448,19 +448,19 @@ class SupabaseAccountRepo implements AccountRepo {
   async listSchedules(medicineId: string): Promise<ScheduleRow[]> {
     return (
       await many(
-        this.db.from('schedules').select().eq('account_id', this.accountId).eq('medicine_id', medicineId).order('created_at'),
+        this.db.from('schedules').select().eq('family_id', this.accountId).eq('medicine_id', medicineId).order('created_at'),
         'listSchedules',
       )
     ).map(scheduleFromRow);
   }
   async getSchedule(id: string): Promise<ScheduleRow | null> {
-    const r = await one(this.db.from('schedules').select().eq('id', id).eq('account_id', this.accountId).maybeSingle(), 'getSchedule');
+    const r = await one(this.db.from('schedules').select().eq('id', id).eq('family_id', this.accountId).maybeSingle(), 'getSchedule');
     return r ? scheduleFromRow(r) : null;
   }
   async createSchedule(input: NewSchedule): Promise<ScheduleRow> {
-    // A medicine of another account fails the (medicine_id, account_id) link in the database.
+    // A medicine of another account fails the (medicine_id, family_id) link in the database.
     const r = await one(
-      this.db.from('schedules').insert({ ...newScheduleToRow(input), account_id: this.accountId }).select().single(),
+      this.db.from('schedules').insert({ ...newScheduleToRow(input), family_id: this.accountId }).select().single(),
       'createSchedule',
     );
     return scheduleFromRow(r!);
@@ -480,7 +480,7 @@ class SupabaseAccountRepo implements AccountRepo {
         this.db
           .from('doses')
           .select()
-          .eq('account_id', this.accountId)
+          .eq('family_id', this.accountId)
           .gte('due_at', from.toISOString())
           .lt('due_at', to.toISOString())
           .order('due_at'),
@@ -489,27 +489,27 @@ class SupabaseAccountRepo implements AccountRepo {
     ).map(doseFromRow);
   }
   async getDose(id: string): Promise<Dose | null> {
-    const r = await one(this.db.from('doses').select().eq('id', id).eq('account_id', this.accountId).maybeSingle(), 'getDose');
+    const r = await one(this.db.from('doses').select().eq('id', id).eq('family_id', this.accountId).maybeSingle(), 'getDose');
     return r ? doseFromRow(r) : null;
   }
 
   // ----- events and usage -----
   async listEvents(doseId: string): Promise<EventRow[]> {
     return (
-      await many(this.db.from('events').select().eq('account_id', this.accountId).eq('dose_id', doseId).order('id'), 'listEvents')
+      await many(this.db.from('events').select().eq('family_id', this.accountId).eq('dose_id', doseId).order('id'), 'listEvents')
     ).map(eventFromRow);
   }
   async addEvent(e: { doseId?: string | null; type: EventType; payload?: unknown }): Promise<void> {
     const { error } = await this.db
       .from('events')
-      .insert({ account_id: this.accountId, dose_id: e.doseId ?? null, type: e.type, payload: e.payload ?? null });
+      .insert({ family_id: this.accountId, dose_id: e.doseId ?? null, type: e.type, payload: e.payload ?? null });
     check(error, 'addEvent');
   }
   async countEventsSince(type: EventType, since: Date): Promise<number> {
     const { count, error } = await this.db
       .from('events')
       .select('id', { count: 'exact', head: true })
-      .eq('account_id', this.accountId)
+      .eq('family_id', this.accountId)
       .eq('type', type)
       .gte('created_at', since.toISOString());
     check(error, 'countEventsSince');

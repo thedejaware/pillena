@@ -118,18 +118,18 @@ Supabase → Authentication → Users:
 - **Ban user**: their login and the website stop at once. Their people's Telegram reminders keep going.
 - **Delete user**: the account and all its data are deleted (migration 1's cascade and trigger).
 
-To find an account id by email:
+To find a family id by email (since 2026-12-23 the tables are `families` and `family_users`, before `accounts` and `carers`):
 
 ```sql
-select account_id from carers where email = '<email>';
+select family_id from family_users where email = '<email>';
 ```
 
 ## 9. Turn AI calls on for a family
 
-One SQL line (replace `<account id>`):
+One SQL line (replace `<family id>`):
 
 ```sql
-update accounts set plan_id = 'calls_5' where id = '<account id>';
+update families set plan_id = 'calls_5' where id = '<family id>';
 ```
 
 `'free'` turns calls off again. Use `calls_10` for up to 10 people.

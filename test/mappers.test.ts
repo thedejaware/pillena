@@ -22,7 +22,7 @@ describe('mappers', () => {
     expect(
       personFromRow({
         id: 'p1',
-        account_id: 'acc1',
+        family_id: 'acc1',
         name: 'Mum',
         phone: '+9715',
         telegram_chat_id: '123456789012',
@@ -51,7 +51,7 @@ describe('mappers', () => {
     expect(
       personFromRow({
         id: 'p',
-        account_id: 'acc1',
+        family_id: 'acc1',
         name: 'x',
         phone: '1',
         telegram_chat_id: null,
@@ -91,7 +91,7 @@ describe('mappers', () => {
     });
     const free = accountFromRow({ ...row, plan_id: 'free', plans: { ...plan, id: 'free', calls_enabled: false, call_minutes_per_month: 30 } });
     expect(free).toMatchObject({ callMinutesPerMonth: 0, maxPeople: 5, plan: { id: 'free', callsEnabled: false } });
-    expect(carerFromRow({ id: 'c1', account_id: 'acc1', auth_user_id: 'u1', email: 'a@example.com', role: 'owner' })).toEqual({
+    expect(carerFromRow({ id: 'c1', family_id: 'acc1', user_id: 'u1', email: 'a@example.com', role: 'owner' })).toEqual({
       id: 'c1',
       accountId: 'acc1',
       authUserId: 'u1',
@@ -101,13 +101,13 @@ describe('mappers', () => {
   });
 
   it('alert contact and medicine', () => {
-    expect(alertContactFromRow({ id: 'a', account_id: 'acc1', name: 'M', telegram_chat_id: null })).toEqual({
+    expect(alertContactFromRow({ id: 'a', family_id: 'acc1', name: 'M', telegram_chat_id: null })).toEqual({
       id: 'a',
       accountId: 'acc1',
       name: 'M',
       telegramChatId: null,
     });
-    expect(medicineFromRow({ id: 'm', account_id: 'acc1', person_id: 'p', nickname: 'n', active: true })).toEqual({
+    expect(medicineFromRow({ id: 'm', family_id: 'acc1', person_id: 'p', nickname: 'n', active: true })).toEqual({
       id: 'm',
       accountId: 'acc1',
       personId: 'p',
