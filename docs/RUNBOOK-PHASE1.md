@@ -108,8 +108,9 @@ The old server code keeps working after migration 1, because the `account_id` co
 - A new email + password account: the confirmation email arrives and its link works. A new Google account
   works too. Each sends Mehmet an info-only Telegram notice. Each is used side by side with Mehmet's.
   Neither sees the other's people, doses or alerts.
-- A test person in a new account gets the consent question on Telegram, says Yes, and only then can get a
-  test call (if the account's plan has calls on).
+- A test person in a new account gets the consent question on Telegram, says Yes, taps "Share my phone number",
+  and only then can get a test call (if the account's plan has calls on). When the Telegram number is not the
+  saved number, calls stay off.
 
 ## 8. How to stop an account
 

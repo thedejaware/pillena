@@ -68,6 +68,15 @@ describe('HttpTelegramClient', () => {
     expect(json(calls[0]!)).toEqual({ chat_id: 1, text: 'yo' });
   });
 
+  it('sendMessage can show the share-phone button and remove it again', async () => {
+    const { f, calls } = mockFetch([{ ok: true, result: { message_id: 3 } }, { ok: true, result: { message_id: 4 } }]);
+    const c = new HttpTelegramClient({ token: 'T', fetch: f });
+    await c.sendMessage(1, 'share', { sharePhoneButton: 'Share' });
+    await c.sendMessage(1, 'done', { removeKeyboard: true });
+    expect(json(calls[0]!).reply_markup).toEqual({ keyboard: [[{ text: 'Share', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true });
+    expect(json(calls[1]!).reply_markup).toEqual({ remove_keyboard: true });
+  });
+
   it('sendMessage and editMessage with html: true ask Telegram for HTML (bold names)', async () => {
     const { f, calls } = mockFetch([{ ok: true, result: { message_id: 4 } }, { ok: true, result: true }]);
     const c = new HttpTelegramClient({ token: 'T', fetch: f });

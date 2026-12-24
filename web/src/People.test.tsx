@@ -31,6 +31,12 @@ describe('People: call consent', () => {
     expect(within(await card('Mira')).getByText('Calls: not asked')).toBeInTheDocument();
   });
 
+  it('said Yes but the phone number is not confirmed yet: says what is missing', async () => {
+    const api = { ...fakeApi(), get: vi.fn(async () => [{ ...people[1], callConsentAt: '2026-12-24T08:00:00Z' }]) } as unknown as Api;
+    render(<People api={api} />);
+    expect(within(await card('Demo')).getByText(/said yes, but the phone number is not confirmed/)).toBeInTheDocument();
+  });
+
   it('says a person without Telegram is never called', async () => {
     render(<People api={fakeApi()} />);
     const noor = await card('Noor');

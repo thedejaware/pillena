@@ -18,6 +18,10 @@ export function Privacy() {
         <li>The email of each carer who signs in.</li>
         <li>If you sign in with Google, we get your name, email and profile picture from Google.</li>
         <li>The names, Telegram chats and phone numbers of the people you remind and of your alert contacts.</li>
+        <li>
+          If a person agrees to calls, Telegram sends us their phone number once. We only check that it is the saved number. We do not store a number that is
+          different.
+        </li>
         <li>Medicine nicknames, schedules and dose history.</li>
         <li>Call records: how long a call was and how it ended.</li>
       </ul>

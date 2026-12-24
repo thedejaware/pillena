@@ -169,11 +169,12 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
     const repo = c.get('repo');
     const id = c.req.param('id');
     const before = found(await repo.getPerson(id), 'Person');
-    const patch = await body(c, personPatch);
-    // A new phone number needs a new consent.
-    const phoneChanged = patch.phone !== undefined && patch.phone !== before.phone;
+    const { phone, ...patch } = await body(c, personPatch);
+    // A new phone number needs a new consent. The same number is not written again: a slow request could
+    // otherwise put an old number back after another number was confirmed.
+    const phoneChanged = phone !== undefined && phone !== before.phone;
     const updated = found(
-      await repo.updatePerson(id, phoneChanged ? { ...patch, callConsent: 'none', callConsentAt: null, callConsentAskedAt: null } : patch),
+      await repo.updatePerson(id, phoneChanged ? { ...patch, phone, callConsent: 'none', callConsentAt: null, callConsentAskedAt: null } : patch),
       'Person',
     );
     if (phoneChanged && updated.telegramChatId !== null) {
@@ -194,6 +195,7 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
     const repo = c.get('repo');
     const person = found(await repo.getPerson(c.req.param('id')), 'Person');
     if (person.telegramChatId === null) throw new HttpError(400, 'Link Telegram first.');
+    if (person.callConsent === 'yes') throw new HttpError(400, 'This person has already agreed to calls.');
     if (person.callConsentAskedAt && deps.now().getTime() - person.callConsentAskedAt.getTime() < 24 * 3600_000) {
       throw new HttpError(400, 'You can ask again tomorrow.');
     }

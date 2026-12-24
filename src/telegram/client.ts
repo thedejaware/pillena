@@ -1,5 +1,5 @@
 /** Telegram Bot API client. Only the calls Pillena uses. Never logs or throws the bot token. */
-import type { InlineButton, Logger, TelegramClient, VoiceSource } from '../types.js';
+import type { InlineButton, Logger, MessageOpts, TelegramClient, VoiceSource } from '../types.js';
 
 type FetchFn = typeof fetch;
 
@@ -123,11 +123,14 @@ export class HttpTelegramClient implements TelegramClient {
     return { messageId: msg.message_id, fileId: msg.voice?.file_id ?? null };
   }
 
-  async sendMessage(chatId: number, text: string, opts?: { buttons?: InlineButton[][]; html?: boolean }) {
+  async sendMessage(chatId: number, text: string, opts?: MessageOpts) {
     const body: Record<string, unknown> = { chat_id: chatId, text };
     if (opts?.html) body.parse_mode = 'HTML';
     const markup = keyboard(opts?.buttons);
     if (markup) body.reply_markup = markup;
+    else if (opts?.sharePhoneButton) {
+      body.reply_markup = { keyboard: [[{ text: opts.sharePhoneButton, request_contact: true }]], resize_keyboard: true, one_time_keyboard: true };
+    } else if (opts?.removeKeyboard) body.reply_markup = { remove_keyboard: true };
     const msg = await call<{ message_id: number }>(this.fetchFn, this.token, 'sendMessage', body, this.withRetry);
     return { messageId: msg.message_id };
   }

@@ -1,8 +1,8 @@
-/** Telegram webhook: link codes (/start <token>) and the Taken / Later buttons. */
+/** Telegram webhook: link codes (/start <token>), shared phone numbers and the Taken / Later buttons. */
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Hono } from 'hono';
 import { handleCallback } from './callbacks.js';
-import { askConsent } from '../consent.js';
+import { askConsent, handleSharedPhone } from '../consent.js';
 import { LINKED_ALERT, LINK_INVALID, linkedPersonText } from '../domain/messages.js';
 import type { Deps } from '../types.js';
 
@@ -14,7 +14,12 @@ export function safeEqual(a: string, b: string): boolean {
 }
 
 interface TgUpdate {
-  message?: { text?: string; chat?: { id: number; type?: string } };
+  message?: {
+    text?: string;
+    from?: { id: number };
+    contact?: { phone_number: string; user_id?: number };
+    chat?: { id: number; type?: string };
+  };
   callback_query?: { id: string; data?: string; message?: { message_id: number; chat: { id: number } } };
 }
 
@@ -43,9 +48,13 @@ export function telegramRoutes(deps: Deps): Hono {
 async function handleMessage(msg: NonNullable<TgUpdate['message']>, deps: Deps): Promise<void> {
   const chat = msg.chat;
   const text = msg.text?.trim();
-  if (!chat || chat.type !== 'private' || !text) return;
-  const m = /^\/start(?:@\w+)?\s+(\S+)$/.exec(text);
-  if (!m) return; // The bot only answers link codes.
+  if (!chat || chat.type !== 'private') return;
+  if (msg.contact) {
+    await handleSharedPhone({ chatId: chat.id, fromId: msg.from?.id, contactUserId: msg.contact.user_id, phoneNumber: msg.contact.phone_number }, deps);
+    return;
+  }
+  const m = /^\/start(?:@\w+)?\s+(\S+)$/.exec(text ?? '');
+  if (!m) return; // The bot only answers link codes and shared phone numbers.
 
   const target = await deps.repo.consumeLinkToken(m[1]!, chat.id, deps.now());
   if (!target) {

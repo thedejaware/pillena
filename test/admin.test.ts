@@ -143,6 +143,28 @@ describe('call consent routes', () => {
     expect((await call('POST', `/people/${person.id}/ask-consent`)).status).toBe(200);
     expect(telegram.sent).toHaveLength(2);
   });
+  it('ask-consent: refused for a person who already agreed', async () => {
+    const { person } = await seed();
+    await repo.updatePerson(person.id, { telegramChatId: 77, callConsent: 'yes' });
+    expect((await call('POST', `/people/${person.id}/ask-consent`)).status).toBe(400);
+    expect((await repo.getPerson(person.id))!.callConsent).toBe('yes');
+  });
+  it('a patch with the same phone does not write the phone (a slow request cannot bring an old number back)', async () => {
+    const { person } = await seed();
+    const patches: object[] = [];
+    const real = repo.forAccount.bind(repo);
+    repo.forAccount = (id) => {
+      const r = real(id);
+      const update = r.updatePerson.bind(r);
+      r.updatePerson = (pid, patch) => {
+        patches.push(patch);
+        return update(pid, patch);
+      };
+      return r;
+    };
+    await call('PATCH', `/people/${person.id}`, { name: 'Sara B', phone: person.phone });
+    expect(patches).toEqual([{ name: 'Sara B' }]);
+  });
   it('ask-consent: 404 for another account person', async () => {
     const other = await seedAccount(repo);
     const p = await other.repo.createPerson({ name: 'Ayla', phone: '+971500000001' });

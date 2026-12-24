@@ -1,13 +1,18 @@
-/** Call consent: the Telegram question (Yes / No) and the person's answer. */
+/** Call consent: the Telegram question (Yes / No), the person's answer, and the check of their phone number. */
 import {
   BUTTON_CONSENT_NO,
   BUTTON_CONSENT_YES,
+  BUTTON_SHARE_PHONE,
+  CONSENT_NEXT_STEP,
   CONSENT_NO,
   CONSENT_YES,
+  PHONE_NOT_OWN,
   consentNoCallback,
   consentQuestion,
   consentYesCallback,
   parseCallback,
+  phoneDifferentText,
+  sharePhoneText,
 } from './domain/messages.js';
 import type { Deps, Person } from './types.js';
 
@@ -17,7 +22,7 @@ export async function askConsent(person: Person, deps: Deps): Promise<boolean> {
   // Write "asked" first, so a fast Yes cannot be overwritten by it. Put the old state back if the send fails.
   const askedAt = deps.now();
   const version = Math.floor(askedAt.getTime() / 1000);
-  await deps.repo.updatePerson(person.id, { callConsent: 'asked', callConsentAskedAt: askedAt });
+  await deps.repo.updatePerson(person.id, { callConsent: 'asked', callConsentAt: null, callConsentAskedAt: askedAt });
   try {
     await deps.telegram.sendMessage(person.telegramChatId, consentQuestion(person.phone), {
       buttons: [
@@ -29,7 +34,8 @@ export async function askConsent(person: Person, deps: Deps): Promise<boolean> {
     });
   } catch (e) {
     deps.log.warn('consent question not sent', { error: e instanceof Error ? e.message : String(e) });
-    await deps.repo.updatePerson(person.id, { callConsent: person.callConsent, callConsentAskedAt: person.callConsentAskedAt });
+    const { callConsent, callConsentAt, callConsentAskedAt } = person;
+    await deps.repo.updatePerson(person.id, { callConsent, callConsentAt, callConsentAskedAt });
     return false;
   }
   await deps.repo.addEvent({ accountId: person.accountId, type: 'consent_asked', payload: { personId: person.id } });
@@ -54,14 +60,53 @@ export async function handleConsentAnswer(
     return;
   }
   const yes = parsed.kind === 'consent_yes';
-  const text = yes ? CONSENT_YES : CONSENT_NO;
-  await deps.repo.updatePerson(person.id, { callConsent: yes ? 'yes' : 'no', callConsentAt: deps.now() });
+  const text = yes ? CONSENT_NEXT_STEP : CONSENT_NO;
+  // Yes alone does not allow calls: the state stays "asked" until the phone number is confirmed (handleSharedPhone).
+  await deps.repo.updatePerson(person.id, yes ? { callConsentAt: deps.now() } : { callConsent: 'no', callConsentAt: deps.now() });
   await deps.repo.addEvent({ accountId: person.accountId, type: 'consent_answer', payload: { personId: person.id, answer: yes ? 'yes' : 'no' } });
   await deps.telegram.answerCallbackQuery(q.id, text).catch((e: unknown) => {
     deps.log.warn('telegram answer failed', { error: e instanceof Error ? e.message : String(e) });
   });
+  if (yes) {
+    try {
+      await deps.telegram.sendMessage(q.chatId, sharePhoneText(person.phone), { sharePhoneButton: BUTTON_SHARE_PHONE });
+    } catch (e) {
+      // Keep the Yes / No buttons, so the person can tap Yes again.
+      deps.log.warn('share phone message not sent', { error: e instanceof Error ? e.message : String(e) });
+      return;
+    }
+  }
   // Editing removes the buttons.
   await deps.telegram.editMessage(q.chatId, q.messageId, text, false).catch((e: unknown) => {
     deps.log.warn('telegram edit failed', { error: e instanceof Error ? e.message : String(e) });
   });
+}
+
+/** A contact card sent to the bot. `contactUserId` is missing when the card's owner is not on Telegram. */
+export interface SharedPhone {
+  chatId: number;
+  fromId: number | undefined;
+  contactUserId: number | undefined;
+  phoneNumber: string;
+}
+
+/**
+ * The "Share my phone number" button. Calls are allowed only when the sender's own Telegram number is the saved
+ * number, so nobody can agree for someone else's phone. The shared number is compared and never saved or logged.
+ */
+export async function handleSharedPhone(s: SharedPhone, deps: Deps): Promise<void> {
+  const waiting = await deps.repo.listPeopleWaitingForPhone(s.chatId);
+  if (waiting.length === 0) return;
+  // A card of someone else has another user id, or none.
+  if (s.contactUserId === undefined || s.contactUserId !== s.fromId) {
+    await deps.telegram.sendMessage(s.chatId, PHONE_NOT_OWN, { sharePhoneButton: BUTTON_SHARE_PHONE });
+    return;
+  }
+  // Telegram sends the number with or without "+".
+  const confirmed = await deps.repo.confirmSharedPhone(s.chatId, `+${s.phoneNumber.replace(/\D/g, '')}`, deps.now());
+  const same = confirmed.length > 0;
+  for (const p of same ? confirmed : waiting) {
+    await deps.repo.addEvent({ accountId: p.accountId, type: 'consent_answer', payload: { personId: p.id, phone: same ? 'confirmed' : 'different' } });
+  }
+  await deps.telegram.sendMessage(s.chatId, same ? CONSENT_YES : phoneDifferentText(waiting[0]!.phone), { removeKeyboard: true });
 }

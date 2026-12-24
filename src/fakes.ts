@@ -11,6 +11,7 @@ import type {
   Carer,
   InlineButton,
   Logger,
+  MessageOpts,
   NewAccount,
   Repo,
   TelegramClient,
@@ -48,6 +49,8 @@ export interface SentTelegram {
   isCaption?: boolean;
   /** Sent as Telegram HTML (bold names). */
   html?: boolean;
+  sharePhoneButton?: string;
+  removeKeyboard?: boolean;
 }
 
 export class FakeTelegram implements TelegramClient {
@@ -71,10 +74,10 @@ export class FakeTelegram implements TelegramClient {
     const fileId = 'fileId' in voice ? voice.fileId : `fake-file-${this.nextFileId++}`;
     return { messageId, fileId };
   }
-  async sendMessage(chatId: number, text: string, opts?: { buttons?: InlineButton[][]; html?: boolean }) {
+  async sendMessage(chatId: number, text: string, opts?: MessageOpts) {
     this.maybeFail();
     const messageId = this.nextMessageId++;
-    this.sent.push({ kind: 'message', chatId, messageId, text, buttons: opts?.buttons, ...(opts?.html ? { html: true } : {}) });
+    this.sent.push({ kind: 'message', chatId, messageId, text, buttons: undefined, ...opts });
     return { messageId };
   }
   async editMessage(chatId: number, messageId: number, text: string, isCaption: boolean, html?: boolean) {

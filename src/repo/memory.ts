@@ -143,6 +143,16 @@ export class MemoryRepo implements Repo {
     this.people.set(id, p);
     return clone(p);
   }
+  private waitingForPhone(chatId: number) {
+    return [...this.people.values()].filter((p) => p.telegramChatId === chatId && p.callConsent === 'asked' && p.callConsentAt !== null);
+  }
+  async listPeopleWaitingForPhone(chatId: number) {
+    return this.waitingForPhone(chatId).map(clone);
+  }
+  async confirmSharedPhone(chatId: number, phone: string, now: Date) {
+    const hits = this.waitingForPhone(chatId).filter((p) => p.phone === phone);
+    return Promise.all(hits.map((p) => this.updatePerson(p.id, { callConsent: 'yes', callConsentAt: now })));
+  }
 
   // ----- alert contacts -----
   async listAlertContacts(accountId: string) {

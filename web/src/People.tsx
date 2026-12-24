@@ -16,6 +16,13 @@ const CONSENT_TEXT: Record<Person['callConsent'], string> = {
   none: 'Calls: not asked',
 };
 
+function consentText(p: Person): string {
+  if (p.callConsent === 'asked' && p.callConsentAt !== null) {
+    return 'Calls: said yes, but the phone number is not confirmed. It must be the number of their Telegram account.';
+  }
+  return CONSENT_TEXT[p.callConsent];
+}
+
 function PersonForm({ initial, onSave, onCancel }: { initial: Form; onSave(f: Form): Promise<void>; onCancel(): void }) {
   const [f, setF] = useState(initial);
   const [error, setError] = useState('');
@@ -110,7 +117,7 @@ export function People({ api }: { api: Api }) {
               {p.phone}
               {p.active ? '' : ' · paused'}
             </div>
-            <div className="muted">{CONSENT_TEXT[p.callConsent]}</div>
+            <div className="muted">{consentText(p)}</div>
             {p.telegramChatId === null && <div className="muted">Not on Telegram: Pillena can't ask, so it never calls.</div>}
             {p.telegramChatId !== null && p.callConsent !== 'yes' && (
               <div className="row wrap">

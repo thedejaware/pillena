@@ -172,6 +172,29 @@ export class SupabaseRepo implements Repo {
     if (!r) throw new Error(`Supabase: updatePerson failed: people ${id} not found`);
     return personFromRow(r);
   }
+  async listPeopleWaitingForPhone(chatId: number): Promise<Person[]> {
+    return (
+      await many(
+        this.db.from('people').select().eq('telegram_chat_id', chatId).eq('call_consent', 'asked').not('call_consent_at', 'is', null),
+        'listPeopleWaitingForPhone',
+      )
+    ).map(personFromRow);
+  }
+  async confirmSharedPhone(chatId: number, phone: string, now: Date): Promise<Person[]> {
+    return (
+      await many(
+        this.db
+          .from('people')
+          .update({ call_consent: 'yes', call_consent_at: now.toISOString() })
+          .eq('telegram_chat_id', chatId)
+          .eq('phone', phone)
+          .eq('call_consent', 'asked')
+          .not('call_consent_at', 'is', null)
+          .select(),
+        'confirmSharedPhone',
+      )
+    ).map(personFromRow);
+  }
   async getMedicine(id: string): Promise<Medicine | null> {
     const r = await one(this.db.from('medicines').select().eq('id', id).maybeSingle(), 'getMedicine');
     return r ? medicineFromRow(r) : null;

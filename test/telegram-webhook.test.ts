@@ -182,12 +182,13 @@ describe('Later button', () => {
 });
 
 describe('consent buttons', () => {
-  it('Yes from the person own chat sets consent yes', async () => {
+  it('Yes, then sharing the same phone number, sets consent yes', async () => {
     await repo.updatePerson(person.id, { callConsent: 'asked', callConsentAskedAt: NOW });
     await press(`cy:${person.id}:${NOW.getTime() / 1000}`);
-    const p = (await repo.getPerson(person.id))!;
-    expect(p.callConsent).toBe('yes');
-    expect(tg.sent[0]).toMatchObject({ kind: 'answer', text: CONSENT_YES });
+    expect((await repo.getPerson(person.id))!.callConsent).toBe('asked');
+    await post({ message: { from: { id: 555 }, contact: { phone_number: '971500000000', user_id: 555 }, chat: { id: 555, type: 'private' } } });
+    expect((await repo.getPerson(person.id))!.callConsent).toBe('yes');
+    expect(tg.sent.at(-1)).toMatchObject({ kind: 'message', chatId: 555, text: CONSENT_YES });
   });
 
   it('from another chat: ignored', async () => {

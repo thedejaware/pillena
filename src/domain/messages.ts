@@ -87,6 +87,19 @@ export const BUTTON_CONSENT_YES = 'Yes';
 export const BUTTON_CONSENT_NO = 'No';
 export const CONSENT_YES = 'Thanks! Pillena may call you if you miss a dose.';
 export const CONSENT_NO = "OK. Pillena won't call you. Telegram reminders still come.";
+/** After Yes: calls start only when Telegram confirms that the saved number belongs to this person. */
+export const CONSENT_NEXT_STEP = 'Thanks! One more step: share your phone number.';
+export const BUTTON_SHARE_PHONE = 'Share my phone number 📱';
+export function sharePhoneText(phone: string): string {
+  return `Please tap "${BUTTON_SHARE_PHONE}" below. ${BOT_NAME} checks that ${phone} is really your number, so it never calls the wrong person.`;
+}
+export function phoneDifferentText(phone: string): string {
+  return (
+    `The phone number of this Telegram account is not ${phone}, the number saved in ${BOT_NAME}. So ${BOT_NAME} won't call you. Telegram reminders still come.\n\n` +
+    `Is the saved number wrong? Ask the person who added you to correct it.`
+  );
+}
+export const PHONE_NOT_OWN = `That is not your own phone number. Please tap "${BUTTON_SHARE_PHONE}" below.`;
 
 export function takenEditText(nicknames: string[], at: Date, timezone: string): string {
   return `✅ Taken at ${localTime(at, timezone)}: ${boldNicknames(nicknames)}.`;

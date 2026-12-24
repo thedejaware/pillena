@@ -206,6 +206,26 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
         await expect(repo.updatePerson(UNKNOWN, { name: 'x' })).rejects.toThrow();
       });
 
+      it('confirmSharedPhone turns calls on only for people of this chat who said Yes and have this number', async () => {
+        const at = d('2026-12-05T10:00:00Z');
+        const waiting = { telegramChatId: 888010, callConsent: 'asked' as const, callConsentAt: at };
+        const make = async (a: AccountRepo, phone: string, patch: object) => (await a.updatePerson((await a.createPerson({ name: 'Contract P', phone })).id, patch))!;
+        const other = await seedAccount(repo);
+        const third = await seedAccount(repo);
+        const same = await make(acct, '+971500000020', waiting);
+        const otherPhone = await make(other.repo, '+971500000021', waiting);
+        const noYes = await make(third.repo, '+971500000020', { ...waiting, callConsentAt: null });
+        const otherChat = await make(acct, '+971500000020', { ...waiting, telegramChatId: 888011 });
+
+        const ids = (await repo.listPeopleWaitingForPhone(888010)).map((p) => p.id).sort();
+        expect(ids).toEqual([same.id, otherPhone.id].sort());
+
+        const now = d('2026-12-05T11:00:00Z');
+        expect((await repo.confirmSharedPhone(888010, '+971500000020', now)).map((p) => p.id)).toEqual([same.id]);
+        expect(await acct.getPerson(same.id)).toMatchObject({ callConsent: 'yes', callConsentAt: now });
+        for (const p of [otherPhone, noYes, otherChat]) expect((await repo.getPerson(p.id))!.callConsent).toBe('asked');
+      });
+
       it('lists the people of the account', async () => {
         const p = await acct.createPerson({ name: 'Contract E', phone: '+971500000006' });
         expect((await acct.listPeople()).some((x) => x.id === p.id)).toBe(true);

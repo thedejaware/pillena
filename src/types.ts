@@ -64,7 +64,9 @@ export interface Person {
   /** IANA zone, e.g. Asia/Dubai */
   timezone: string;
   active: boolean;
+  /** 'yes' = tapped Yes AND shared this phone number from their own Telegram. Only 'yes' allows calls. */
   callConsent: CallConsent;
+  /** When they answered. 'asked' with a date here = tapped Yes, but the phone number is not confirmed yet. */
   callConsentAt: Date | null;
   callConsentAskedAt: Date | null;
 }
@@ -243,6 +245,13 @@ export interface Repo {
   // people, medicines, schedules (by id, across accounts)
   getPerson(id: string): Promise<Person | null>;
   updatePerson(id: string, patch: PersonPatch): Promise<Person>;
+  /** People linked to this chat (in any account) who tapped Yes but have not confirmed their phone number. */
+  listPeopleWaitingForPhone(chatId: number): Promise<Person[]>;
+  /**
+   * Sets consent to 'yes' for the waiting people of this chat whose saved phone is exactly `phone`; returns them.
+   * One conditional update, so a phone number changed at the same moment is never confirmed.
+   */
+  confirmSharedPhone(chatId: number, phone: string, now: Date): Promise<Person[]>;
   getMedicine(id: string): Promise<Medicine | null>;
   getSchedule(id: string): Promise<ScheduleRow | null>;
   updateSchedule(id: string, patch: SchedulePatch): Promise<ScheduleRow>;
@@ -291,6 +300,16 @@ export interface InlineButton {
 
 export type VoiceSource = { fileId: string } | { audio: Uint8Array; filename: string; mimeType: string };
 
+export interface MessageOpts {
+  buttons?: InlineButton[][];
+  /** The text is Telegram HTML (names already escaped), e.g. bold medicine names. */
+  html?: boolean;
+  /** Shows a button with this text; a tap makes Telegram send the person's own phone number. */
+  sharePhoneButton?: string;
+  /** Removes the share-phone button. */
+  removeKeyboard?: boolean;
+}
+
 /** Telegram Bot API, only what we use. */
 export interface TelegramClient {
   sendVoice(
@@ -298,8 +317,7 @@ export interface TelegramClient {
     voice: VoiceSource,
     opts?: { caption?: string; buttons?: InlineButton[][] },
   ): Promise<{ messageId: number; fileId: string | null }>;
-  /** html: the text is Telegram HTML (names already escaped), e.g. bold medicine names. */
-  sendMessage(chatId: number, text: string, opts?: { buttons?: InlineButton[][]; html?: boolean }): Promise<{ messageId: number }>;
+  sendMessage(chatId: number, text: string, opts?: MessageOpts): Promise<{ messageId: number }>;
   /** Changes the caption/text and removes the buttons. */
   editMessage(chatId: number, messageId: number, text: string, isCaption: boolean, html?: boolean): Promise<void>;
   answerCallbackQuery(callbackQueryId: string, text?: string): Promise<void>;
