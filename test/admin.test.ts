@@ -122,6 +122,20 @@ describe('linking', () => {
   });
 });
 
+describe('remove a person', () => {
+  it('deletes the person and their medicines, and makes room in the plan', async () => {
+    const { person, med } = await seed();
+    for (let i = 0; i < 4; i++) await acct.createPerson({ name: `P${i}`, phone: '+971501234560' });
+    const add = () => call('POST', '/people', { name: 'New', phone: '+971501234561' });
+    expect((await add()).status).toBe(400); // 5 of 5
+    expect(await json(await call('DELETE', `/people/${person.id}`))).toEqual({ ok: true });
+    expect(await repo.getPerson(person.id)).toBeNull();
+    expect(await repo.getMedicine(med.id)).toBeNull();
+    expect((await add()).status).toBe(201);
+    expect((await call('DELETE', `/people/${person.id}`)).status).toBe(404);
+  });
+});
+
 describe('call consent routes', () => {
   it('ask-consent: 400 when not linked', async () => {
     const { person } = await seed();

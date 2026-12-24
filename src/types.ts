@@ -204,6 +204,8 @@ export interface AccountRepo {
   getPerson(id: string): Promise<Person | null>;
   createPerson(input: NewPerson): Promise<Person>;
   updatePerson(id: string, patch: PersonPatch): Promise<Person | null>;
+  /** Deletes the person with their Telegram link, medicines, schedules, doses (and the doses' events) and reminders. */
+  deletePerson(id: string): Promise<boolean>;
   countPeople(): Promise<number>;
   listAlertContacts(): Promise<AlertContact[]>;
   getAlertContact(id: string): Promise<AlertContact | null>;

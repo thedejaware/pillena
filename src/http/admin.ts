@@ -191,6 +191,11 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
     return c.json((await repo.getPerson(id)) ?? updated);
   });
 
+  app.delete('/people/:id', async (c) => {
+    found((await c.get('repo').deletePerson(c.req.param('id'))) || null, 'Person');
+    return c.json({ ok: true });
+  });
+
   app.post('/people/:id/ask-consent', async (c) => {
     const repo = c.get('repo');
     const person = found(await repo.getPerson(c.req.param('id')), 'Person');

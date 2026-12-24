@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, type Api } from './api';
@@ -21,6 +21,39 @@ function fakeApi(post = vi.fn(async () => ({}))): Api {
   return { get: vi.fn(async () => people), post, patch: vi.fn(), del: vi.fn() } as unknown as Api;
 }
 const card = async (name: string) => (await screen.findByText(name)).closest('.card') as HTMLElement;
+
+describe('People: remove', () => {
+  it('asks first; Cancel keeps the person; the second button deletes and reloads', async () => {
+    const api = fakeApi();
+    vi.mocked(api.del).mockResolvedValue({});
+    render(<People api={api} />);
+    const user = userEvent.setup();
+    const sena = within(await card('Sena'));
+    await user.click(sena.getByRole('button', { name: 'Remove' }));
+    expect(sena.getByText(/It cannot be undone/)).toBeInTheDocument();
+    await user.click(sena.getByRole('button', { name: 'Cancel' }));
+    expect(sena.queryByText(/It cannot be undone/)).toBeNull();
+    expect(api.del).not.toHaveBeenCalled();
+
+    await user.click(sena.getByRole('button', { name: 'Remove' }));
+    vi.mocked(api.get).mockResolvedValue(people.filter((p) => p.id !== 'p3'));
+    await user.click(sena.getByRole('button', { name: 'Remove Sena' }));
+    expect(api.del).toHaveBeenCalledWith('/people/p3');
+    await waitFor(() => expect(screen.queryByText('Sena')).toBeNull());
+    expect(screen.getByText('Ayla')).toBeInTheDocument();
+  });
+
+  it('shows the error when the server cannot remove', async () => {
+    const api = fakeApi();
+    vi.mocked(api.del).mockRejectedValue(new ApiError(500, 'Something went wrong on the server.'));
+    render(<People api={api} />);
+    const user = userEvent.setup();
+    const sena = within(await card('Sena'));
+    await user.click(sena.getByRole('button', { name: 'Remove' }));
+    await user.click(sena.getByRole('button', { name: 'Remove Sena' }));
+    expect(await sena.findByRole('alert')).toHaveTextContent('Something went wrong on the server.');
+  });
+});
 
 describe('People: call consent', () => {
   it('shows the consent state of each person', async () => {

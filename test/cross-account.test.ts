@@ -160,6 +160,7 @@ const COVERED_ROUTES = [
   'GET /people',
   'POST /people',
   'PATCH /people/:id',
+  'DELETE /people/:id',
   'POST /people/:id/ask-consent',
   'POST /people/:id/link',
   'POST /alert-contacts/:id/link',
@@ -192,6 +193,7 @@ describe('route list', () => {
 describe("B attacks A's ids: 404 and A is unchanged", () => {
   const attacks: { route: string; method: string; path: () => string; body?: unknown | (() => unknown) }[] = [
     { route: 'PATCH /people/:id', method: 'PATCH', path: () => `/people/${a.person.id}`, body: { name: 'Hacked', phone: '+971500000009', active: false } },
+    { route: 'DELETE /people/:id', method: 'DELETE', path: () => `/people/${a.person.id}` },
     { route: 'POST /people/:id/ask-consent', method: 'POST', path: () => `/people/${a.person.id}/ask-consent` },
     { route: 'POST /people/:id/link', method: 'POST', path: () => `/people/${a.person.id}/link` },
     { route: 'POST /alert-contacts/:id/link', method: 'POST', path: () => `/alert-contacts/${a.alertContactId}/link` },

@@ -376,6 +376,24 @@ class MemoryAccountRepo implements AccountRepo {
     this.r.people.set(id, p);
     return clone(p);
   }
+  async deletePerson(id: string) {
+    if (!this.mine(this.r.people.get(id))) return false;
+    const { medicines, schedules, doses, reminders, linkTokens } = this.r;
+    for (const [key, m] of medicines) {
+      if (m.personId !== id) continue;
+      for (const [sid, s] of schedules) if (s.medicineId === key) schedules.delete(sid);
+      medicines.delete(key);
+    }
+    for (const [key, x] of doses) {
+      if (x.personId !== id) continue;
+      this.r.events = this.r.events.filter((e) => e.doseId !== key);
+      doses.delete(key);
+    }
+    for (const [key, x] of reminders) if (x.personId === id) reminders.delete(key);
+    for (const [key, t] of linkTokens) if (t.kind === 'person' && t.id === id) linkTokens.delete(key);
+    this.r.people.delete(id);
+    return true;
+  }
   async countPeople() {
     return [...this.r.people.values()].filter((p) => p.accountId === this.accountId).length;
   }

@@ -402,6 +402,11 @@ class SupabaseAccountRepo implements AccountRepo {
     const r = await updateById(this.db, 'people', id, personPatchToRow(patch), 'updatePerson', this.accountId);
     return r ? personFromRow(r) : null;
   }
+  /** One delete: `on delete cascade` removes every child row. The Telegram link is a column of the person. */
+  async deletePerson(id: string): Promise<boolean> {
+    const rows = await many(this.db.from('people').delete().eq('id', id).eq('family_id', this.accountId).select('id'), 'deletePerson');
+    return rows.length > 0;
+  }
   async countPeople(): Promise<number> {
     const { count, error } = await this.db.from('people').select('id', { count: 'exact', head: true }).eq('family_id', this.accountId);
     check(error, 'countPeople');

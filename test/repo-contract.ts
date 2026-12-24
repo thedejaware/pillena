@@ -206,6 +206,36 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
         await expect(repo.updatePerson(UNKNOWN, { name: 'x' })).rejects.toThrow();
       });
 
+      it('deletePerson removes the person and everything of theirs, and nothing of another person', async () => {
+        const s = await seed();
+        const keep = await seed();
+        await repo.insertDoses([newDose(s, '2026-12-05T04:00:00Z'), newDose(keep, '2026-12-05T04:00:00Z')]);
+        const doses = await acct.listDosesBetween(d('2026-12-05T00:00:00Z'), d('2026-12-06T00:00:00Z'));
+        const gone = doses.find((x) => x.personId === s.person.id)!;
+        const kept = doses.find((x) => x.personId === keep.person.id)!;
+        const reminder = await repo.createReminder({ accountId: account.id, personId: s.person.id, doseIds: [gone.id], channel: 'telegram' });
+        await acct.addEvent({ doseId: gone.id, type: 'tg_sent' });
+        await acct.updatePerson(s.person.id, { telegramChatId: 888020 });
+        await acct.setLinkToken({ kind: 'person', id: s.person.id }, 'ctok-removed', d('2026-12-05T10:00:00Z'));
+
+        expect(await acct.deletePerson(s.person.id)).toBe(true);
+        // The Telegram link is gone: an unused code is dead, and the chat is free for another person.
+        expect(await repo.consumeLinkToken('ctok-removed', 888021, d('2026-12-05T09:00:00Z'))).toBeNull();
+        await acct.setLinkToken({ kind: 'person', id: keep.person.id }, 'ctok-kept', d('2026-12-05T10:00:00Z'));
+        expect(await repo.consumeLinkToken('ctok-kept', 888020, d('2026-12-05T09:00:00Z'))).toMatchObject({ id: keep.person.id });
+        expect(await acct.deletePerson(s.person.id)).toBe(false);
+        expect(await acct.getPerson(s.person.id)).toBeNull();
+        expect(await acct.getMedicine(s.medicine.id)).toBeNull();
+        expect(await acct.getSchedule(s.schedule.id)).toBeNull();
+        expect(await acct.getDose(gone.id)).toBeNull();
+        expect(await acct.listEvents(gone.id)).toEqual([]);
+        expect(await repo.getReminder(reminder.id)).toBeNull();
+
+        expect(await acct.countPeople()).toBe(1);
+        expect(await acct.getSchedule(keep.schedule.id)).not.toBeNull();
+        expect(await acct.getDose(kept.id)).not.toBeNull();
+      });
+
       it('confirmSharedPhone turns calls on only for people of this chat who said Yes and have this number', async () => {
         const at = d('2026-12-05T10:00:00Z');
         const waiting = { telegramChatId: 888010, callConsent: 'asked' as const, callConsentAt: at };
