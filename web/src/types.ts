@@ -59,6 +59,7 @@ export interface AlertContact {
 
 export interface DoseItem {
   id: string;
+  personId: string;
   personName: string;
   medicineNickname: string;
   localDue: string;

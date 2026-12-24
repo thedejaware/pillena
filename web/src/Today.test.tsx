@@ -8,7 +8,7 @@ import { Today } from './Today';
 
 afterEach(cleanup);
 
-const base = { personName: 'Sara', medicineNickname: 'morning pill', dueAt: '', stepIndex: 0, totalSteps: 4, missedReason: null, confirmedVia: null, confirmedAt: null, confirmedLocal: null, late: false };
+const base = { personId: 'p1', personName: 'Sara', medicineNickname: 'morning pill', dueAt: '', stepIndex: 0, totalSteps: 4, missedReason: null, confirmedVia: null, confirmedAt: null, confirmedLocal: null, late: false };
 const doses = [
   { ...base, id: 'd1', localDue: '09:00', status: 'taken', stepIndex: 2, confirmedVia: 'telegram', confirmedAt: 'x', confirmedLocal: '09:04', late: true },
   { ...base, id: 'd2', localDue: '13:00', status: 'pending', stepIndex: 1 },
@@ -60,7 +60,7 @@ describe('Today', () => {
       { ...base, id: 'a1', localDue: '09:00', status: 'pending' },
       { ...base, id: 'b1', localDue: '10:00', status: 'pending', medicineNickname: 'vitamin' },
       { ...base, id: 'a2', localDue: '12:00', status: 'pending' },
-      { ...base, id: 'c1', localDue: '12:00', status: 'pending', personName: 'Ali' },
+      { ...base, id: 'c1', localDue: '12:00', status: 'pending', personId: 'p2', personName: 'Ali' },
       { ...base, id: 'a3', localDue: '18:00', status: 'pending' },
     ];
     const api = { get: vi.fn(async () => list) } as unknown as Api;
@@ -96,6 +96,47 @@ describe('Today', () => {
     expect(screen.getByRole('button', { name: 'Day' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByLabelText('Date')).toHaveValue('2026-12-07');
     await waitFor(() => expect(get).toHaveBeenCalledWith('/doses?date=2026-12-07'));
+  });
+  describe('people row', () => {
+    const people = [
+      { id: 'p1', name: 'Sara' },
+      { id: 'p2', name: 'Ali' },
+    ];
+    const list = [
+      { ...base, id: 'a1', localDue: '09:00', status: 'pending' },
+      { ...base, id: 'b1', localDue: '10:00', status: 'pending', personId: 'p2', personName: 'Ali' },
+    ];
+    const days = Array.from({ length: 31 }, (_, i) => ({ date: `2026-12-${String(i + 1).padStart(2, '0')}`, doses: [] as unknown[] }));
+    days[6]!.doses = [
+      { medicineId: 'm1', personId: 'p1', personName: 'Sara', medicineNickname: 'morning pill', status: 'planned' },
+      { medicineId: 'm2', personId: 'p2', personName: 'Ali', medicineNickname: 'morning pill', status: 'planned' },
+    ];
+    const apiWith = (who: unknown[]) =>
+      ({ get: vi.fn(async (path: string) => (path === '/people' ? who : path.startsWith('/calendar') ? { days } : list)) }) as unknown as Api;
+    const cards = () => screen.getAllByRole('article').map((c) => c.getAttribute('aria-label'));
+
+    it('starts on All; a person shows only their medicines, in Month and then in Day', async () => {
+      const user = userEvent.setup();
+      render(<Today api={apiWith(people)} initialDate="2026-12-05" />);
+      const row = within(await screen.findByRole('group', { name: 'People' }));
+      expect(row.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+      expect(cards()).toEqual(['Sara · morning pill', 'Ali · morning pill']);
+
+      await user.click(screen.getByRole('button', { name: 'Month' }));
+      await user.click(within(screen.getByRole('group', { name: 'People' })).getByRole('button', { name: 'Ali' }));
+      await user.click(await screen.findByRole('button', { name: 'Mon 7 December: Ali · morning pill' }));
+      expect(within(screen.getByRole('group', { name: 'People' })).getByRole('button', { name: 'Ali' })).toHaveAttribute('aria-pressed', 'true');
+      await waitFor(() => expect(cards()).toEqual(['Ali · morning pill']));
+
+      await user.click(within(screen.getByRole('group', { name: 'People' })).getByRole('button', { name: 'All' }));
+      expect(cards()).toHaveLength(2);
+    });
+
+    it('is hidden when there is only one person', async () => {
+      render(<Today api={apiWith(people.slice(0, 1))} />);
+      await screen.findByText('09:00');
+      expect(screen.queryByRole('group', { name: 'People' })).toBeNull();
+    });
   });
   it('an account with no people shows one next step to add the first person', async () => {
     const api = { get: vi.fn(async (path: string) => (path === '/people' ? [] : [])) } as unknown as Api;

@@ -4,6 +4,7 @@ import { messageOf, type Api } from './api';
 
 export interface CalendarDose {
   medicineId: string;
+  personId: string;
   personName: string;
   medicineNickname: string;
   status: string;
@@ -79,15 +80,18 @@ interface Props {
   month: string;
   /** "YYYY-MM-DD", marked in the grid. */
   today: string;
+  /** Show only this person's medicines; null shows everyone. */
+  personId?: string | null;
   onMonthChange(month: string): void;
   onPickDay(date: string): void;
 }
 
-export function MonthCalendar({ api, month, today, onMonthChange, onPickDay }: Props) {
+export function MonthCalendar({ api, month, today, personId = null, onMonthChange, onPickDay }: Props) {
   const [days, setDays] = useState<CalendarDay[] | null>(null);
   const [error, setError] = useState('');
   /** Medicine picked in the colour key: show only that one. */
-  const [only, setOnly] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  useEffect(() => setPicked(null), [personId]);
 
   useEffect(() => {
     let alive = true;
@@ -116,9 +120,21 @@ export function MonthCalendar({ api, month, today, onMonthChange, onPickDay }: P
   const ordered = [...meds].sort((a, b) => a[1].localeCompare(b[1]));
   const colour = new Map(ordered.map(([id], i) => [id, MED_COLOURS[i % MED_COLOURS.length]!]));
   const nickname = new Map<string, string>();
-  for (const d of all) for (const x of d.doses) nickname.set(x.medicineId, x.medicineNickname);
+  const owner = new Map<string, string>();
+  for (const d of all) {
+    for (const x of d.doses) {
+      nickname.set(x.medicineId, x.medicineNickname);
+      owner.set(x.medicineId, x.personId);
+    }
+  }
   const codes = shortCodes(ordered.map(([id]) => nickname.get(id) ?? '?'));
   const code = new Map(ordered.map(([id], i) => [id, codes[i]!]));
+
+  // The key: everyone's medicines with the person's name, or one person's medicines without it.
+  const key = ordered.filter(([id]) => personId === null || owner.get(id) === personId).map(([id, label]) => ({ id, label: personId === null ? label : nickname.get(id)! }));
+  // A picked medicine that this month does not have must not empty the calendar.
+  const only = key.some((k) => k.id === picked) ? picked : null;
+  const visible = (x: CalendarDose) => (only ? x.medicineId === only : personId === null || x.personId === personId);
 
   const cells: (CalendarDay | null)[] = [...Array<null>(column(all[0]!.date)).fill(null), ...all];
   while (cells.length % 7 !== 0) cells.push(null);
@@ -155,7 +171,7 @@ export function MonthCalendar({ api, month, today, onMonthChange, onPickDay }: P
             <tr key={wi}>
               {week.map((day, di) => {
                 if (!day) return <td key={di} role="gridcell" />;
-                const dots = dayDots(only ? day.doses.filter((x) => x.medicineId === only) : day.doses);
+                const dots = dayDots(day.doses.filter(visible));
                 const dayNum = Number(day.date.slice(8));
                 const words = dots.map((d) => (d.state === 'open' ? d.label : `${d.label} ${d.state}`)).join(', ');
                 const name = `${WEEKDAYS[column(day.date)]} ${dayNum} ${MONTHS[m - 1]}${words ? `: ${words}` : ''}`;
@@ -185,14 +201,14 @@ export function MonthCalendar({ api, month, today, onMonthChange, onPickDay }: P
         </tbody>
       </table>
       <ul className="calendar-key" aria-label="Colour key">
-        {ordered.map(([id, label]) => (
+        {key.map(({ id, label }) => (
           <li key={id}>
             <button
               type="button"
               className="key-item"
               aria-label={`Show only ${label}`}
               aria-pressed={only === id}
-              onClick={() => setOnly((o) => (o === id ? null : id))}
+              onClick={() => setPicked(only === id ? null : id)}
             >
               <span className="cal-tag" style={{ background: colour.get(id) }} aria-hidden="true">
                 {code.get(id)}
@@ -208,7 +224,7 @@ export function MonthCalendar({ api, month, today, onMonthChange, onPickDay }: P
           <span className="cal-tag missed">Missed</span>
         </li>
       </ul>
-      {ordered.length > 1 && <p className="hint">{only ? 'Tap the name again to show all medicines.' : 'Tap a name to show only that medicine.'}</p>}
+      {key.length > 1 && <p className="hint">{only ? 'Tap the name again to show all medicines.' : 'Tap a name to show only that medicine.'}</p>}
     </div>
   );
 }

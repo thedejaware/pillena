@@ -4,14 +4,15 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Api } from './api';
-import { dayDots, MED_COLOURS, MonthCalendar, shortCodes } from './MonthCalendar';
+import { dayDots, MED_COLOURS, MonthCalendar, shortCodes, type CalendarDose } from './MonthCalendar';
 
 afterEach(cleanup);
 
-const rev = { medicineId: 'm1', personName: 'Demo', medicineNickname: 'Revive' };
-const vit = { medicineId: 'm2', personName: 'Demo', medicineNickname: 'D Vitamin' };
+const rev = { medicineId: 'm1', personId: 'p1', personName: 'Demo', medicineNickname: 'Revive' };
+const vit = { medicineId: 'm2', personId: 'p1', personName: 'Demo', medicineNickname: 'D Vitamin' };
+const iron = { medicineId: 'm3', personId: 'p2', personName: 'Sara', medicineNickname: 'Iron' };
 
-function month(days: Record<string, { medicineId: string; personName: string; medicineNickname: string; status: string }[]>) {
+function month(days: Record<string, CalendarDose[]>) {
   const out = [];
   for (let d = 1; d <= 31; d++) {
     const date = `2026-12-${String(d).padStart(2, '0')}`;
@@ -114,6 +115,31 @@ describe('MonthCalendar', () => {
     await user.click(only);
     expect(only).toHaveAttribute('aria-pressed', 'false');
     expect(within(grid).getByRole('button', { name: 'Tue 8 December: Demo · D Vitamin' })).toBeInTheDocument();
+  });
+
+  it('a selected person: only their medicines in the days and the key, with short names; the medicine filter ends when the person changes', async () => {
+    const user = userEvent.setup();
+    const api = fakeApi(
+      month({
+        '2026-12-07': [
+          { ...rev, status: 'planned' },
+          { ...vit, status: 'planned' },
+          { ...iron, status: 'planned' },
+        ],
+      }),
+    );
+    const view = (personId: string | null) => <MonthCalendar api={api} month="2026-12" today="2026-12-05" personId={personId} onMonthChange={vi.fn()} onPickDay={vi.fn()} />;
+    const { rerender } = render(view('p1'));
+    const only = await screen.findByRole('button', { name: 'Show only Revive' });
+    const key = screen.getByRole('list', { name: 'Colour key' });
+    expect(within(key).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['DVD Vitamin', 'ReRevive', 'Taken', 'Missed']);
+    expect(screen.getByRole('button', { name: 'Mon 7 December: Demo · Revive, Demo · D Vitamin' })).toBeInTheDocument();
+    await user.click(only);
+    expect(screen.getByRole('button', { name: 'Mon 7 December: Demo · Revive' })).toBeInTheDocument();
+    rerender(view(null));
+    expect(screen.getByRole('button', { name: 'Mon 7 December: Demo · Revive, Demo · D Vitamin, Sara · Iron' })).toBeInTheDocument();
+    expect(within(key).getByText('Sara · Iron')).toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledTimes(1);
   });
 
   it('1 December 2026 is a Tuesday: one empty cell before it', async () => {

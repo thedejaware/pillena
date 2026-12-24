@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { messageOf, type Api } from './api';
 import { MonthCalendar } from './MonthCalendar';
 import { EVENT_LABEL, MISSED_REASON } from './plan';
-import type { DoseItem, EventItem } from './types';
+import type { DoseItem, EventItem, Person } from './types';
 
 const STATUS_TEXT = { taken: 'Taken', pending: 'Pending', missed: 'Missed', planned: 'Pending' } as const;
 
@@ -25,7 +25,7 @@ interface DoseGroup {
 export function groupDoses(doses: DoseItem[]): DoseGroup[] {
   const groups = new Map<string, DoseGroup>();
   for (const d of doses) {
-    const key = `${d.personName}\u0000${d.medicineNickname}`;
+    const key = `${d.personId}\u0000${d.medicineNickname}`;
     let g = groups.get(key);
     if (!g) {
       g = { key, personName: d.personName, medicineNickname: d.medicineNickname, doses: [] };
@@ -44,7 +44,9 @@ export function Today({ api, initialDate }: { api: Api; initialDate?: string }) 
   const [error, setError] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [events, setEvents] = useState<EventItem[] | null>(null);
-  const [noPeople, setNoPeople] = useState(false);
+  const [people, setPeople] = useState<Pick<Person, 'id' | 'name'>[] | null>(null);
+  /** Selected person, for both views; null shows everyone. */
+  const [personId, setPersonId] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -61,8 +63,8 @@ export function Today({ api, initialDate }: { api: Api; initialDate?: string }) 
 
   useEffect(() => {
     let alive = true;
-    api.get<unknown[]>('/people').then(
-      (p) => alive && setNoPeople(Array.isArray(p) && p.length === 0),
+    api.get<Person[]>('/people').then(
+      (p) => alive && setPeople(Array.isArray(p) ? p : null),
       () => undefined,
     );
     return () => {
@@ -81,7 +83,7 @@ export function Today({ api, initialDate }: { api: Api; initialDate?: string }) 
     }
   }
 
-  const nextStep = noPeople && (
+  const nextStep = people?.length === 0 && (
     <div className="card stack">
       <a className="button" href="#/people">
         Add the first person you care for
@@ -107,15 +109,28 @@ export function Today({ api, initialDate }: { api: Api; initialDate?: string }) 
     </div>
   );
 
+  const peopleRow = people && people.length > 1 && (
+    <div className="people-row" role="group" aria-label="People">
+      {[{ id: null, name: 'All' }, ...people].map((p) => (
+        <button key={p.id ?? 'all'} type="button" className="key-item" aria-pressed={personId === p.id} onClick={() => setPersonId(p.id)}>
+          {p.name}
+        </button>
+      ))}
+    </div>
+  );
+  const shown = doses?.filter((d) => personId === null || d.personId === personId);
+
   if (mode === 'month') {
     return (
       <section className="stack">
         <h1>Overview</h1>
         {nextStep}
         {modeSwitch}
+        {peopleRow}
         <MonthCalendar
           api={api}
           month={month}
+          personId={personId}
           today={initialDate ?? todayLocal()}
           onMonthChange={setMonth}
           onPickDay={(d) => {
@@ -132,6 +147,7 @@ export function Today({ api, initialDate }: { api: Api; initialDate?: string }) 
       <h1>Overview</h1>
       {nextStep}
       {modeSwitch}
+      {peopleRow}
       <label>
         Date
         <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
@@ -141,9 +157,9 @@ export function Today({ api, initialDate }: { api: Api; initialDate?: string }) 
           {error}
         </p>
       )}
-      {doses && doses.length === 0 && <p className="hint">No doses on this day.</p>}
-      {doses &&
-        groupDoses(doses).map((g) => (
+      {shown && shown.length === 0 && <p className="hint">No doses on this day.</p>}
+      {shown &&
+        groupDoses(shown).map((g) => (
           <article className="card stack" key={g.key} aria-label={`${g.personName} · ${g.medicineNickname}`}>
             <h3 className="dose-head">
               <strong>{g.personName}</strong> · {g.medicineNickname}

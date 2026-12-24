@@ -447,8 +447,8 @@ describe('doses', () => {
     const { days } = await json(r);
     expect(days).toHaveLength(31);
     expect(days[0]).toEqual({ date: '2026-12-01', doses: [] }); // past, no rows
-    expect(days[3]).toEqual({ date: '2026-12-04', doses: [{ medicineId: med.id, personName: 'Sara', medicineNickname: 'morning pill', status: 'taken' }] });
-    expect(days[6]).toEqual({ date: '2026-12-07', doses: [{ medicineId: med.id, personName: 'Sara', medicineNickname: 'morning pill', status: 'planned' }] });
+    expect(days[3]).toEqual({ date: '2026-12-04', doses: [{ medicineId: med.id, personId: person.id, personName: 'Sara', medicineNickname: 'morning pill', status: 'taken' }] });
+    expect(days[6]).toEqual({ date: '2026-12-07', doses: [{ medicineId: med.id, personId: person.id, personName: 'Sara', medicineNickname: 'morning pill', status: 'planned' }] });
     expect((await json(await call('GET', '/calendar?month=2027-02'))).days).toHaveLength(28);
     expect((await call('GET', '/calendar?month=2026-13')).status).toBe(400);
     expect((await call('GET', '/calendar')).status).toBe(400);

@@ -306,7 +306,7 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
   });
 
   // ----- doses -----
-  type DayItem = { id: string; medicineId: string; personName: string; medicineNickname: string; dueAt: string; status: string; [k: string]: unknown };
+  type DayItem = { id: string; medicineId: string; personId: string; personName: string; medicineNickname: string; dueAt: string; status: string; [k: string]: unknown };
 
   /**
    * One local day (default timezone): the saved dose rows, plus what the active schedules will make
@@ -341,6 +341,7 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
       out.push({
         id: d.id,
         medicineId: d.medicineId,
+        personId: d.personId,
         personName: person?.name ?? '?',
         medicineNickname: med?.nickname ?? '?',
         localDue: localTime(d.dueAt, tz),
@@ -369,6 +370,7 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
         out.push({
           id: `planned:${p.scheduleId}:${iso}`,
           medicineId: ctx.medicine.id,
+          personId: ctx.person.id,
           personName: ctx.person.name,
           medicineNickname: ctx.medicine.nickname,
           localDue: localTime(p.dueAt, tz),
@@ -417,7 +419,7 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
       const items = await dayItems(d, all.filter((x) => x.dueAt >= start && x.dueAt < end), contexts, look, tz);
       days.push({
         date: d.toISODate()!,
-        doses: items.map((i) => ({ medicineId: i.medicineId, personName: i.personName, medicineNickname: i.medicineNickname, status: i.status })),
+        doses: items.map((i) => ({ medicineId: i.medicineId, personId: i.personId, personName: i.personName, medicineNickname: i.medicineNickname, status: i.status })),
       });
     }
     return c.json({ days });

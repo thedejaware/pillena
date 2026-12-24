@@ -613,6 +613,18 @@ button.weekday[aria-pressed='true'] {
   }
 }
 
+/* People above the Overview: same look as the medicine names under the calendar, a bit taller for thumbs. */
+.people-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.people-row button.key-item {
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 0.95rem;
+}
+
 /* Month calendar. */
 .calendar-head {
   display: flex;
