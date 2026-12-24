@@ -613,7 +613,7 @@ button.weekday[aria-pressed='true'] {
   }
 }
 
-/* People above the Overview: same look as the medicine names under the calendar, a bit taller for thumbs. */
+/* People above the month calendar: same look as the medicine names under the calendar, a bit taller for thumbs. */
 .people-row {
   display: flex;
   flex-wrap: wrap;

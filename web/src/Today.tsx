@@ -45,7 +45,7 @@ export function Today({ api, initialDate }: { api: Api; initialDate?: string }) 
   const [open, setOpen] = useState<string | null>(null);
   const [events, setEvents] = useState<EventItem[] | null>(null);
   const [people, setPeople] = useState<Pick<Person, 'id' | 'name'>[] | null>(null);
-  /** Selected person, for both views; null shows everyone. */
+  /** Selected person in Month; null shows everyone. Day has no filter and always shows everyone. */
   const [personId, setPersonId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -118,7 +118,6 @@ export function Today({ api, initialDate }: { api: Api; initialDate?: string }) 
       ))}
     </div>
   );
-  const shown = doses?.filter((d) => personId === null || d.personId === personId);
 
   if (mode === 'month') {
     return (
@@ -147,7 +146,6 @@ export function Today({ api, initialDate }: { api: Api; initialDate?: string }) 
       <h1>Overview</h1>
       {nextStep}
       {modeSwitch}
-      {peopleRow}
       <label>
         Date
         <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
@@ -157,9 +155,9 @@ export function Today({ api, initialDate }: { api: Api; initialDate?: string }) 
           {error}
         </p>
       )}
-      {shown && shown.length === 0 && <p className="hint">No doses on this day.</p>}
-      {shown &&
-        groupDoses(shown).map((g) => (
+      {doses && doses.length === 0 && <p className="hint">No doses on this day.</p>}
+      {doses &&
+        groupDoses(doses).map((g) => (
           <article className="card stack" key={g.key} aria-label={`${g.personName} · ${g.medicineNickname}`}>
             <h3 className="dose-head">
               <strong>{g.personName}</strong> · {g.medicineNickname}

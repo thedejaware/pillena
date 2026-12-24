@@ -115,26 +115,30 @@ describe('Today', () => {
       ({ get: vi.fn(async (path: string) => (path === '/people' ? who : path.startsWith('/calendar') ? { days } : list)) }) as unknown as Api;
     const cards = () => screen.getAllByRole('article').map((c) => c.getAttribute('aria-label'));
 
-    it('starts on All; a person shows only their medicines, in Month and then in Day', async () => {
+    const row = () => within(screen.getByRole('group', { name: 'People' }));
+
+    it('is only in Month: starts on All, filters the calendar, and Day always shows everyone', async () => {
       const user = userEvent.setup();
       render(<Today api={apiWith(people)} initialDate="2026-12-05" />);
-      const row = within(await screen.findByRole('group', { name: 'People' }));
-      expect(row.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
-      expect(cards()).toEqual(['Sara · morning pill', 'Ali · morning pill']);
+      await screen.findByText('09:00');
+      expect(screen.queryByRole('group', { name: 'People' })).toBeNull();
 
       await user.click(screen.getByRole('button', { name: 'Month' }));
-      await user.click(within(screen.getByRole('group', { name: 'People' })).getByRole('button', { name: 'Ali' }));
+      expect(row().getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+      await user.click(row().getByRole('button', { name: 'Ali' }));
       await user.click(await screen.findByRole('button', { name: 'Mon 7 December: Ali · morning pill' }));
-      expect(within(screen.getByRole('group', { name: 'People' })).getByRole('button', { name: 'Ali' })).toHaveAttribute('aria-pressed', 'true');
-      await waitFor(() => expect(cards()).toEqual(['Ali · morning pill']));
 
-      await user.click(within(screen.getByRole('group', { name: 'People' })).getByRole('button', { name: 'All' }));
-      expect(cards()).toHaveLength(2);
+      expect(screen.queryByRole('group', { name: 'People' })).toBeNull();
+      await waitFor(() => expect(cards()).toEqual(['Sara · morning pill', 'Ali · morning pill']));
+
+      await user.click(screen.getByRole('button', { name: 'Month' }));
+      expect(row().getByRole('button', { name: 'Ali' })).toHaveAttribute('aria-pressed', 'true');
     });
 
     it('is hidden when there is only one person', async () => {
       render(<Today api={apiWith(people.slice(0, 1))} />);
       await screen.findByText('09:00');
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Month' }));
       expect(screen.queryByRole('group', { name: 'People' })).toBeNull();
     });
   });
