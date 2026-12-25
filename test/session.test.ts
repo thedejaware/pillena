@@ -12,7 +12,6 @@ let auth: FakeAuth;
 let app: ReturnType<typeof adminRoutes>;
 let newAccounts: { account: Account; carer: Carer; provider: string }[];
 let errors: { msg: string; data?: Record<string, unknown> }[];
-let infos: { msg: string; data?: Record<string, unknown> }[];
 let failNotice: boolean;
 let now: Date;
 
@@ -25,11 +24,10 @@ function setup(cfg: Partial<AppConfig> = {}) {
   });
   newAccounts = [];
   errors = [];
-  infos = [];
   failNotice = false;
   now = NOW;
   const log: Logger = {
-    info: (msg, data) => void infos.push({ msg, data }),
+    info() {},
     warn() {},
     error: (msg, data) => void errors.push({ msg, data }),
   };
@@ -160,12 +158,6 @@ describe('session', () => {
       auth.verify = async () => ({ userId: B, email: 'b@example.com', provider: 'email' });
       expect((await json(await call('GET', '/me', { token: tokenOf(A) }))).account.id).toBe(idB);
     });
-  });
-
-  it('logs the time of each step, without ids or personal data', async () => {
-    await call('GET', '/people/11111111-1111-4111-8111-111111111111/medicines?x=ayla');
-    const ms = expect.any(Number);
-    expect(infos).toEqual([{ msg: 'request time', data: { request: 'GET /people/:id/medicines', userMs: ms, familyMs: ms, dataMs: ms } }]);
   });
 
   it('a missing or invalid X-Timezone falls back to DEFAULT_TIMEZONE', async () => {

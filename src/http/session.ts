@@ -50,7 +50,6 @@ function uncheckedUserId(token: string): string | null {
 
 export function sessionMiddleware(deps: Deps, hooks: SessionHooks): MiddlewareHandler<SessionEnv> {
   return async (c, next) => {
-    const start = performance.now();
     const token = /^Bearer (.+)$/i.exec(c.req.header('Authorization') ?? '')?.[1];
     // The family lookup starts together with the user check, to save one slow trip. Its answer is used only after
     // the check says OK, and only for the checked user.
@@ -59,7 +58,6 @@ export function sessionMiddleware(deps: Deps, hooks: SessionHooks): MiddlewareHa
     early?.catch(() => {}); // after a refused login nobody waits for it; an unhandled error would stop the server
     const user = token ? await deps.auth.verify(token) : null;
     if (!user) return c.json({ error: 'Please sign in.' }, 401);
-    const userDone = performance.now();
 
     let account = (await (early && earlyId === user.userId ? early : deps.repo.findAccountByAuthUserId(user.userId)))?.account;
     if (!account) {
@@ -84,16 +82,6 @@ export function sessionMiddleware(deps: Deps, hooks: SessionHooks): MiddlewareHa
     c.set('email', user.email);
     c.set('userId', user.userId);
     c.set('isSuperAdmin', () => isSuperAdminAccount(deps, account!.id));
-    const familyDone = performance.now();
     await next();
-
-    // To find the slow step of a slow page. No ids and no personal data.
-    // familyMs is only the extra wait after the user check: the two run at the same time.
-    deps.log.info('request time', {
-      request: `${c.req.method} ${c.req.path.replace(/[0-9a-f-]{36}/gi, ':id')}`,
-      userMs: Math.round(userDone - start),
-      familyMs: Math.round(familyDone - userDone),
-      dataMs: Math.round(performance.now() - familyDone),
-    });
   };
 }
