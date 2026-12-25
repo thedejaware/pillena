@@ -38,15 +38,30 @@ export function deleteAccountHandler(deps: Deps): Handler<SessionEnv> {
   };
 }
 
+/** The user id written in a login token. NOT checked: anyone can write a token, so never trust it before auth.verify says OK. */
+function uncheckedUserId(token: string): string | null {
+  try {
+    const { sub } = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString()) as { sub?: unknown };
+    return typeof sub === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(sub) ? sub : null;
+  } catch {
+    return null;
+  }
+}
+
 export function sessionMiddleware(deps: Deps, hooks: SessionHooks): MiddlewareHandler<SessionEnv> {
   return async (c, next) => {
     const start = performance.now();
-    const m = /^Bearer (.+)$/i.exec(c.req.header('Authorization') ?? '');
-    const user = m ? await deps.auth.verify(m[1]!) : null;
+    const token = /^Bearer (.+)$/i.exec(c.req.header('Authorization') ?? '')?.[1];
+    // The family lookup starts together with the user check, to save one slow trip. Its answer is used only after
+    // the check says OK, and only for the checked user.
+    const earlyId = token ? uncheckedUserId(token) : null;
+    const early = earlyId ? deps.repo.findAccountByAuthUserId(earlyId) : null;
+    early?.catch(() => {}); // after a refused login nobody waits for it; an unhandled error would stop the server
+    const user = token ? await deps.auth.verify(token) : null;
     if (!user) return c.json({ error: 'Please sign in.' }, 401);
     const userDone = performance.now();
 
-    let account = (await deps.repo.findAccountByAuthUserId(user.userId))?.account;
+    let account = (await (early && earlyId === user.userId ? early : deps.repo.findAccountByAuthUserId(user.userId)))?.account;
     if (!account) {
       const made = await deps.repo.createAccountWithOwner({
         authUserId: user.userId,
@@ -73,6 +88,7 @@ export function sessionMiddleware(deps: Deps, hooks: SessionHooks): MiddlewareHa
     await next();
 
     // To find the slow step of a slow page. No ids and no personal data.
+    // familyMs is only the extra wait after the user check: the two run at the same time.
     deps.log.info('request time', {
       request: `${c.req.method} ${c.req.path.replace(/[0-9a-f-]{36}/gi, ':id')}`,
       userMs: Math.round(userDone - start),

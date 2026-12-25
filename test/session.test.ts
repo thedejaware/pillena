@@ -8,6 +8,7 @@ import type { Account, AppConfig, Carer, Deps, Logger } from '../src/types.js';
 const NOW = new Date('2026-12-04T08:00:00Z');
 
 let repo: MemoryRepo;
+let auth: FakeAuth;
 let app: ReturnType<typeof adminRoutes>;
 let newAccounts: { account: Account; carer: Carer; provider: string }[];
 let errors: { msg: string; data?: Record<string, unknown> }[];
@@ -17,6 +18,11 @@ let now: Date;
 
 function setup(cfg: Partial<AppConfig> = {}) {
   repo = new MemoryRepo();
+  auth = new FakeAuth({
+    t1: { userId: 'user-1', email: 'ayla@example.com' },
+    t2: { userId: 'user-2', email: 'b@example.com', provider: 'google' },
+    tm: { userId: 'user-m', email: 'owner@example.com' },
+  });
   newAccounts = [];
   errors = [];
   infos = [];
@@ -32,11 +38,7 @@ function setup(cfg: Partial<AppConfig> = {}) {
     telegram: new FakeTelegram(),
     caller: new FakeCaller(),
     tts: new FakeTts(),
-    auth: new FakeAuth({
-      t1: { userId: 'user-1', email: 'ayla@example.com' },
-      t2: { userId: 'user-2', email: 'b@example.com', provider: 'google' },
-      tm: { userId: 'user-m', email: 'owner@example.com' },
-    }),
+    auth,
     authAdmin: new FakeAuthAdmin(),
     config: testConfig({ adminEmail: 'owner@example.com', ...cfg }),
     log,
@@ -117,6 +119,47 @@ describe('session', () => {
     expect(errors).toHaveLength(1);
     expect(errors[0]!.data).toEqual({ accountId });
     expect(JSON.stringify(errors)).not.toContain('example.com');
+  });
+
+  describe('user check and family lookup at the same time', () => {
+    const A = '11111111-1111-4111-8111-111111111111';
+    const B = '22222222-2222-4222-8222-222222222222';
+    /** A token that says it belongs to this user. Anyone can write such a token: only auth.verify makes it true. */
+    const tokenOf = (userId: string) => `h.${Buffer.from(JSON.stringify({ sub: userId })).toString('base64url')}.s`;
+    const family = async (authUserId: string) =>
+      (await repo.createAccountWithOwner({ authUserId, email: 'x@example.com', timezone: 'UTC', planId: 'free' })).account.id;
+
+    it('starts the family lookup before the user check answers', async () => {
+      const id = await family(A);
+      let lookedUp!: () => void;
+      const lookup = new Promise<void>((r) => (lookedUp = r));
+      const find = repo.findAccountByAuthUserId.bind(repo);
+      repo.findAccountByAuthUserId = (userId) => {
+        lookedUp();
+        return find(userId);
+      };
+      auth.verify = async () => {
+        await lookup; // never answers if the lookup waits for it
+        return { userId: A, email: 'a@example.com', provider: 'email' };
+      };
+      expect((await json(await call('GET', '/me', { token: tokenOf(A) }))).account.id).toBe(id);
+    });
+
+    it('a refused login gets 401, also when its token names a real user or the lookup fails', async () => {
+      await family(A);
+      expect((await call('GET', '/people', { token: tokenOf(A) })).status).toBe(401);
+      repo.findAccountByAuthUserId = async () => {
+        throw new Error('database down');
+      };
+      expect((await call('GET', '/people', { token: tokenOf(A) })).status).toBe(401);
+    });
+
+    it('the family is the one of the checked user, not the one the token names', async () => {
+      await family(A);
+      const idB = await family(B);
+      auth.verify = async () => ({ userId: B, email: 'b@example.com', provider: 'email' });
+      expect((await json(await call('GET', '/me', { token: tokenOf(A) }))).account.id).toBe(idB);
+    });
   });
 
   it('logs the time of each step, without ids or personal data', async () => {
