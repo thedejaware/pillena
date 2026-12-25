@@ -89,9 +89,14 @@ export const CONSENT_YES = 'Thanks! Pillena may call you if you miss a dose.';
 export const CONSENT_NO = "OK. Pillena won't call you. Telegram reminders still come.";
 /** After Yes: calls start only when Telegram confirms that the saved number belongs to this person. */
 export const CONSENT_NEXT_STEP = 'Thanks! One more step: share your phone number.';
-export const BUTTON_SHARE_PHONE = 'Share my phone number 📱';
+export const BUTTON_SHARE_PHONE = '✅ Share my phone number';
+/** Prepares the person for Telegram's own popup, which has a warning that Pillena cannot change. */
 export function sharePhoneText(phone: string): string {
-  return `Please tap "${BUTTON_SHARE_PHONE}" below. ${BOT_NAME} checks that ${phone} is really your number, so it never calls the wrong person.`;
+  return (
+    `One last step: tap the blue button below.\n\n` +
+    `Telegram will then ask if you want to share your number. This is a standard Telegram message. Tap OK.\n\n` +
+    `${BOT_NAME} only checks that ${phone} is your number. It does not save the number you share. ${BOT_NAME} never asks for a login code.`
+  );
 }
 export function phoneDifferentText(phone: string): string {
   return (

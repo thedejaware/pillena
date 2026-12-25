@@ -129,7 +129,9 @@ export class HttpTelegramClient implements TelegramClient {
     const markup = keyboard(opts?.buttons);
     if (markup) body.reply_markup = markup;
     else if (opts?.sharePhoneButton) {
-      body.reply_markup = { keyboard: [[{ text: opts.sharePhoneButton, request_contact: true }]], resize_keyboard: true, one_time_keyboard: true };
+      // "primary" is blue. Old Telegram apps show the normal grey button.
+      const button = { text: opts.sharePhoneButton, request_contact: true, style: 'primary' };
+      body.reply_markup = { keyboard: [[button]], resize_keyboard: true, one_time_keyboard: true };
     } else if (opts?.removeKeyboard) body.reply_markup = { remove_keyboard: true };
     const msg = await call<{ message_id: number }>(this.fetchFn, this.token, 'sendMessage', body, this.withRetry);
     return { messageId: msg.message_id };

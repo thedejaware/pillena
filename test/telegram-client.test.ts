@@ -73,7 +73,7 @@ describe('HttpTelegramClient', () => {
     const c = new HttpTelegramClient({ token: 'T', fetch: f });
     await c.sendMessage(1, 'share', { sharePhoneButton: 'Share' });
     await c.sendMessage(1, 'done', { removeKeyboard: true });
-    expect(json(calls[0]!).reply_markup).toEqual({ keyboard: [[{ text: 'Share', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true });
+    expect(json(calls[0]!).reply_markup).toEqual({ keyboard: [[{ text: 'Share', request_contact: true, style: 'primary' }]], resize_keyboard: true, one_time_keyboard: true });
     expect(json(calls[1]!).reply_markup).toEqual({ remove_keyboard: true });
   });
 
