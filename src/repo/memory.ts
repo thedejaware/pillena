@@ -504,8 +504,14 @@ class MemoryAccountRepo implements AccountRepo {
   async addEvent(e: { doseId?: string | null; type: EventType; payload?: unknown }) {
     await this.r.addEvent({ accountId: this.accountId, ...e });
   }
-  async countEventsSince(type: EventType, since: Date) {
-    return this.r.events.filter((e) => e.accountId === this.accountId && e.type === type && e.createdAt >= since).length;
+  async countEventsSince(type: EventType, since: Date, personId?: string) {
+    return this.r.events.filter(
+      (e) =>
+        e.accountId === this.accountId &&
+        e.type === type &&
+        e.createdAt >= since &&
+        (personId === undefined || (e.payload as { personId?: string } | null)?.personId === personId),
+    ).length;
   }
   async callSecondsSince(since: Date) {
     return this.r.callSecondsSince(this.accountId, since);

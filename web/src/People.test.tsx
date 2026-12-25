@@ -89,11 +89,12 @@ describe('People: call consent', () => {
     render(<People api={fakeApi(post)} />);
     await userEvent.setup().click(within(await card('Sena')).getByRole('button', { name: 'Ask again' }));
     expect(post).toHaveBeenCalledWith('/people/p3/ask-consent');
+    expect(await within(await card('Sena')).findByRole('status')).toHaveTextContent('Sent. You can ask again in 1 minute.');
   });
 
   it("shows the server's text when asking is refused", async () => {
     const post = vi.fn(async () => {
-      throw new ApiError(429, 'You can ask again tomorrow.');
+      throw new ApiError(400, 'This person said no. You can ask again tomorrow.');
     });
     render(<People api={fakeApi(post)} />);
     await userEvent.setup().click(within(await card('Sena')).getByRole('button', { name: 'Ask again' }));

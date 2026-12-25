@@ -136,6 +136,9 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
         await repo.addEvent({ accountId: other.account.id, type: 'test_call' });
         expect(await acct.countEventsSince('test_call', before)).toBe(1);
         expect(await other.repo.countEventsSince('test_call', before)).toBe(2);
+        await acct.addEvent({ type: 'consent_asked', payload: { personId: a.person.id } });
+        expect(await acct.countEventsSince('consent_asked', before, a.person.id)).toBe(1);
+        expect(await acct.countEventsSince('consent_asked', before, b.person.id)).toBe(0);
       });
 
       it('the same Telegram chat id can link a person in two accounts, but not two people in one account', async () => {

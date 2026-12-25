@@ -225,7 +225,8 @@ export interface AccountRepo {
   getDose(id: string): Promise<Dose | null>;
   listEvents(doseId: string): Promise<EventRow[]>;
   addEvent(e: { doseId?: string | null; type: EventType; payload?: unknown }): Promise<void>;
-  countEventsSince(type: EventType, since: Date): Promise<number>;
+  /** With `personId`: only events whose payload names that person. */
+  countEventsSince(type: EventType, since: Date, personId?: string): Promise<number>;
   callSecondsSince(since: Date): Promise<number>;
 }
 

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { adminRoutes } from '../src/http/admin.js';
 import { FakeAuth, FakeAuthAdmin,FakeCaller, FakeTelegram, FakeTts, seedAccount, silentLog, testConfig } from '../src/fakes.js';
+import { BUTTON_SHARE_PHONE, sharePhoneText } from '../src/domain/messages.js';
 import { MemoryRepo } from '../src/repo/memory.js';
 import type { AccountRepo, AppConfig, Deps } from '../src/types.js';
 
@@ -143,19 +144,47 @@ describe('call consent routes', () => {
     expect(r.status).toBe(400);
     expect((await json(r)).error).toBe('Link Telegram first.');
   });
-  it('ask-consent works once, is refused within 24 hours, works again after', async () => {
+  it('ask-consent: no answer yet can be asked again after 1 minute', async () => {
     repo.now = () => NOW;
     const { person } = await seed();
     await repo.updatePerson(person.id, { telegramChatId: 77 });
     expect(await json(await call('POST', `/people/${person.id}/ask-consent`))).toEqual({ ok: true });
-    expect(telegram.sent).toHaveLength(1);
     const again = await call('POST', `/people/${person.id}/ask-consent`);
     expect(again.status).toBe(400);
-    expect((await json(again)).error).toBe('You can ask again tomorrow.');
+    expect((await json(again)).error).toBe('Just sent. You can ask again in 1 minute.');
     expect(telegram.sent).toHaveLength(1);
-    await repo.updatePerson(person.id, { callConsentAskedAt: new Date(NOW.getTime() - 25 * 3600_000) });
+    await repo.updatePerson(person.id, { callConsentAskedAt: new Date(NOW.getTime() - 60_000) });
     expect((await call('POST', `/people/${person.id}/ask-consent`)).status).toBe(200);
     expect(telegram.sent).toHaveLength(2);
+  });
+  it('ask-consent: after a No the wait is 24 hours', async () => {
+    const { person } = await seed();
+    await repo.updatePerson(person.id, { telegramChatId: 77, callConsent: 'no', callConsentAskedAt: new Date(NOW.getTime() - 23 * 3600_000) });
+    const r = await call('POST', `/people/${person.id}/ask-consent`);
+    expect((await json(r)).error).toBe('This person said no. You can ask again tomorrow.');
+    await repo.updatePerson(person.id, { callConsentAskedAt: new Date(NOW.getTime() - 25 * 3600_000) });
+    expect((await call('POST', `/people/${person.id}/ask-consent`)).status).toBe(200);
+  });
+  it('ask-consent: said Yes but not confirmed gets only the share button, and the Yes is kept', async () => {
+    const { person } = await seed();
+    const before = new Date(NOW.getTime() - 120_000);
+    await repo.updatePerson(person.id, { telegramChatId: 77, callConsent: 'asked', callConsentAt: before, callConsentAskedAt: before });
+    expect((await call('POST', `/people/${person.id}/ask-consent`)).status).toBe(200);
+    expect(telegram.sent).toMatchObject([{ chatId: 77, text: sharePhoneText(person.phone), sharePhoneButton: BUTTON_SHARE_PHONE }]);
+    expect(await repo.getPerson(person.id)).toMatchObject({ callConsent: 'asked', callConsentAt: before, callConsentAskedAt: NOW });
+    expect((await call('POST', `/people/${person.id}/ask-consent`)).status).toBe(400);
+  });
+  it('ask-consent: at most 5 a day for each person', async () => {
+    repo.now = () => NOW;
+    const { person } = await seed();
+    await repo.updatePerson(person.id, { telegramChatId: 77 });
+    for (let i = 0; i < 5; i++) await acct.addEvent({ type: 'consent_asked', payload: { personId: 'someone-else' } });
+    for (let i = 0; i < 4; i++) await acct.addEvent({ type: 'consent_asked', payload: { personId: person.id } });
+    expect((await call('POST', `/people/${person.id}/ask-consent`)).status).toBe(200);
+    await repo.updatePerson(person.id, { callConsentAskedAt: new Date(NOW.getTime() - 120_000) });
+    const r = await call('POST', `/people/${person.id}/ask-consent`);
+    expect(r.status).toBe(400);
+    expect((await json(r)).error).toBe('Asked 5 times today. You can ask again tomorrow.');
   });
   it('ask-consent: refused for a person who already agreed', async () => {
     const { person } = await seed();

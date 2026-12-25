@@ -3,7 +3,7 @@ import { Hono, type Context } from 'hono';
 import { DateTime } from 'luxon';
 import { z } from 'zod';
 import { DEFAULT_LADDER, buildSteps, validateLadder } from '../domain/ladder.js';
-import { askConsent } from '../consent.js';
+import { askConsent, askPhoneAgain } from '../consent.js';
 import { validateSchedule } from '../domain/schedule.js';
 import { localTime } from '../domain/messages.js';
 import { DAILY, validateDayRule, type DayRule } from '../domain/days.js';
@@ -201,10 +201,16 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
     const person = found(await repo.getPerson(c.req.param('id')), 'Person');
     if (person.telegramChatId === null) throw new HttpError(400, 'Link Telegram first.');
     if (person.callConsent === 'yes') throw new HttpError(400, 'This person has already agreed to calls.');
-    if (person.callConsentAskedAt && deps.now().getTime() - person.callConsentAskedAt.getTime() < 24 * 3600_000) {
-      throw new HttpError(400, 'You can ask again tomorrow.');
+    // A No is respected for 24 hours. Someone who only missed the message can be asked again after a minute.
+    const sinceAsked = person.callConsentAskedAt ? deps.now().getTime() - person.callConsentAskedAt.getTime() : Infinity;
+    if (person.callConsent === 'no' && sinceAsked < 24 * 3600_000) throw new HttpError(400, 'This person said no. You can ask again tomorrow.');
+    if (sinceAsked < 60_000) throw new HttpError(400, 'Just sent. You can ask again in 1 minute.');
+    const today = DateTime.fromJSDate(deps.now(), { zone: c.get('account').timezone }).startOf('day').toJSDate();
+    if ((await repo.countEventsSince('consent_asked', today, person.id)) >= 5) {
+      throw new HttpError(400, 'Asked 5 times today. You can ask again tomorrow.');
     }
-    if (!(await askConsent(person, deps))) throw new HttpError(502, 'Telegram failed: the question was not sent.');
+    const saidYes = person.callConsent === 'asked' && person.callConsentAt !== null;
+    if (!(await (saidYes ? askPhoneAgain : askConsent)(person, deps))) throw new HttpError(502, 'Telegram failed: the question was not sent.');
     return c.json({ ok: true });
   });
 

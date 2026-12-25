@@ -42,6 +42,23 @@ export async function askConsent(person: Person, deps: Deps): Promise<boolean> {
   return true;
 }
 
+/**
+ * Sends only the share button again, to a person who said Yes but did not share the number. The Yes is kept.
+ * Not for a newly linked chat: that may be another person, who must answer the question first.
+ */
+export async function askPhoneAgain(person: Person, deps: Deps): Promise<boolean> {
+  if (person.telegramChatId === null) return false;
+  try {
+    await deps.telegram.sendMessage(person.telegramChatId, sharePhoneText(person.phone), { sharePhoneButton: BUTTON_SHARE_PHONE });
+  } catch (e) {
+    deps.log.warn('share phone message not sent', { error: e instanceof Error ? e.message : String(e) });
+    return false;
+  }
+  await deps.repo.updatePerson(person.id, { callConsentAskedAt: deps.now() });
+  await deps.repo.addEvent({ accountId: person.accountId, type: 'consent_asked', payload: { personId: person.id } });
+  return true;
+}
+
 /** A Yes / No button press. Only the person's own chat counts. */
 export async function handleConsentAnswer(
   q: { id: string; data: string; chatId: number; messageId: number },

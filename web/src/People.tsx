@@ -108,6 +108,7 @@ export function People({ api }: { api: Api }) {
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [askError, setAskError] = useState<{ id: string; text: string } | null>(null);
+  const [askSent, setAskSent] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -120,8 +121,10 @@ export function People({ api }: { api: Api }) {
 
   async function askAgain(id: string) {
     setAskError(null);
+    setAskSent(null);
     try {
       await api.post(`/people/${id}/ask-consent`);
+      setAskSent(id);
       await load();
     } catch (e) {
       setAskError({ id, text: messageOf(e) });
@@ -172,6 +175,11 @@ export function People({ api }: { api: Api }) {
                   Ask again
                 </button>
               </div>
+            )}
+            {askSent === p.id && p.callConsent !== 'yes' && (
+              <p role="status" className="muted">
+                Sent. You can ask again in 1 minute.
+              </p>
             )}
             {askError?.id === p.id && (
               <p role="alert" className="error">

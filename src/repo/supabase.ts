@@ -533,13 +533,15 @@ class SupabaseAccountRepo implements AccountRepo {
       .insert({ family_id: this.accountId, dose_id: e.doseId ?? null, type: e.type, payload: e.payload ?? null });
     check(error, 'addEvent');
   }
-  async countEventsSince(type: EventType, since: Date): Promise<number> {
-    const { count, error } = await this.db
+  async countEventsSince(type: EventType, since: Date, personId?: string): Promise<number> {
+    let query = this.db
       .from('events')
       .select('id', { count: 'exact', head: true })
       .eq('family_id', this.accountId)
       .eq('type', type)
       .gte('created_at', since.toISOString());
+    if (personId !== undefined) query = query.eq('payload->>personId', personId);
+    const { count, error } = await query;
     check(error, 'countEventsSince');
     return count ?? 0;
   }
