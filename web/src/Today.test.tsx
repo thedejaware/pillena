@@ -15,6 +15,9 @@ const doses = [
   { ...base, id: 'd3', localDue: '21:00', status: 'missed', stepIndex: 4, missedReason: 'no_call_minutes' },
 ];
 
+/** Nothing loaded before in this tab. */
+const noMemory = { peek: () => undefined, forget: () => undefined };
+
 function fakeApi(events: unknown[] = []): Api {
   return {
     get: vi.fn(async (path: string) => (path.includes('/events') ? events : doses)),
@@ -22,6 +25,7 @@ function fakeApi(events: unknown[] = []): Api {
     patch: vi.fn(),
     del: vi.fn(),
     postBlob: vi.fn(),
+    ...noMemory,
   } as unknown as Api;
 }
 
@@ -63,7 +67,7 @@ describe('Today', () => {
       { ...base, id: 'c1', localDue: '12:00', status: 'pending', personId: 'p2', personName: 'Ali' },
       { ...base, id: 'a3', localDue: '18:00', status: 'pending' },
     ];
-    const api = { get: vi.fn(async () => list) } as unknown as Api;
+    const api = { get: vi.fn(async () => list), ...noMemory } as unknown as Api;
     render(<Today api={api} />);
     const cards = await screen.findAllByRole('article');
     expect(cards.map((c) => c.getAttribute('aria-label'))).toEqual(['Sara · morning pill', 'Sara · vitamin', 'Ali · morning pill']);
@@ -72,7 +76,7 @@ describe('Today', () => {
   });
   it('shows a later day (planned) as Pending, in a row that does not open', async () => {
     const list = [{ ...base, id: 'planned:s1:2026-12-07T05:00:00.000Z', localDue: '09:00', status: 'planned' }];
-    const api = { get: vi.fn(async () => list) } as unknown as Api;
+    const api = { get: vi.fn(async () => list), ...noMemory } as unknown as Api;
     render(<Today api={api} />);
     const chip = await screen.findByTestId('status-planned:s1:2026-12-07T05:00:00.000Z');
     expect(chip).toHaveTextContent('Pending');
@@ -83,7 +87,7 @@ describe('Today', () => {
   it('Day | Month: Month shows the calendar; tapping a day goes back to Day for that date', async () => {
     const days = Array.from({ length: 31 }, (_, i) => ({ date: `2026-12-${String(i + 1).padStart(2, '0')}`, doses: [] }));
     const get = vi.fn(async (path: string) => (path.startsWith('/calendar') ? { days } : doses));
-    const api = { get } as unknown as Api;
+    const api = { get, ...noMemory } as unknown as Api;
     const user = userEvent.setup();
     render(<Today api={api} initialDate="2026-12-05" />);
     expect(screen.getByRole('heading', { name: 'Overview' })).toBeInTheDocument();
@@ -112,7 +116,7 @@ describe('Today', () => {
       { medicineId: 'm2', personId: 'p2', personName: 'Ali', medicineNickname: 'morning pill', status: 'planned' },
     ];
     const apiWith = (who: unknown[]) =>
-      ({ get: vi.fn(async (path: string) => (path === '/people' ? who : path.startsWith('/calendar') ? { days } : list)) }) as unknown as Api;
+      ({ get: vi.fn(async (path: string) => (path === '/people' ? who : path.startsWith('/calendar') ? { days } : list)), ...noMemory }) as unknown as Api;
     const cards = () => screen.getAllByRole('article').map((c) => c.getAttribute('aria-label'));
 
     const row = () => within(screen.getByRole('group', { name: 'People' }));
@@ -143,19 +147,19 @@ describe('Today', () => {
     });
   });
   it('an account with no people shows one next step to add the first person', async () => {
-    const api = { get: vi.fn(async (path: string) => (path === '/people' ? [] : [])) } as unknown as Api;
+    const api = { get: vi.fn(async (path: string) => (path === '/people' ? [] : [])), ...noMemory } as unknown as Api;
     render(<Today api={api} />);
     const link = await screen.findByRole('link', { name: 'Add the first person you care for' });
     expect(link).toHaveAttribute('href', '#/people');
   });
   it('shows no next step when the account has people', async () => {
-    const api = { get: vi.fn(async (path: string) => (path === '/people' ? [{ id: 'p1' }] : [])) } as unknown as Api;
+    const api = { get: vi.fn(async (path: string) => (path === '/people' ? [{ id: 'p1' }] : [])), ...noMemory } as unknown as Api;
     render(<Today api={api} />);
     await screen.findByText('No doses on this day.');
     expect(screen.queryByRole('link', { name: 'Add the first person you care for' })).toBeNull();
   });
   it('shows an empty state', async () => {
-    const api = { get: vi.fn(async () => []) } as unknown as Api;
+    const api = { get: vi.fn(async () => []), ...noMemory } as unknown as Api;
     render(<Today api={api} />);
     expect(await screen.findByText('No doses on this day.')).toBeInTheDocument();
   });

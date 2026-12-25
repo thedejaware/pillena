@@ -87,7 +87,7 @@ interface Props {
 }
 
 export function MonthCalendar({ api, month, today, personId = null, onMonthChange, onPickDay }: Props) {
-  const [days, setDays] = useState<CalendarDay[] | null>(null);
+  const [days, setDays] = useState<CalendarDay[] | null>(() => api.peek<{ days: CalendarDay[] }>(`/calendar?month=${month}`)?.days ?? null);
   const [error, setError] = useState('');
   /** Medicine picked in the colour key: show only that one. */
   const [picked, setPicked] = useState<string | null>(null);
@@ -95,7 +95,7 @@ export function MonthCalendar({ api, month, today, personId = null, onMonthChang
 
   useEffect(() => {
     let alive = true;
-    setDays(null);
+    setDays(api.peek<{ days: CalendarDay[] }>(`/calendar?month=${month}`)?.days ?? null);
     setError('');
     api
       .get<{ days: CalendarDay[] }>(`/calendar?month=${month}`)

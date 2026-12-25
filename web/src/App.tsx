@@ -120,6 +120,11 @@ export function App() {
 
   const api = useMemo(() => createApi({ getToken: () => currentToken(supabase.current, tokenRef.current), onUnauthorized: loginExpired, onBusyChange: setRunning }), [loginExpired]);
 
+  // Logged out (sign out, expired login, deleted account): the next login in this tab must not see this family's data.
+  useEffect(() => {
+    if (!token) api.forget();
+  }, [api, token]);
+
   useEffect(() => {
     api
       .get<PublicConfig>('/public-config')

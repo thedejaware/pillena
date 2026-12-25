@@ -24,6 +24,10 @@ export interface Api {
   postBlob(path: string): Promise<Blob>;
   /** Who is signed in, and their account. */
   me(): Promise<Me>;
+  /** The last loaded answer for this path, without a request. Shown while the page asks again. */
+  peek<T = unknown>(path: string): T | undefined;
+  /** Empties what peek remembers. */
+  forget(): void;
 }
 
 export interface Me {
@@ -76,14 +80,40 @@ export function createApi(opts: ApiOptions): Api {
     }
     return res;
   }
-  const json = <T,>(method: string, path: string, body?: unknown) => track(async () => (await (await send(method, path, body)).json()) as T);
+  // Health data: in the memory of this open tab only, never in browser storage.
+  const remembered = new Map<string, unknown>();
+  // Goes up each time the memory is emptied, so a GET that started before that does not put its old answer back.
+  let generation = 0;
+  function forget() {
+    generation++;
+    remembered.clear();
+  }
+  const get = <T,>(path: string) =>
+    track(async () => {
+      const startedIn = generation;
+      const data = (await (await send('GET', path)).json()) as T;
+      if (startedIn === generation) remembered.set(path, data);
+      return data;
+    });
+  /** A write can change any page, and a failed one may still have changed something: empty the memory both times. */
+  const write = <T,>(work: () => Promise<T>) =>
+    track(async () => {
+      try {
+        return await work();
+      } finally {
+        forget();
+      }
+    });
+  const json = <T,>(method: string, path: string, body?: unknown) => write(async () => (await (await send(method, path, body)).json()) as T);
   return {
-    me: () => json<Me>('GET', '/me'),
-    get: (p) => json('GET', p),
+    me: () => get<Me>('/me'),
+    get,
     post: (p, b) => json('POST', p, b),
     patch: (p, b) => json('PATCH', p, b),
     del: (p, b) => json('DELETE', p, b),
-    postBlob: (p) => track(async () => (await send('POST', p)).blob()),
+    postBlob: (p) => write(async () => (await send('POST', p)).blob()),
+    peek: <T,>(p: string) => remembered.get(p) as T | undefined,
+    forget,
   };
 }
 

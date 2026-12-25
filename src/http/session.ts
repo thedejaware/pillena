@@ -44,9 +44,7 @@ export function sessionMiddleware(deps: Deps, hooks: SessionHooks): MiddlewareHa
     const user = m ? await deps.auth.verify(m[1]!) : null;
     if (!user) return c.json({ error: 'Please sign in.' }, 401);
 
-    let account: Account | null = null;
-    const existing = await deps.repo.findCarerByAuthUserId(user.userId);
-    if (existing) account = await deps.repo.getAccount(existing.accountId);
+    let account = (await deps.repo.findAccountByAuthUserId(user.userId))?.account;
     if (!account) {
       const made = await deps.repo.createAccountWithOwner({
         authUserId: user.userId,

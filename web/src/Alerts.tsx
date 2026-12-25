@@ -4,7 +4,7 @@ import { LinkTelegram } from './LinkTelegram';
 import type { AlertContact } from './types';
 
 export function Alerts({ api }: { api: Api }) {
-  const [contacts, setContacts] = useState<AlertContact[]>([]);
+  const [contacts, setContacts] = useState<AlertContact[]>(() => api.peek<AlertContact[]>('/alert-contacts') ?? []);
   const [name, setName] = useState('');
   const [error, setError] = useState('');
 

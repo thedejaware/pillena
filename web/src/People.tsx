@@ -103,7 +103,7 @@ function PersonForm({ initial, onSave, onCancel }: { initial: Form; onSave(f: Fo
 }
 
 export function People({ api }: { api: Api }) {
-  const [people, setPeople] = useState<Person[] | null>(null);
+  const [people, setPeople] = useState<Person[] | null>(() => api.peek<Person[]>('/people') ?? null);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);

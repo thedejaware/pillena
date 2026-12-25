@@ -116,6 +116,6 @@ describe('seedDemo', () => {
     expect(await acct.listMedicines(p!.id)).toHaveLength(3);
     const [a] = await acct.listAlertContacts();
     expect(a!.telegramChatId).not.toBeNull();
-    expect(await acct.listActiveScheduleContexts()).toHaveLength(3);
+    expect(await acct.listScheduleContexts()).toHaveLength(3);
   });
 });

@@ -88,4 +88,37 @@ describe('api client', () => {
     const blob = await createApi({ getToken: () => 't', fetchImpl: f as never }).postBlob('/medicines/1/voice-preview');
     expect(blob.size).toBe(3);
   });
+  it('peek returns the last GET result, without a request', async () => {
+    const f = fakeFetch(200, { email: 'a@example.com' });
+    const api = createApi({ getToken: () => 't', fetchImpl: f as never });
+    expect(api.peek('/me')).toBeUndefined();
+    await api.me();
+    expect(api.peek('/me')).toEqual({ email: 'a@example.com' });
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+  it('a write empties the memory, also when it fails', async () => {
+    let status = 200;
+    const api = createApi({ getToken: () => 't', fetchImpl: (async () => new Response('[1]', { status })) as never });
+    await api.get('/people');
+    await api.del('/people/1');
+    expect(api.peek('/people')).toBeUndefined();
+    await api.get('/people');
+    expect(api.peek('/people')).toEqual([1]);
+    status = 500;
+    await expect(api.patch('/people/1', {})).rejects.toBeInstanceOf(ApiError);
+    expect(api.peek('/people')).toBeUndefined();
+  });
+  it('a GET started before a write does not put its old answer back', async () => {
+    let release!: () => void;
+    const f = vi.fn((_url: string, init?: RequestInit) =>
+      init?.method === 'GET' ? new Promise<Response>((r) => (release = () => r(new Response('["old"]')))) : Promise.resolve(new Response('{}')),
+    );
+    const api = createApi({ getToken: () => 't', fetchImpl: f as never });
+    const get = api.get('/people');
+    await vi.waitFor(() => expect(f).toHaveBeenCalled());
+    await api.del('/people/1');
+    release();
+    expect(await get).toEqual(['old']);
+    expect(api.peek('/people')).toBeUndefined();
+  });
 });

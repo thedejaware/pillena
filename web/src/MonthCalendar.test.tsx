@@ -22,7 +22,7 @@ function month(days: Record<string, CalendarDose[]>) {
 }
 
 function fakeApi(data = month({})): Api {
-  return { get: vi.fn(async () => data) } as unknown as Api;
+  return { get: vi.fn(async () => data), peek: vi.fn(), forget: vi.fn() } as unknown as Api;
 }
 
 describe('dayDots', () => {

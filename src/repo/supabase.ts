@@ -60,6 +60,12 @@ function check(error: DbError | null, what: string): void {
 
 const LINK_TABLES = { person: 'people', alert_contact: 'alert_contacts' } as const;
 const WITH_PLAN = '*, plans(*)';
+const WITH_FAMILY = '*, families(*, plans(*))';
+
+/** `r` comes from family_users with WITH_FAMILY: the family row (with its plan) is nested under `families`. */
+function accountAndCarerFromRow(r: Row): { account: Account; carer: Carer } {
+  return { account: accountFromRow(r.families), carer: carerFromRow(r) };
+}
 
 async function one(query: PromiseLike<{ data: Row | null; error: DbError | null }>, what: string): Promise<Row | null> {
   const { data, error } = await query;
@@ -127,27 +133,24 @@ export class SupabaseRepo implements Repo {
     check(undoError, 'createAccountWithOwner (undo)');
     if (error.code === UNIQUE_VIOLATION) {
       // This login already has an account (two first requests at the same time): use that one.
-      const existing = await this.findCarerByAuthUserId(input.authUserId);
-      const account = existing ? await this.getAccount(existing.accountId) : null;
-      if (existing && account) return { account, carer: existing, created: false };
+      const existing = await this.findAccountByAuthUserId(input.authUserId);
+      if (existing) return { ...existing, created: false };
     }
     check(error, 'createAccountWithOwner (carer)');
     throw new Error('Supabase: createAccountWithOwner failed');
   }
 
-  async findCarerByAuthUserId(authUserId: string): Promise<Carer | null> {
-    const r = await one(this.db.from('family_users').select().eq('user_id', authUserId).maybeSingle(), 'findCarerByAuthUserId');
-    return r ? carerFromRow(r) : null;
+  async findAccountByAuthUserId(authUserId: string): Promise<{ account: Account; carer: Carer } | null> {
+    const r = await one(this.db.from('family_users').select(WITH_FAMILY).eq('user_id', authUserId).maybeSingle(), 'findAccountByAuthUserId');
+    return r ? accountAndCarerFromRow(r) : null;
   }
 
   async findOwnerByEmail(email: string): Promise<{ account: Account; carer: Carer } | null> {
     const r = await one(
-      this.db.from('family_users').select().eq('role', 'owner').eq('email', email.toLowerCase()).limit(1).maybeSingle(),
+      this.db.from('family_users').select(WITH_FAMILY).eq('role', 'owner').eq('email', email.toLowerCase()).limit(1).maybeSingle(),
       'findOwnerByEmail',
     );
-    if (!r) return null;
-    const account = await this.getAccount(r.family_id);
-    return account ? { account, carer: carerFromRow(r) } : null;
+    return r ? accountAndCarerFromRow(r) : null;
   }
 
   async setAccountPlan(accountId: string, planId: PlanId): Promise<Account> {
@@ -209,7 +212,19 @@ export class SupabaseRepo implements Repo {
     return scheduleFromRow(r);
   }
   async listActiveScheduleContexts(): Promise<ScheduleContext[]> {
-    return listActiveContexts(this.db);
+    const rows = await allPages(
+      (a, b) =>
+        this.db
+          .from('schedules')
+          .select(WITH_MEDICINE_AND_PERSON)
+          .eq('active', true)
+          .eq('medicines.active', true)
+          .eq('medicines.people.active', true)
+          .order('id')
+          .range(a, b),
+      'listActiveScheduleContexts',
+    );
+    return rows.map(contextFromRow);
   }
 
   // ----- alert contacts -----
@@ -344,22 +359,12 @@ export class SupabaseRepo implements Repo {
   }
 }
 
-async function listActiveContexts(db: SupabaseClient, accountId?: string): Promise<ScheduleContext[]> {
-  const rows = await allPages((a, b) => {
-    let q = db
-      .from('schedules')
-      .select('*, medicines!inner(*, people!inner(*))')
-      .eq('active', true)
-      .eq('medicines.active', true)
-      .eq('medicines.people.active', true);
-    if (accountId !== undefined) q = q.eq('family_id', accountId);
-    return q.order('id').range(a, b);
-  }, 'listActiveScheduleContexts');
-  return rows.map((r) => {
-    const { medicines, ...sched } = r;
-    const { people, ...med } = medicines;
-    return { schedule: scheduleFromRow(sched), medicine: medicineFromRow(med), person: personFromRow(people) };
-  });
+const WITH_MEDICINE_AND_PERSON = '*, medicines!inner(*, people!inner(*))';
+
+function contextFromRow(r: Row): ScheduleContext {
+  const { medicines, ...sched } = r;
+  const { people, ...med } = medicines;
+  return { schedule: scheduleFromRow(sched), medicine: medicineFromRow(med), person: personFromRow(people) };
 }
 
 async function callSeconds(db: SupabaseClient, accountId: string, since: Date): Promise<number> {
@@ -497,8 +502,12 @@ class SupabaseAccountRepo implements AccountRepo {
     const r = await updateById(this.db, 'schedules', id, schedulePatchToRow(patch), 'updateSchedule', this.accountId);
     return r ? scheduleFromRow(r) : null;
   }
-  async listActiveScheduleContexts(): Promise<ScheduleContext[]> {
-    return listActiveContexts(this.db, this.accountId);
+  async listScheduleContexts(): Promise<ScheduleContext[]> {
+    const rows = await allPages(
+      (a, b) => this.db.from('schedules').select(WITH_MEDICINE_AND_PERSON).eq('family_id', this.accountId).order('id').range(a, b),
+      'listScheduleContexts',
+    );
+    return rows.map(contextFromRow);
   }
 
   // ----- doses -----

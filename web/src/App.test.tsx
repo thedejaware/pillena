@@ -66,6 +66,31 @@ describe('login in dev mode', () => {
     expect(await screen.findByRole('heading', { name: "Medicine reminders that don't give up." })).toBeInTheDocument();
     expect(window.location.hash).toBe('#/');
   });
+  it('after sign out, the next login in this tab does not see the earlier data', async () => {
+    const sara = { id: 'p1', name: 'Sara', phone: '+971500000001', active: true, telegramChatId: null, callConsent: 'none', callConsentAt: null };
+    let answered = true;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url === '/api/public-config') return new Response(JSON.stringify({ devMode: true, supabaseUrl: '', supabaseAnonKey: '', botUsername: 'b' }));
+        if (!answered) return new Promise<Response>(() => {});
+        return new Response(JSON.stringify(url === '/api/people' ? [sara] : []));
+      }),
+    );
+    render(<App />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Sign in (dev mode)' }));
+    await user.click(await screen.findByRole('link', { name: 'People' }));
+    expect(await screen.findByText('Sara')).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Settings' }));
+    await user.click(await screen.findByRole('button', { name: 'Sign out' }));
+    answered = false; // the next login gets no answers, so only remembered data could show
+    await user.click((await screen.findAllByRole('link', { name: 'Log in' }))[0]!);
+    await user.click(await screen.findByRole('button', { name: 'Sign in (dev mode)' }));
+    await user.click(await screen.findByRole('link', { name: 'People' }));
+    expect(await screen.findByRole('heading', { name: 'People' })).toBeInTheDocument();
+    expect(screen.queryByText('Sara')).toBeNull();
+  });
   it('after logging in from #/login the address becomes #/overview', async () => {
     mockFetch({ devMode: true, supabaseUrl: '', supabaseAnonKey: '', botUsername: 'b' });
     render(<App />);

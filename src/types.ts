@@ -220,7 +220,8 @@ export interface AccountRepo {
   getSchedule(id: string): Promise<ScheduleRow | null>;
   createSchedule(input: NewSchedule): Promise<ScheduleRow>;
   updateSchedule(id: string, patch: SchedulePatch): Promise<ScheduleRow | null>;
-  listActiveScheduleContexts(): Promise<ScheduleContext[]>;
+  /** All schedules with their medicine and person, paused ones too (an old dose can belong to a paused medicine). */
+  listScheduleContexts(): Promise<ScheduleContext[]>;
   listDosesBetween(from: Date, to: Date): Promise<Dose[]>;
   getDose(id: string): Promise<Dose | null>;
   listEvents(doseId: string): Promise<EventRow[]>;
@@ -237,7 +238,7 @@ export interface Repo {
   // accounts
   /** Creates the account and its owner carer. If the login already has one, returns it with created: false. */
   createAccountWithOwner(input: NewAccount): Promise<{ account: Account; carer: Carer; created: boolean }>;
-  findCarerByAuthUserId(authUserId: string): Promise<Carer | null>;
+  findAccountByAuthUserId(authUserId: string): Promise<{ account: Account; carer: Carer } | null>;
   findOwnerByEmail(email: string): Promise<{ account: Account; carer: Carer } | null>;
   getAccount(id: string): Promise<Account | null>;
   /** Sets the plan (used by tests and later by payments; Phase 1 has no route for it). Throws on an unknown plan id. */

@@ -23,6 +23,8 @@ function fakeApi(account: unknown, people: unknown[], post = vi.fn(async () => (
     me: vi.fn(async () => account),
     get: vi.fn(async (path: string) => (path === '/people' ? people : { callMinutesUsed: 0, callMinutesLimit: 30 })),
     post,
+    peek: vi.fn(),
+    forget: vi.fn(),
   } as unknown as Api;
 }
 

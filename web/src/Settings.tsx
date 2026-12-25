@@ -4,14 +4,17 @@ import { Icon } from './Icon';
 import type { Person } from './types';
 
 export function Settings({ api, onSignOut }: { api: Api; onSignOut?: () => void }) {
-  const [usage, setUsage] = useState<{ callMinutesUsed: number; callMinutesLimit: number } | null>(null);
-  const [account, setAccount] = useState<Me['account'] | null>(null);
-  const [people, setPeople] = useState<Person[] | null>(null);
+  const [usage, setUsage] = useState(() => api.peek<{ callMinutesUsed: number; callMinutesLimit: number }>('/usage') ?? null);
+  const [account, setAccount] = useState<Me['account'] | null>(() => api.peek<Me>('/me')?.account ?? null);
+  const [people, setPeople] = useState<Person[] | null>(() => {
+    const p = api.peek<Person[]>('/people');
+    return Array.isArray(p) ? p : null;
+  });
   const [personId, setPersonId] = useState('');
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
-  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
-  const [email, setEmail] = useState('');
+  const [isSuperAdmin, setIsSuperAdmin] = useState(() => api.peek<Me>('/me')?.isSuperAdmin === true);
+  const [email, setEmail] = useState(() => api.peek<Me>('/me')?.email ?? '');
   // The confirm box stays closed until Delete is pressed.
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [confirmText, setConfirmText] = useState('');

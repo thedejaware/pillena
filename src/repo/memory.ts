@@ -97,9 +97,10 @@ export class MemoryRepo implements Repo {
     this.carers.set(carer.id, carer);
     return { account: this.toAccount(a), carer: clone(carer), created: true };
   }
-  async findCarerByAuthUserId(authUserId: string) {
+  async findAccountByAuthUserId(authUserId: string) {
     const c = [...this.carers.values()].find((x) => x.authUserId === authUserId);
-    return c ? clone(c) : null;
+    const a = c ? this.accounts.get(c.accountId) : undefined;
+    return c && a ? { account: this.toAccount(a), carer: clone(c) } : null;
   }
   async findOwnerByEmail(email: string) {
     const c = [...this.carers.values()].find((x) => x.role === 'owner' && x.email.toLowerCase() === email.toLowerCase());
@@ -484,8 +485,15 @@ class MemoryAccountRepo implements AccountRepo {
     this.r.schedules.set(id, s);
     return clone(s);
   }
-  async listActiveScheduleContexts() {
-    return (await this.r.listActiveScheduleContexts()).filter((c) => c.schedule.accountId === this.accountId);
+  async listScheduleContexts() {
+    const out: ScheduleContext[] = [];
+    for (const schedule of this.r.schedules.values()) {
+      if (schedule.accountId !== this.accountId) continue;
+      const medicine = this.r.medicines.get(schedule.medicineId);
+      const person = medicine && this.r.people.get(medicine.personId);
+      if (medicine && person) out.push(clone({ schedule, medicine, person }));
+    }
+    return out;
   }
 
   // ----- doses -----

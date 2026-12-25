@@ -18,9 +18,22 @@ const people = [
 ];
 
 function fakeApi(post = vi.fn(async () => ({}))): Api {
-  return { get: vi.fn(async () => people), post, patch: vi.fn(), del: vi.fn() } as unknown as Api;
+  return { get: vi.fn(async () => people), post, patch: vi.fn(), del: vi.fn(), peek: vi.fn(), forget: vi.fn() } as unknown as Api;
 }
 const card = async (name: string) => (await screen.findByText(name)).closest('.card') as HTMLElement;
+
+describe('People: remembered list', () => {
+  it('shows the last loaded people at once, then the fresh list', async () => {
+    let release!: (list: unknown[]) => void;
+    const api = { ...fakeApi(), peek: vi.fn(() => people), get: vi.fn(() => new Promise((r) => (release = r))) } as unknown as Api;
+    render(<People api={api} />);
+    expect(screen.getByText('Ayla')).toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledWith('/people');
+    release([{ ...people[0], name: 'Lina' }]);
+    expect(await screen.findByText('Lina')).toBeInTheDocument();
+    expect(screen.queryByText('Ayla')).toBeNull();
+  });
+});
 
 describe('People: remove', () => {
   it('asks first; Cancel keeps the person; the second button deletes and reloads', async () => {

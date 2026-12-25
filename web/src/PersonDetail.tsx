@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { messageOf, type Api } from './api';
+import { messageOf, type Api, type Me } from './api';
 import { daysSummary } from './days';
 import { planSummary, scheduleSummary } from './plan';
 import { ScheduleEditor } from './ScheduleEditor';
 import type { DayRule, Ladder, Medicine, Person, Schedule, ScheduleRow } from './types';
 
 function MedicineCard({ api, med, reload, callsOn }: { api: Api; med: Medicine; reload(): Promise<void>; callsOn: boolean }) {
-  const [schedules, setSchedules] = useState<ScheduleRow[]>([]);
+  const [schedules, setSchedules] = useState<ScheduleRow[]>(() => api.peek<ScheduleRow[]>(`/medicines/${med.id}/schedules`) ?? []);
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [error, setError] = useState('');
   const [nickname, setNickname] = useState<string | null>(null);
@@ -111,16 +111,16 @@ function MedicineCard({ api, med, reload, callsOn }: { api: Api; med: Medicine; 
 }
 
 export function PersonDetail({ api, personId }: { api: Api; personId: string }) {
-  const [person, setPerson] = useState<Person | null>(null);
-  const [meds, setMeds] = useState<Medicine[]>([]);
+  const [person, setPerson] = useState<Person | null>(() => api.peek<Person[]>('/people')?.find((p) => p.id === personId) ?? null);
+  const [meds, setMeds] = useState<Medicine[]>(() => api.peek<Medicine[]>(`/people/${personId}/medicines`) ?? []);
   const [adding, setAdding] = useState(false);
   const [nickname, setNickname] = useState('');
   const [error, setError] = useState('');
-  const [callsOn, setCallsOn] = useState(false);
+  const [callsOn, setCallsOn] = useState(() => (api.peek<Me>('/me')?.account?.callMinutesPerMonth ?? 0) > 0);
   useEffect(() => {
     api.me().then(
       (m) => setCallsOn((m?.account.callMinutesPerMonth ?? 0) > 0),
-      () => setCallsOn(false),
+      () => undefined, // keep what is shown: the remembered answer, else off
     );
   }, [api]);
 

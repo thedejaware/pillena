@@ -75,7 +75,7 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
         });
         expect(again.created).toBe(false);
         expect(again.account.id).toBe(first.account.id);
-        expect((await repo.findCarerByAuthUserId('11111111-1111-4111-8111-111111111111'))?.accountId).toBe(first.account.id);
+        expect(await repo.findAccountByAuthUserId('11111111-1111-4111-8111-111111111111')).toEqual({ account: first.account, carer: first.carer });
         expect((await repo.findOwnerByEmail(first.carer.email))?.account.id).toBe(first.account.id);
       });
     });
@@ -406,10 +406,9 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
 
       it('lists active contexts only when schedule, medicine and person are all active', async () => {
         const s = await seed();
-        const has = async () => (await acct.listActiveScheduleContexts()).some((c) => c.schedule.id === s.schedule.id);
+        const has = async () => (await repo.listActiveScheduleContexts()).some((c) => c.schedule.id === s.schedule.id);
         expect(await has()).toBe(true);
-        expect((await repo.listActiveScheduleContexts()).some((c) => c.schedule.id === s.schedule.id)).toBe(true);
-        const ctx = (await acct.listActiveScheduleContexts()).find((c) => c.schedule.id === s.schedule.id)!;
+        const ctx = (await repo.listActiveScheduleContexts()).find((c) => c.schedule.id === s.schedule.id)!;
         expect(ctx.medicine.id).toBe(s.medicine.id);
         expect(ctx.person.id).toBe(s.person.id);
 
@@ -423,6 +422,16 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
         expect(await has()).toBe(false);
         await acct.updatePerson(s.person.id, { active: true });
         expect(await has()).toBe(true);
+      });
+
+      it('listScheduleContexts gives all schedules of the account, paused ones too, and none of another account', async () => {
+        const s = await seed();
+        const other = await seedAccount(repo);
+        await seed(other.repo);
+        const schedule = await acct.updateSchedule(s.schedule.id, { active: false });
+        const medicine = await acct.updateMedicine(s.medicine.id, { active: false });
+        const person = await acct.updatePerson(s.person.id, { active: false });
+        expect(await acct.listScheduleContexts()).toEqual([{ schedule, medicine, person }]);
       });
     });
 

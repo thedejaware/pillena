@@ -40,17 +40,20 @@ export function Today({ api, initialDate }: { api: Api; initialDate?: string }) 
   const [date, setDate] = useState(initialDate ?? todayLocal());
   const [mode, setMode] = useState<'day' | 'month'>('day');
   const [month, setMonth] = useState((initialDate ?? todayLocal()).slice(0, 7));
-  const [doses, setDoses] = useState<DoseItem[] | null>(null);
+  const [doses, setDoses] = useState<DoseItem[] | null>(() => api.peek<DoseItem[]>(`/doses?date=${date}`) ?? null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [events, setEvents] = useState<EventItem[] | null>(null);
-  const [people, setPeople] = useState<Pick<Person, 'id' | 'name'>[] | null>(null);
+  const [people, setPeople] = useState<Pick<Person, 'id' | 'name'>[] | null>(() => {
+    const p = api.peek<Person[]>('/people');
+    return Array.isArray(p) ? p : null;
+  });
   /** Selected person in Month; null shows everyone. Day has no filter and always shows everyone. */
   const [personId, setPersonId] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
-    setDoses(null);
+    setDoses(api.peek<DoseItem[]>(`/doses?date=${date}`) ?? null);
     setError('');
     api
       .get<DoseItem[]>(`/doses?date=${date}`)

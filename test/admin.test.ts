@@ -505,6 +505,33 @@ describe('doses', () => {
     const list = await json(await call('GET', '/doses?date=2026-12-05'));
     expect(list.map((d: { localDue: string; status: string }) => `${d.localDue} ${d.status}`)).toEqual(['09:00 planned', '15:00 pending']);
   });
+  it('a saved dose of a paused medicine keeps its names and steps; the paused medicine makes no planned doses', async () => {
+    const { person, med, sch } = await seed();
+    await repo.insertDoses([{ accountId: person.accountId, scheduleId: sch.id, medicineId: med.id, personId: person.id, dueAt: new Date('2026-12-05T11:00:00Z') }]);
+    await acct.updateMedicine(med.id, { active: false });
+    const list = await json(await call('GET', '/doses?date=2026-12-05'));
+    expect(list).toHaveLength(1); // no planned 09:00
+    expect(list[0]).toMatchObject({ personName: 'Sara', medicineNickname: 'morning pill', localDue: '15:00', status: 'pending', totalSteps: 4 });
+  });
+  it('the day and the month never look up people, medicines or schedules one by one', async () => {
+    const { person, med, sch } = await seed();
+    await repo.insertDoses([{ accountId: person.accountId, scheduleId: sch.id, medicineId: med.id, personId: person.id, dueAt: new Date('2026-12-05T05:00:00Z') }]);
+    const lookups: string[] = [];
+    const real = repo.forAccount.bind(repo);
+    repo.forAccount = (id) => {
+      const r = real(id);
+      for (const name of ['getPerson', 'getMedicine', 'getSchedule'] as const) {
+        r[name] = async () => {
+          lookups.push(name);
+          return null;
+        };
+      }
+      return r;
+    };
+    expect((await call('GET', '/doses?date=2026-12-05')).status).toBe(200);
+    expect((await call('GET', '/calendar?month=2026-12')).status).toBe(200);
+    expect(lookups).toEqual([]);
+  });
   it('lists events of a dose', async () => {
     const { person, med, sch } = await seed();
     await repo.insertDoses([{ accountId: person.accountId, scheduleId: sch.id, medicineId: med.id, personId: person.id, dueAt: NOW }]);
