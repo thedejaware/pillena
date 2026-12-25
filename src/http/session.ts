@@ -40,9 +40,11 @@ export function deleteAccountHandler(deps: Deps): Handler<SessionEnv> {
 
 export function sessionMiddleware(deps: Deps, hooks: SessionHooks): MiddlewareHandler<SessionEnv> {
   return async (c, next) => {
+    const start = performance.now();
     const m = /^Bearer (.+)$/i.exec(c.req.header('Authorization') ?? '');
     const user = m ? await deps.auth.verify(m[1]!) : null;
     if (!user) return c.json({ error: 'Please sign in.' }, 401);
+    const userDone = performance.now();
 
     let account = (await deps.repo.findAccountByAuthUserId(user.userId))?.account;
     if (!account) {
@@ -67,6 +69,15 @@ export function sessionMiddleware(deps: Deps, hooks: SessionHooks): MiddlewareHa
     c.set('email', user.email);
     c.set('userId', user.userId);
     c.set('isSuperAdmin', () => isSuperAdminAccount(deps, account!.id));
+    const familyDone = performance.now();
     await next();
+
+    // To find the slow step of a slow page. No ids and no personal data.
+    deps.log.info('request time', {
+      request: `${c.req.method} ${c.req.path.replace(/[0-9a-f-]{36}/gi, ':id')}`,
+      userMs: Math.round(userDone - start),
+      familyMs: Math.round(familyDone - userDone),
+      dataMs: Math.round(performance.now() - familyDone),
+    });
   };
 }
