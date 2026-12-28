@@ -2,6 +2,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useState } from 'react';
 import { Logo } from '../Logo';
+import { GoogleButton } from './GoogleButton';
 
 interface Props {
   devMode: boolean;
@@ -75,9 +76,7 @@ export function SignIn({ devMode, supabase, onToken, notice }: Props) {
           {notice}
         </p>
       )}
-      <button type="button" className="secondary" onClick={() => void google()}>
-        Continue with Google
-      </button>
+      <GoogleButton onClick={() => void google()} />
       <p className="muted auth-or">or</p>
       <form
         className="stack"

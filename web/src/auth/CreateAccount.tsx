@@ -2,6 +2,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useState } from 'react';
 import { Logo } from '../Logo';
+import { GoogleButton } from './GoogleButton';
 import { checkPassword, passwordOk } from './passwordRules';
 
 /** The password rules, each marked met or not met. Shared with the reset page. */
@@ -68,9 +69,7 @@ export function CreateAccount({ supabase, onSignedUp }: Props) {
         </a>
       </h1>
       <h2>Create an account</h2>
-      <button type="button" className="secondary" onClick={() => void google()}>
-        Continue with Google
-      </button>
+      <GoogleButton onClick={() => void google()} />
       <p className="muted auth-or">or</p>
       <form
         className="stack"
