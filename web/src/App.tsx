@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alerts } from './Alerts';
 import { createApi, messageOf } from './api';
 import { currentToken } from './auth';
+import { InstallBar } from './InstallBar';
 import { Landing } from './Landing';
 import { CheckEmail } from './auth/CheckEmail';
 import { CreateAccount } from './auth/CreateAccount';
@@ -212,6 +213,7 @@ export function App() {
   return (
     <div className="app">
       {running > 0 && <div className="busy-bar" role="progressbar" aria-label="Working" />}
+      <InstallBar />
       <header className="topbar">
         <Logo height={30} className="wordmark" />
       </header>

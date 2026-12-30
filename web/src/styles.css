@@ -89,6 +89,31 @@ strong {
   align-items: center;
   height: 52px;
 }
+/* "Add Pillena to your Home Screen": from edge to edge, above the top bar. */
+.install {
+  margin: 0 -16px;
+  padding: 4px 4px 4px 16px;
+  background: var(--tint);
+  border-bottom: 1px solid var(--line-strong);
+}
+.install .row p {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--brand);
+}
+button.install-close {
+  width: 44px;
+}
+.install-guide {
+  padding: 4px 12px 10px 0;
+}
+.install-guide ol {
+  margin: 0 0 8px;
+  padding-left: 1.4em;
+}
+.install-guide li {
+  padding: 3px 0;
+}
 .wordmark {
   display: block;
 }

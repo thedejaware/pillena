@@ -15,6 +15,7 @@ const PATHS = {
   ),
   arrowDown: <path d="M12 5v14M18 13l-6 6M6 13l6 6" />,
   arrowRight: <path d="M5 12h14M13 18l6-6M13 6l6 6" />,
+  close: <path d="M18 6L6 18M6 6l12 12" />,
   chevronRight: <path d="M9 6l6 6l-6 6" />,
   send: (
     <>
