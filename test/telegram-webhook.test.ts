@@ -3,7 +3,7 @@ import { telegramRoutes } from '../src/telegram/webhook.js';
 import { MemoryRepo } from '../src/repo/memory.js';
 import { FakeAuth, FakeAuthAdmin,FakeCaller, FakeTelegram, FakeTts, seedAccount, silentLog, testConfig } from '../src/fakes.js';
 import { DEFAULT_LADDER } from '../src/domain/ladder.js';
-import { CONSENT_YES, LINKED_ALERT, LINKED_PERSON, LINK_INVALID, consentQuestion, linkedPersonText } from '../src/domain/messages.js';
+import { CONSENT_YES, LINKED_ALERT, LINKED_PERSON, LINK_INVALID, MEDICINE_REMOVED, consentQuestion, linkedPersonText } from '../src/domain/messages.js';
 import type { AccountRepo, Deps, Dose, Person, Reminder } from '../src/types.js';
 
 const NOW = new Date('2026-12-04T10:00:00Z');
@@ -178,6 +178,60 @@ describe('Later button', () => {
     expect((await repo.getDoses([dose.id]))[0]!.status).toBe('pending');
     const events = await repo.listEvents(dose.id);
     expect(events.find((e) => e.type === 'tg_button')!.payload).toEqual({ kind: 'later' });
+  });
+});
+
+describe('buttons after a medicine was deleted', () => {
+  /** A second medicine for the same time (wait 45 min), and one message for both. */
+  async function twoMedicines() {
+    const med = await acct.createMedicine({ personId: person.id, nickname: 'heart pill' });
+    const sched = await acct.createSchedule({
+      medicineId: med.id,
+      schedule: { kind: 'fixed', times: ['12:00'] },
+      ladder: { ...DEFAULT_LADDER, stepWaitMinutes: 45 },
+    });
+    await repo.insertDoses([{ accountId: person.accountId, scheduleId: sched.id, medicineId: med.id, personId: person.id, dueAt: DUE }]);
+    const other = [...repo.doses.values()].find((d) => d.medicineId === med.id)!;
+    const both = await repo.createReminder({ accountId: person.accountId, personId: person.id, doseIds: [dose.id, other.id], channel: 'telegram', telegramChatId: 555 });
+    return { other, both };
+  }
+
+  it.each(['tk', 'lt'])('the only medicine is gone (%s): says so and removes the buttons', async (button) => {
+    await acct.deleteMedicine(dose.medicineId);
+    expect((await press(`${button}:${reminder.id}`)).status).toBe(200);
+    expect(tg.sent).toEqual([
+      { kind: 'answer', callbackQueryId: 'cq1', text: MEDICINE_REMOVED },
+      { kind: 'edit', chatId: 555, messageId: 42, text: MEDICINE_REMOVED, isCaption: false },
+    ]);
+  });
+
+  it('Taken still confirms the other medicine, and names only that one', async () => {
+    const { other, both } = await twoMedicines();
+    await acct.deleteMedicine(dose.medicineId);
+    await press(`tk:${both.id}`);
+    expect((await repo.getDoses([other.id]))[0]!.status).toBe('taken');
+    expect(tg.sent.find((s) => s.kind === 'answer')!.text).toBe('Thanks! ✅');
+    expect(tg.sent.find((s) => s.kind === 'edit')!.text).toBe('✅ Taken at 14:00: <b>heart pill</b>.');
+  });
+
+  it('Later answers with the wait of the other medicine and logs it there', async () => {
+    const { other, both } = await twoMedicines();
+    await acct.deleteMedicine(dose.medicineId);
+    await press(`lt:${both.id}`);
+    expect(tg.sent).toEqual([{ kind: 'answer', callbackQueryId: 'cq1', text: "OK. I'll remind you again in 45 minutes." }]);
+    expect((await repo.listEvents(other.id)).map((e) => e.type)).toEqual(['tg_button']);
+  });
+
+  it('deleted at the same moment as Taken: the other medicine is still confirmed', async () => {
+    const { other, both } = await twoMedicines();
+    const update = repo.updateDose.bind(repo);
+    repo.updateDose = async (id, patch) => {
+      await acct.deleteMedicine(dose.medicineId);
+      return update(id, patch);
+    };
+    await press(`tk:${both.id}`);
+    expect((await repo.getDoses([other.id]))[0]!.status).toBe('taken');
+    expect(tg.sent.find((s) => s.kind === 'edit')!.text).toContain('heart pill');
   });
 });
 

@@ -110,6 +110,9 @@ export function takenEditText(nicknames: string[], at: Date, timezone: string): 
   return `✅ Taken at ${localTime(at, timezone)}: ${boldNicknames(nicknames)}.`;
 }
 
+/** A button of a reminder whose medicine (or every medicine) was deleted. Replaces the message, so the buttons go away. */
+export const MEDICINE_REMOVED = `The medicine in this message was removed from ${BOT_NAME}. No answer is needed.`;
+
 export function laterAnswer(waitMinutes: number): string {
   return `OK. I'll remind you again in ${waitMinutes} minutes.`;
 }

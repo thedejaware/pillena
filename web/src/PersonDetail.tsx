@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { messageOf, type Api, type Me } from './api';
+import { ConfirmDelete } from './ConfirmDelete';
 import { daysSummary } from './days';
 import { planSummary, scheduleSummary } from './plan';
 import { ScheduleEditor } from './ScheduleEditor';
 import type { DayRule, Ladder, Medicine, Person, Schedule, ScheduleRow } from './types';
 
-function MedicineCard({ api, med, reload, callsOn }: { api: Api; med: Medicine; reload(): Promise<void>; callsOn: boolean }) {
+function MedicineCard({ api, med, reload, onDelete, callsOn }: { api: Api; med: Medicine; reload(): Promise<void>; onDelete(): Promise<void>; callsOn: boolean }) {
   const [schedules, setSchedules] = useState<ScheduleRow[]>(() => api.peek<ScheduleRow[]>(`/medicines/${med.id}/schedules`) ?? []);
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [error, setError] = useState('');
   const [nickname, setNickname] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -66,7 +68,18 @@ function MedicineCard({ api, med, reload, callsOn }: { api: Api; med: Medicine; 
           >
             {med.active ? 'Pause' : 'Resume'}
           </button>
+          {!deleting && (
+            <button type="button" className="danger-soft" onClick={() => setDeleting(true)}>
+              Delete
+            </button>
+          )}
         </div>
+      )}
+      {deleting && (
+        <ConfirmDelete button={`Delete ${med.nickname}`} onConfirm={onDelete} onCancel={() => setDeleting(false)}>
+          <p>{`This deletes ${med.nickname} with its schedules and dose history. It cannot be undone.`}</p>
+          {med.active && <p className="hint">To stop the reminders only for a while, use Pause.</p>}
+        </ConfirmDelete>
       )}
       <h3>Schedules</h3>
       {schedules.map((s) =>
@@ -135,6 +148,12 @@ export function PersonDetail({ api, personId }: { api: Api; personId: string }) 
   }, [api, personId]);
   useEffect(() => void load(), [load]);
 
+  async function remove(id: string) {
+    await api.del(`/medicines/${id}`);
+    setMeds((list) => list.filter((m) => m.id !== id));
+    await load();
+  }
+
   async function add() {
     setError('');
     try {
@@ -152,7 +171,7 @@ export function PersonDetail({ api, personId }: { api: Api; personId: string }) 
       <a href="#/people">← People</a>
       <h1>{person ? `${person.name}: medicines` : 'Medicines'}</h1>
       {meds.map((m) => (
-        <MedicineCard key={m.id} api={api} med={m} reload={load} callsOn={callsOn} />
+        <MedicineCard key={m.id} api={api} med={m} reload={load} onDelete={() => remove(m.id)} callsOn={callsOn} />
       ))}
       {/* Above the form: below it, the tab bar can hide the text on a phone. */}
       {error && (

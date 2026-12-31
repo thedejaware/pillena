@@ -53,6 +53,8 @@ interface DbError {
 }
 
 const UNIQUE_VIOLATION = '23505';
+/** The row this one points to does not exist: it was deleted a moment ago. */
+const PARENT_GONE = '23503';
 
 function check(error: DbError | null, what: string): void {
   if (error) throw new Error(`Supabase: ${what} failed: ${error.message}`);
@@ -274,11 +276,10 @@ export class SupabaseRepo implements Repo {
       due_at: d.dueAt.toISOString(),
     }));
     // ON CONFLICT DO NOTHING returns only the rows that were really inserted.
-    const inserted = await many(
-      this.db.from('doses').upsert(rows, { onConflict: 'schedule_id,due_at', ignoreDuplicates: true }).select('id'),
-      'insertDoses',
-    );
-    return inserted.length;
+    const { data, error } = await this.db.from('doses').upsert(rows, { onConflict: 'schedule_id,due_at', ignoreDuplicates: true }).select('id');
+    if (error?.code === PARENT_GONE) return 0;
+    check(error, 'insertDoses');
+    return data?.length ?? 0;
   }
   async listPendingDosesDue(now: Date): Promise<Dose[]> {
     return (
@@ -301,10 +302,9 @@ export class SupabaseRepo implements Repo {
     if (ids.length === 0) return [];
     return (await many(this.db.from('doses').select().in('id', ids), 'getDoses')).map(doseFromRow);
   }
-  async updateDose(id: string, patch: DosePatch): Promise<Dose> {
+  async updateDose(id: string, patch: DosePatch): Promise<Dose | null> {
     const r = await updateById(this.db, 'doses', id, dosePatchToRow(patch), 'updateDose');
-    if (!r) throw new Error(`Supabase: updateDose failed: doses ${id} not found`);
-    return doseFromRow(r);
+    return r ? doseFromRow(r) : null;
   }
   async deleteFuturePendingDoses(scheduleId: string, after: Date): Promise<number> {
     const rows = await many(
@@ -349,10 +349,7 @@ export class SupabaseRepo implements Repo {
 
   // ----- events -----
   async addEvent(e: { accountId: string; doseId?: string | null; type: EventType; payload?: unknown }): Promise<void> {
-    const { error } = await this.db
-      .from('events')
-      .insert({ family_id: e.accountId, dose_id: e.doseId ?? null, type: e.type, payload: e.payload ?? null });
-    check(error, 'addEvent');
+    await insertEvent(this.db, e);
   }
   async listEvents(doseId: string): Promise<EventRow[]> {
     return (await many(this.db.from('events').select().eq('dose_id', doseId).order('id'), 'listEvents')).map(eventFromRow);
@@ -365,6 +362,13 @@ function contextFromRow(r: Row): ScheduleContext {
   const { medicines, ...sched } = r;
   const { people, ...med } = medicines;
   return { schedule: scheduleFromRow(sched), medicine: medicineFromRow(med), person: personFromRow(people) };
+}
+
+/** An event of a dose that is gone is dropped: there is nothing left to log it on. */
+async function insertEvent(db: SupabaseClient, e: { accountId: string; doseId?: string | null; type: EventType; payload?: unknown }): Promise<void> {
+  const { error } = await db.from('events').insert({ family_id: e.accountId, dose_id: e.doseId ?? null, type: e.type, payload: e.payload ?? null });
+  if (e.doseId && error?.code === PARENT_GONE) return;
+  check(error, 'addEvent');
 }
 
 async function callSeconds(db: SupabaseClient, accountId: string, since: Date): Promise<number> {
@@ -476,6 +480,11 @@ class SupabaseAccountRepo implements AccountRepo {
     const r = await updateById(this.db, 'medicines', id, medicinePatchToRow(patch), 'updateMedicine', this.accountId);
     return r ? medicineFromRow(r) : null;
   }
+  /** One delete: `on delete cascade` removes its schedules, their doses and the doses' events. */
+  async deleteMedicine(id: string): Promise<boolean> {
+    const rows = await many(this.db.from('medicines').delete().eq('id', id).eq('family_id', this.accountId).select('id'), 'deleteMedicine');
+    return rows.length > 0;
+  }
 
   // ----- schedules -----
   async listSchedules(medicineId: string): Promise<ScheduleRow[]> {
@@ -536,11 +545,22 @@ class SupabaseAccountRepo implements AccountRepo {
       await many(this.db.from('events').select().eq('family_id', this.accountId).eq('dose_id', doseId).order('id'), 'listEvents')
     ).map(eventFromRow);
   }
+  async calledDoseIds(from: Date, to: Date): Promise<string[]> {
+    const rows = await many(
+      this.db
+        .from('events')
+        .select('dose_id')
+        .eq('family_id', this.accountId)
+        .eq('type', 'call_started')
+        .not('dose_id', 'is', null)
+        .gte('created_at', from.toISOString())
+        .lt('created_at', to.toISOString()),
+      'calledDoseIds',
+    );
+    return rows.map((r) => r.dose_id);
+  }
   async addEvent(e: { doseId?: string | null; type: EventType; payload?: unknown }): Promise<void> {
-    const { error } = await this.db
-      .from('events')
-      .insert({ family_id: this.accountId, dose_id: e.doseId ?? null, type: e.type, payload: e.payload ?? null });
-    check(error, 'addEvent');
+    await insertEvent(this.db, { accountId: this.accountId, ...e });
   }
   async countEventsSince(type: EventType, since: Date, personId?: string): Promise<number> {
     let query = this.db

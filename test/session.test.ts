@@ -208,6 +208,13 @@ describe('session', () => {
     await call('GET', '/people');
     expect([...repo.accounts.values()][0]!.planId).toBe('calls_5');
   });
+
+  it('a new sign-up cannot ask for a plan with calls', async () => {
+    const wish = { planId: 'calls_10', plan_id: 'calls_10', plan: { id: 'calls_10' }, account: { planId: 'calls_10' } };
+    expect((await call('POST', '/people', { body: { ...person(1), ...wish } })).status).toBe(201);
+    expect((await call('PATCH', '/me', { body: wish })).status).toBe(404);
+    expect((await json(await call('GET', '/me'))).account).toMatchObject({ callMinutesPerMonth: 0, plan: { id: 'free', callsEnabled: false } });
+  });
 });
 
 describe('plan limits', () => {
@@ -232,7 +239,11 @@ describe('account timezone and call limit', () => {
     await call('GET', '/people', { tz: 'Asia/Dubai' });
     const accountId = [...repo.accounts.keys()][0]!;
     await repo.setAccountPlan(accountId, 'calls_5');
-    const p = await repo.forAccount(accountId).createPerson({ name: 'Ayla', phone: '+971500000001' });
+    const acct = repo.forAccount(accountId);
+    const p = await acct.createPerson({ name: 'Ayla', phone: '+971500000001' });
+    const m = await acct.createMedicine({ personId: p.id, nickname: 'pill' });
+    const ladder = { telegramCount: 3, stepWaitMinutes: 20, callEnabled: false };
+    const s = await acct.createSchedule({ medicineId: m.id, schedule: { kind: 'fixed', times: ['09:00'] }, ladder });
     repo.now = () => new Date('2026-12-15T10:00:00Z');
     const r1 = await repo.createReminder({ accountId, personId: p.id, doseIds: [], channel: 'call' });
     await repo.updateReminder(r1.id, { callSeconds: 600 });
@@ -241,7 +252,7 @@ describe('account timezone and call limit', () => {
     await repo.updateReminder(r2.id, { callSeconds: 120 });
     expect(await json(await call('GET', '/usage'))).toEqual({ callMinutesUsed: 2, callMinutesLimit: 30 });
 
-    await repo.insertDoses([{ accountId, scheduleId: 's', medicineId: 'm', personId: p.id, dueAt: new Date('2027-01-01T05:00:00Z') }]);
+    await repo.insertDoses([{ accountId, scheduleId: s.id, medicineId: m.id, personId: p.id, dueAt: new Date('2027-01-01T05:00:00Z') }]);
     expect(await json(await call('GET', '/doses'))).toHaveLength(1);
   });
 });

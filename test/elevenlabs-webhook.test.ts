@@ -121,6 +121,20 @@ describe('POST /elevenlabs/webhook', () => {
     expect((await repo.getReminder(reminder.id))!.callSeconds).toBe(12);
   });
 
+  it.each(['yes', 'no'])('a medicine deleted during the call: "%s" still counts for the other one', async (said) => {
+    const acct = repo.forAccount(dose.accountId);
+    const med = await acct.createMedicine({ personId: dose.personId, nickname: 'other' });
+    const sched = await acct.createSchedule({ medicineId: med.id, schedule: { kind: 'fixed', times: ['12:00'] }, ladder: DEFAULT_LADDER });
+    await repo.insertDoses([{ accountId: dose.accountId, scheduleId: sched.id, medicineId: med.id, personId: dose.personId, dueAt: dose.dueAt }]);
+    const other = [...repo.doses.values()].find((d) => d.medicineId === med.id)!;
+    await repo.createReminder({ accountId: dose.accountId, personId: dose.personId, doseIds: [dose.id, other.id], channel: 'call', conversationId: 'conv_2' });
+    await acct.deleteMedicine(dose.medicineId);
+    await post(transcription(said, 20, 'conv_2'));
+    expect((await repo.getDoses([other.id]))[0]!.status).toBe(said === 'yes' ? 'taken' : 'pending');
+    expect((await repo.listEvents(other.id)).map((e) => e.payload)).toEqual([{ result: said, seconds: 20 }]);
+    expect(await repo.listEvents(dose.id)).toEqual([]);
+  });
+
   it('missing data_collection result counts as unclear', async () => {
     await post({ type: 'post_call_transcription', data: { conversation_id: 'conv_1', metadata: { call_duration_secs: 5 }, analysis: {} } });
     expect((await repo.getDoses([dose.id]))[0]!.status).toBe('pending');

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { messageOf, type Api } from './api';
+import { ConfirmDelete } from './ConfirmDelete';
 import { LinkTelegram } from './LinkTelegram';
 import type { Person } from './types';
 
@@ -23,42 +24,14 @@ function consentText(p: Person): string {
   return CONSENT_TEXT[p.callConsent];
 }
 
-/** The confirm box after Remove. Same look as "Delete my account" in Settings. */
 function RemovePerson({ person, onRemove, onCancel }: { person: Person; onRemove(): Promise<void>; onCancel(): void }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
   return (
-    <>
+    <ConfirmDelete button={`Remove ${person.name}`} onConfirm={onRemove} onCancel={onCancel}>
       <p>
         This deletes {person.name} with all medicines, schedules{person.telegramChatId !== null ? ', dose history and the Telegram link' : ' and dose history'}. It cannot be undone.
       </p>
       {person.active && <p className="hint">To stop the reminders only for a while, use Pause.</p>}
-      <button
-        type="button"
-        className="danger"
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          setError('');
-          try {
-            await onRemove();
-          } catch (e) {
-            setError(messageOf(e));
-            setBusy(false);
-          }
-        }}
-      >
-        Remove {person.name}
-      </button>
-      <button type="button" className="secondary" disabled={busy} onClick={onCancel}>
-        Cancel
-      </button>
-      {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
-      )}
-    </>
+    </ConfirmDelete>
   );
 }
 

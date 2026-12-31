@@ -8,7 +8,7 @@ interface Props {
   initial?: { schedule: Schedule; ladder: Ladder; days?: DayRule };
   onSave(schedule: Schedule, ladder: Ladder, days: DayRule): Promise<void>;
   onCancel(): void;
-  /** False when the family's plan has no calls: the summary then does not promise one. */
+  /** False when the family's plan has no calls: the form then says nothing about calls, and the server saves the call as off. */
   callsOn?: boolean;
 }
 
@@ -209,7 +209,7 @@ export function ScheduleEditor({ initial, onSave, onCancel, callsOn = true }: Pr
             +
           </button>
         </div>
-        <p className="hint">At least {MIN_TELEGRAM} messages before any call.</p>
+        <p className="hint">{`At least ${MIN_TELEGRAM} messages${callsOn ? ' before any call' : ''}.`}</p>
         <label>
           Wait between steps (minutes)
           <input
@@ -220,10 +220,12 @@ export function ScheduleEditor({ initial, onSave, onCancel, callsOn = true }: Pr
             onChange={(e) => setWaitText(e.target.value)}
           />
         </label>
-        <label className="choice">
-          <input type="checkbox" checked={ladder.callEnabled} onChange={(e) => setLadder({ ...ladder, callEnabled: e.target.checked })} />
-          Phone call at the end
-        </label>
+        {callsOn && (
+          <label className="choice">
+            <input type="checkbox" checked={ladder.callEnabled} onChange={(e) => setLadder({ ...ladder, callEnabled: e.target.checked })} />
+            Phone call at the end
+          </label>
+        )}
         {Number.isFinite(waitMinutes) && <p className="plan">{planSummary({ ...ladder, stepWaitMinutes: waitMinutes }, callsOn)}</p>}
       </fieldset>
 

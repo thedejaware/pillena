@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { messageOf, type Api } from './api';
 import { MonthCalendar } from './MonthCalendar';
-import { EVENT_LABEL, MISSED_REASON } from './plan';
+import { EVENT_LABEL, missedText } from './plan';
 import type { DoseItem, EventItem, Person } from './types';
 
 const STATUS_TEXT = { taken: 'Taken', pending: 'Pending', missed: 'Missed', planned: 'Pending' } as const;
@@ -186,7 +186,7 @@ export function Today({ api, initialDate }: { api: Api; initialDate?: string }) 
                   </button>
                   <div className="detail">
                     {d.stepIndex > 0 && d.totalSteps > 0 && <p>{`step ${Math.min(d.stepIndex, d.totalSteps)} of ${d.totalSteps}`}</p>}
-                    {d.status === 'missed' && d.missedReason && <p>Missed: {MISSED_REASON[d.missedReason] ?? d.missedReason}.</p>}
+                    {d.status === 'missed' && d.missedReason && <p>{`Missed: ${missedText(d.missedReason, d.called)}.`}</p>}
                     {d.confirmedVia && (
                       <p>
                         confirmed by {d.confirmedVia === 'telegram' ? 'Telegram' : 'phone call'}

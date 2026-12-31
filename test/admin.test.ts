@@ -137,6 +137,22 @@ describe('remove a person', () => {
   });
 });
 
+describe('delete a medicine', () => {
+  it('deletes it with its schedules and makes room for a new one; a second delete is 404', async () => {
+    const { person, med, sch } = await seed();
+    for (let i = 2; i <= 10; i++) await acct.createMedicine({ personId: person.id, nickname: `pill ${i}` });
+    const add = () => call('POST', `/people/${person.id}/medicines`, { nickname: 'new' });
+    expect((await add()).status).toBe(400); // 10 of 10
+    expect(await json(await call('DELETE', `/medicines/${med.id}`))).toEqual({ ok: true });
+    expect(await repo.getMedicine(med.id)).toBeNull();
+    expect(await repo.getSchedule(sch.id)).toBeNull();
+    expect((await add()).status).toBe(201);
+    const again = await call('DELETE', `/medicines/${med.id}`);
+    expect(again.status).toBe(404);
+    expect((await json(again)).error).toBe('Medicine not found.');
+  });
+});
+
 describe('call consent routes', () => {
   it('ask-consent: 400 when not linked', async () => {
     const { person } = await seed();
@@ -360,6 +376,49 @@ describe('schedules', () => {
   });
 });
 
+describe('schedules of a family without calls', () => {
+  const TICKED = { telegramCount: 4, stepWaitMinutes: 15, callEnabled: true };
+  const fixed = { kind: 'fixed', times: ['10:00'] };
+
+  it('a new schedule is saved without the call, also when the request asks for one', async () => {
+    const { med } = await seed();
+    await repo.setAccountPlan(acct.accountId, 'free');
+    for (const body of [{ schedule: fixed }, { schedule: fixed, ladder: TICKED }]) {
+      const r = await call('POST', `/medicines/${med.id}/schedules`, body);
+      expect(r.status).toBe(201);
+      const row = await json(r);
+      expect(row.ladder.callEnabled).toBe(false);
+      expect((await acct.getSchedule(row.id))!.ladder.callEnabled).toBe(false);
+    }
+  });
+
+  it('an edit turns the call off and keeps the rest, also when only the days or the times change', async () => {
+    const { sch } = await seed();
+    await repo.setAccountPlan(acct.accountId, 'free');
+    for (const body of [{ ladder: TICKED }, { schedule: fixed }, { days: { kind: 'every_n_days', everyDays: 2, startDate: '2026-12-05' } }]) {
+      await acct.updateSchedule(sch.id, { ladder: TICKED });
+      expect((await call('PATCH', `/schedules/${sch.id}`, body)).status).toBe(200);
+      expect((await acct.getSchedule(sch.id))!.ladder).toEqual({ ...TICKED, callEnabled: false });
+    }
+  });
+
+  it('pause and resume change nothing else', async () => {
+    const { sch } = await seed();
+    await repo.setAccountPlan(acct.accountId, 'free');
+    await call('PATCH', `/schedules/${sch.id}`, { active: false });
+    await call('PATCH', `/schedules/${sch.id}`, { active: true });
+    expect((await acct.getSchedule(sch.id))!.ladder).toEqual(sch.ladder);
+  });
+
+  it('a family with calls keeps its own choice', async () => {
+    const { sch } = await seed();
+    for (const callEnabled of [true, false]) {
+      const r = await call('PATCH', `/schedules/${sch.id}`, { ladder: { ...TICKED, callEnabled } });
+      expect((await json(r)).ladder.callEnabled).toBe(callEnabled);
+    }
+  });
+});
+
 describe('limits per account', () => {
   it('10 medicines per person, paused ones included; another person has their own 10', async () => {
     const person = await acct.createPerson({ name: 'Sara', phone: '+971501234567' });
@@ -531,6 +590,17 @@ describe('doses', () => {
     expect((await call('GET', '/doses?date=2026-12-05')).status).toBe(200);
     expect((await call('GET', '/calendar?month=2026-12')).status).toBe(200);
     expect(lookups).toEqual([]);
+  });
+  it('says for each dose if there was a phone call', async () => {
+    const { person, med, sch } = await seed();
+    const row = { accountId: person.accountId, scheduleId: sch.id, medicineId: med.id, personId: person.id };
+    await repo.insertDoses([{ ...row, dueAt: new Date('2026-12-04T05:00:00Z') }, { ...row, dueAt: new Date('2026-12-04T06:00:00Z') }]);
+    const [first, second] = await repo.listDosesBetween(new Date('2026-12-04T00:00:00Z'), new Date('2026-12-05T00:00:00Z'));
+    repo.now = () => new Date('2026-12-04T07:00:00Z');
+    await acct.addEvent({ doseId: first!.id, type: 'call_started' });
+    await acct.addEvent({ doseId: second!.id, type: 'call_failed' });
+    const list = await json(await call('GET', '/doses?date=2026-12-04'));
+    expect(list.map((d: { called: boolean }) => d.called)).toEqual([true, false]);
   });
   it('lists events of a dose', async () => {
     const { person, med, sch } = await seed();

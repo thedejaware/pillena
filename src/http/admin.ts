@@ -8,7 +8,7 @@ import { validateSchedule } from '../domain/schedule.js';
 import { localTime } from '../domain/messages.js';
 import { DAILY, validateDayRule, type DayRule } from '../domain/days.js';
 import { dosesOnDay } from '../engine/generate.js';
-import type { AccountRepo, Deps, LadderConfig, NewDose, Schedule, ScheduleContext } from '../types.js';
+import type { Account, AccountRepo, Deps, LadderConfig, NewDose, Schedule, ScheduleContext } from '../types.js';
 import { deleteAccountHandler, sessionMiddleware,type SessionEnv, type SessionHooks } from './session.js';
 
 type AdminEnv = SessionEnv;
@@ -30,7 +30,8 @@ class HttpError extends Error {
 /**
  * The most one account can add, on every plan (people have their own limit in the plan).
  * All families share one server, so one account must not be able to slow down the reminders of the others.
- * Paused medicines and schedules count: they cannot be deleted, so pausing must not make room without end.
+ * Paused medicines and schedules count: they can be resumed at any time, so pausing must not make room without end.
+ * Deleting a medicine does make room.
  */
 const LIMITS = { medicinesPerPerson: 10, schedulesPerMedicine: 3, timesPerSchedule: 6, alertContacts: 3 };
 
@@ -109,6 +110,12 @@ function checkSchedule(schedule: Schedule | undefined, ladder: LadderConfig | un
   ];
   if (errors.length) throw new HttpError(400, errors[0]!, errors);
 }
+
+/**
+ * A family without call minutes never saves "call on" (the default is on).
+ * Otherwise calls would start by surprise when the family later moves to a plan with calls.
+ */
+const ladderFor = (account: Account, ladder: LadderConfig): LadderConfig => (account.callMinutesPerMonth > 0 ? ladder : { ...ladder, callEnabled: false });
 
 export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
   const { config } = deps;
@@ -275,6 +282,10 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
     }
     return c.json(updated);
   });
+  app.delete('/medicines/:id', async (c) => {
+    found((await c.get('repo').deleteMedicine(c.req.param('id'))) || null, 'Medicine');
+    return c.json({ ok: true });
+  });
 
   // ----- schedules -----
   app.get('/medicines/:id/schedules', async (c) => {
@@ -288,7 +299,7 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
     const id = c.req.param('id');
     found(await repo.getMedicine(id), 'Medicine');
     const input = await body(c, newSchedule, true);
-    const ladder = input.ladder ?? DEFAULT_LADDER;
+    const ladder = ladderFor(c.get('account'), input.ladder ?? DEFAULT_LADDER);
     checkSchedule(input.schedule, ladder, input.days);
     if ((await repo.listSchedules(id)).length >= LIMITS.schedulesPerMedicine) {
       const text = `A medicine can have at most ${LIMITS.schedulesPerMedicine} schedules. Paused ones count too.`;
@@ -301,9 +312,11 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
   app.patch('/schedules/:id', async (c) => {
     const repo = c.get('repo');
     const id = c.req.param('id');
-    found(await repo.getSchedule(id), 'Schedule');
+    const before = found(await repo.getSchedule(id), 'Schedule');
     const input = await body(c, schedulePatch, true);
     checkSchedule(input.schedule, input.ladder, input.days);
+    // Every edit; pause and resume alone leave the ladder as it is.
+    if (input.schedule || input.ladder || input.days) input.ladder = ladderFor(c.get('account'), input.ladder ?? before.ladder);
     // blockNoticeFor is kept: it holds a block start date, so a moved block still gets its own heads-up,
     // and saving the same rule again does not send a second one.
     const row = found(await repo.updateSchedule(id, input), 'Schedule');
@@ -394,8 +407,13 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
     const day = raw ? DateTime.fromISO(raw, { zone: tz }) : DateTime.fromJSDate(deps.now(), { zone: tz });
     if (!day.isValid) throw new HttpError(400, 'Date must look like 2026-12-04.');
     const from = day.startOf('day');
-    const { doses, contexts } = await loadDoses(repo, from, from.plus({ days: 1 }));
-    return c.json(dayItems(from, doses, contexts, tz));
+    // Asked at the same time as the doses. The longest ladder is 30 hours, so a call of this day started within 3 days.
+    const [{ doses, contexts }, calledIds] = await Promise.all([
+      loadDoses(repo, from, from.plus({ days: 1 })),
+      repo.calledDoseIds(from.toJSDate(), from.plus({ days: 3 }).toJSDate()),
+    ]);
+    const called = new Set(calledIds);
+    return c.json(dayItems(from, doses, contexts, tz).map((d) => ({ ...d, called: called.has(d.id) })));
   });
 
   /** A whole month for the calendar: each day with its doses (real or planned), only what the grid needs. */

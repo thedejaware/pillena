@@ -6,7 +6,7 @@
  * the step counts as sent, so the call and the alert still come. Other errors never block the ladder.
  */
 import { DateTime } from 'luxon';
-import { groupDueWork, type DueWork, type WorkGroup } from '../domain/group.js';
+import { groupDueWork, type DueWork } from '../domain/group.js';
 import { markStepSent, nextAction, type Action, type DoseState } from '../domain/ladder.js';
 import {
   BUTTON_LATER,
@@ -106,10 +106,13 @@ export async function runTick(deps: Deps): Promise<TickResult> {
   }
 
   for (const group of groupDueWork(work)) {
-    const members = group.doseIds.map((id) => ctxs.get(id)!);
     try {
+      // A tick can take minutes. Leave out doses whose medicine was deleted since it started.
+      const left = new Set((await repo.getDoses(group.doseIds)).map((d) => d.id));
+      const members = group.doseIds.filter((id) => left.has(id)).map((id) => ctxs.get(id)!);
+      if (members.length === 0) continue;
       if (group.kind === 'send_telegram') {
-        await sendTelegram(group, members, deps);
+        await sendTelegram(members, deps);
         result.sent += members.length;
       } else if (group.kind === 'call') {
         await startCall(members, deps);
@@ -140,9 +143,10 @@ async function advanceLadder(members: DoseCtx[], deps: Deps): Promise<void> {
   }
 }
 
-async function sendTelegram(group: WorkGroup, members: DoseCtx[], deps: Deps): Promise<void> {
+async function sendTelegram(members: DoseCtx[], deps: Deps): Promise<void> {
   const { repo, telegram, log } = deps;
   const person = members[0]!.person;
+  const doseIds = members.map((m) => m.dose.id);
   const chatId = person.telegramChatId;
 
   if (chatId === null) {
@@ -164,7 +168,7 @@ async function sendTelegram(group: WorkGroup, members: DoseCtx[], deps: Deps): P
     const reminder = await repo.createReminder({
       accountId: person.accountId,
       personId: person.id,
-      doseIds: group.doseIds,
+      doseIds,
       channel: 'telegram',
       telegramChatId: chatId,
     });
@@ -182,7 +186,7 @@ async function sendTelegram(group: WorkGroup, members: DoseCtx[], deps: Deps): P
     for (const { dose } of members) {
       await repo.addEvent({ accountId: dose.accountId, doseId: dose.id, type: 'tg_sent', payload: { reminderId: reminder.id, attempt } });
     }
-    log.info('Reminder sent', { doseIds: group.doseIds, medicines: nicknames, attempt });
+    log.info('Reminder sent', { doseIds, medicines: nicknames, attempt });
   } catch (e) {
     const message = errText(e);
     if (delivered) {

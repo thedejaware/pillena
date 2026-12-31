@@ -108,6 +108,10 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
 
         expect(await b.deleteAlertContact(ac.id)).toBe(false);
         expect(await acct.getAlertContact(ac.id)).not.toBeNull();
+        expect(await b.deleteMedicine(a.medicine.id)).toBe(false);
+        expect(await acct.getMedicine(a.medicine.id)).not.toBeNull();
+        expect(await acct.getSchedule(a.schedule.id)).not.toBeNull();
+        expect(await acct.getDose(dose!.id)).not.toBeNull();
         expect(await b.setLinkToken({ kind: 'person', id: a.person.id }, 'xtok', d('2026-12-05T10:00:00Z'))).toBe(false);
 
         await expect(b.createMedicine({ personId: a.person.id, nickname: 'x' })).rejects.toThrow();
@@ -332,6 +336,34 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
         expect(await acct.getMedicine(UNKNOWN)).toBeNull();
       });
 
+      it('deleteMedicine removes its schedules, doses and events, and nothing of another medicine', async () => {
+        const s = await seed();
+        const medicine = await acct.createMedicine({ personId: s.person.id, nickname: 'evening pill' });
+        const schedule = await acct.createSchedule({ medicineId: medicine.id, schedule: { kind: 'fixed', times: ['08:00'] }, ladder: LADDER });
+        const keep = { person: s.person, medicine, schedule };
+        await repo.insertDoses([newDose(s, '2026-12-05T04:00:00Z')]);
+        await repo.insertDoses([newDose(keep, '2026-12-05T04:00:00Z')]);
+        const doses = await acct.listDosesBetween(d('2026-12-05T00:00:00Z'), d('2026-12-06T00:00:00Z'));
+        const gone = doses.find((x) => x.medicineId === s.medicine.id)!;
+        const kept = doses.find((x) => x.medicineId === medicine.id)!;
+        const reminder = await repo.createReminder({ accountId: account.id, personId: s.person.id, doseIds: [gone.id, kept.id], channel: 'telegram' });
+        for (const x of [gone, kept]) await acct.addEvent({ doseId: x.id, type: 'tg_sent' });
+
+        expect(await acct.deleteMedicine(s.medicine.id)).toBe(true);
+        expect(await acct.deleteMedicine(s.medicine.id)).toBe(false);
+        expect(await acct.getMedicine(s.medicine.id)).toBeNull();
+        expect(await acct.getSchedule(s.schedule.id)).toBeNull();
+        expect(await acct.getDose(gone.id)).toBeNull();
+        expect(await acct.listEvents(gone.id)).toEqual([]);
+
+        expect((await acct.listMedicines(s.person.id)).map((m) => m.id)).toEqual([medicine.id]);
+        expect(await acct.getSchedule(schedule.id)).not.toBeNull();
+        expect((await repo.getDoses([gone.id, kept.id])).map((x) => x.id)).toEqual([kept.id]);
+        expect(await acct.listEvents(kept.id)).toHaveLength(1);
+        // The message stays: its buttons must still work for the other medicine.
+        expect((await repo.getReminder(reminder.id))!.doseIds).toEqual([gone.id, kept.id]);
+      });
+
       it('lists the medicines of one person only', async () => {
         const a = await acct.createPerson({ name: 'Contract K', phone: '+971500000012' });
         const b = await acct.createPerson({ name: 'Contract L', phone: '+971500000013' });
@@ -504,17 +536,27 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
         const s = await seed();
         await repo.insertDoses([newDose(s, '2026-12-05T04:00:00Z')]);
         const [dose] = await repo.listDosesBetween(d('2026-12-05T00:00:00Z'), d('2026-12-06T00:00:00Z'));
-        const step = await repo.updateDose(dose!.id, { stepIndex: 2, lastStepAt: d('2026-12-05T04:40:00Z') });
+        const step = (await repo.updateDose(dose!.id, { stepIndex: 2, lastStepAt: d('2026-12-05T04:40:00Z') }))!;
         expect(step).toMatchObject({ stepIndex: 2, status: 'pending' });
         expect(step.lastStepAt).toEqual(d('2026-12-05T04:40:00Z'));
-        const taken = await repo.updateDose(dose!.id, { status: 'taken', confirmedVia: 'call', confirmedAt: d('2026-12-05T05:10:00Z'), late: true });
+        const taken = (await repo.updateDose(dose!.id, { status: 'taken', confirmedVia: 'call', confirmedAt: d('2026-12-05T05:10:00Z'), late: true }))!;
         expect(taken).toMatchObject({ status: 'taken', confirmedVia: 'call', late: true, stepIndex: 2 });
         expect(taken.confirmedAt).toEqual(d('2026-12-05T05:10:00Z'));
         expect(await repo.updateDose(dose!.id, {})).toEqual(taken);
       });
 
-      it('update of an unknown dose throws', async () => {
-        await expect(repo.updateDose('00000000-0000-4000-8000-000000000000', { stepIndex: 1 })).rejects.toThrow();
+      it('a dose that is gone: update returns null and its event is dropped, both without an error', async () => {
+        expect(await repo.updateDose(UNKNOWN, { stepIndex: 1 })).toBeNull();
+        await repo.addEvent({ accountId: account.id, doseId: UNKNOWN, type: 'tg_sent' });
+        await acct.addEvent({ doseId: UNKNOWN, type: 'tg_sent' });
+        expect(await repo.listEvents(UNKNOWN)).toEqual([]);
+      });
+
+      it('a schedule that is gone gets no doses, without an error', async () => {
+        const s = await seed();
+        await acct.deleteMedicine(s.medicine.id);
+        expect(await repo.insertDoses([newDose(s, '2026-12-05T04:00:00Z')])).toBe(0);
+        expect(await acct.listDosesBetween(d('2026-12-05T00:00:00Z'), d('2026-12-06T00:00:00Z'))).toEqual([]);
       });
 
       it('deletes only future, untouched, pending doses of that schedule', async () => {
@@ -610,6 +652,24 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
         expect(ev[0]!.createdAt).toBeInstanceOf(Date);
         expect(ev[0]!.id).toBeLessThan(ev[1]!.id);
         expect((await repo.listEvents(b!.id)).length).toBe(1);
+      });
+
+      it('calledDoseIds gives the doses with a started call in the time range, of this account only', async () => {
+        const s = await seed();
+        const other = await seedAccount(repo);
+        const o = await seed(other.repo);
+        await repo.insertDoses([newDose(s, '2026-12-05T04:00:00Z'), newDose(s, '2026-12-05T05:00:00Z')]);
+        await repo.insertDoses([newDose(o, '2026-12-05T04:00:00Z')]);
+        const day = [d('2026-12-05T00:00:00Z'), d('2026-12-06T00:00:00Z')] as const;
+        const [a, b] = await acct.listDosesBetween(...day);
+        const [theirs] = await other.repo.listDosesBetween(...day);
+        await acct.addEvent({ doseId: a!.id, type: 'call_started' });
+        await acct.addEvent({ doseId: b!.id, type: 'call_failed' });
+        await other.repo.addEvent({ doseId: theirs!.id, type: 'call_started' });
+        const hour = 3600_000;
+        const now = Date.now();
+        expect(await acct.calledDoseIds(new Date(now - hour), new Date(now + hour))).toEqual([a!.id]);
+        expect(await acct.calledDoseIds(new Date(now + hour), new Date(now + 2 * hour))).toEqual([]);
       });
 
       it('accepts an event without a dose', async () => {

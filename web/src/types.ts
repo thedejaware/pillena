@@ -68,6 +68,8 @@ export interface DoseItem {
   stepIndex: number;
   totalSteps: number;
   missedReason: string | null;
+  /** A phone call was started for this dose. */
+  called: boolean;
   confirmedVia: string | null;
   confirmedLocal: string | null;
   late: boolean;

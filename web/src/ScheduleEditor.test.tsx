@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ScheduleEditor } from './ScheduleEditor';
-import { MISSED_REASON, planSummary } from './plan';
+import { MISSED_REASON, missedText, planSummary } from './plan';
 import type { DayRule, Ladder, Schedule } from './types';
 
 afterEach(cleanup);
@@ -13,8 +13,14 @@ describe('planSummary', () => {
   it('describes the ladder with a call', () => {
     expect(planSummary({ telegramCount: 3, stepWaitMinutes: 20, callEnabled: true })).toBe('3 Telegram messages, 20 min apart, then a call at +60 min');
   });
-  it('promises no call when the family has calls off', () => {
-    expect(planSummary({ telegramCount: 3, stepWaitMinutes: 20, callEnabled: true }, false)).toBe('3 Telegram messages, 20 min apart, no call');
+  it('says nothing about calls when the family has no calls', () => {
+    expect(planSummary({ telegramCount: 3, stepWaitMinutes: 20, callEnabled: true }, false)).toBe('3 Telegram messages, 20 min apart');
+    expect(planSummary({ telegramCount: 3, stepWaitMinutes: 20, callEnabled: false }, false)).toBe('3 Telegram messages, 20 min apart');
+  });
+  it('a missed dose names the call only when there was one', () => {
+    expect(missedText('no_answer', true)).toBe('no answer to the messages and the call');
+    expect(missedText('no_answer', false)).toBe('no answer to the messages');
+    expect(missedText('no_call_minutes', false)).toBe('no call minutes left this month');
   });
   it('has readable texts for the new missed reasons', () => {
     expect(MISSED_REASON.calls_off).toBe('no call: calls are not on for this family');
@@ -29,6 +35,19 @@ describe('ScheduleEditor', () => {
   it('shows the default plan in one line', () => {
     render(<ScheduleEditor onSave={vi.fn()} onCancel={vi.fn()} />);
     expect(screen.getByText('3 Telegram messages, 20 min apart, then a call at +60 min')).toBeInTheDocument();
+  });
+
+  it('a family with calls sees the call option', () => {
+    render(<ScheduleEditor callsOn onSave={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.getByRole('checkbox', { name: 'Phone call at the end' })).toBeChecked();
+    expect(screen.getByText('At least 3 messages before any call.')).toBeInTheDocument();
+  });
+
+  it('a family without calls sees nothing about calls', () => {
+    const { container } = render(<ScheduleEditor callsOn={false} onSave={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.getByText('At least 3 messages.')).toBeInTheDocument();
+    expect(container).not.toHaveTextContent(/call/i);
   });
 
   it('switches between fixed times and interval', async () => {

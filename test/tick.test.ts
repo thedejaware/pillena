@@ -472,6 +472,90 @@ describe('runTick: special cases', () => {
   });
 });
 
+describe('runTick: a medicine deleted during a tick', () => {
+  /** Mum with two medicines at 09:00 and a linked alert contact. `remove` deletes the first medicine. */
+  async function twoMeds() {
+    const ctx = setup();
+    const { meds } = await seedPerson(ctx, { meds: ['morning pill', 'heart pill'] });
+    await linkedAlertContact(ctx, 999);
+    await generateDoses(ctx.deps);
+    const acct = await ctx.acct;
+    const heart = () => [...ctx.repo.doses.values()].find((d) => d.medicineId === meds[1]!.medicine.id && d.dueAt <= at(0))!;
+    return { ctx, heart, remove: () => acct.deleteMedicine(meds[0]!.medicine.id) };
+  }
+
+  it('deleted before the message: only the other medicine is named', async () => {
+    const { ctx, heart, remove } = await twoMeds();
+    const callSeconds = ctx.repo.callSecondsSince.bind(ctx.repo);
+    ctx.repo.callSecondsSince = async (id, since) => {
+      await remove(); // the tick has already read both doses here
+      return callSeconds(id, since);
+    };
+    await run(ctx, 0, 0);
+    expect(voices(ctx).map((v) => v.text)).toEqual(["Hi Mum, it's Pillena. Did you take your <b>heart pill</b>?"]);
+    expect(heart().stepIndex).toBe(1);
+    expect(ctx.errors).toEqual([]);
+  });
+
+  it('deleted while the message goes out: the other medicine keeps its step, so no second message', async () => {
+    const { ctx, heart, remove } = await twoMeds();
+    const send = ctx.telegram.sendMessage.bind(ctx.telegram);
+    ctx.telegram.sendMessage = async (chatId, text, opts) => {
+      await remove();
+      return send(chatId, text, opts);
+    };
+    await run(ctx, 0, 19);
+    expect(voices(ctx)).toHaveLength(1);
+    expect(heart().stepIndex).toBe(1);
+    expect((await ctx.repo.listEvents(heart().id)).map((e) => e.type)).toEqual(['tg_sent']);
+    await run(ctx, 20, 20);
+    expect(voices(ctx).at(-1)!.text).toBe('Reminder: did you have a chance to take your <b>heart pill</b>?');
+  });
+
+  it('deleted while the call starts: no second call, and the alert names only the other medicine', async () => {
+    const { ctx, remove } = await twoMeds();
+    await run(ctx, 0, 59);
+    const start = ctx.caller.startCall.bind(ctx.caller);
+    ctx.caller.startCall = async (input) => {
+      await remove();
+      return start(input);
+    };
+    await run(ctx, 60, 90);
+    expect(ctx.caller.calls).toHaveLength(1);
+    expect(alerts(ctx).map((a) => a.text)).toEqual(['⚠️ Mum has not confirmed heart pill (due 09:00). Reason: no answer to the messages and the call.']);
+  });
+
+  it('deleted while the doses are marked missed: the other one is marked, with one alert', async () => {
+    const { ctx, heart, remove } = await twoMeds();
+    await run(ctx, 0, 79);
+    const update = ctx.repo.updateDose.bind(ctx.repo);
+    ctx.repo.updateDose = async (id, patch) => {
+      await remove();
+      return update(id, patch);
+    };
+    await run(ctx, 80, 85);
+    expect(heart().status).toBe('missed');
+    expect(alerts(ctx)).toHaveLength(1);
+  });
+
+  it('the only medicine is deleted: nothing is sent, and the next person still gets their message', async () => {
+    const ctx = setup();
+    const mum = await seedPerson(ctx, { name: 'Mum' });
+    const dad = await seedPerson(ctx, { name: 'Dad' });
+    await ctx.repo.updatePerson(dad.person.id, { telegramChatId: 222 });
+    await generateDoses(ctx.deps);
+    const acct = await ctx.acct;
+    const callSeconds = ctx.repo.callSecondsSince.bind(ctx.repo);
+    ctx.repo.callSecondsSince = async (id, since) => {
+      await acct.deleteMedicine(mum.meds[0]!.medicine.id);
+      return callSeconds(id, since);
+    };
+    ctx.setNow(at(0));
+    expect(await runTick(ctx.deps)).toEqual({ sent: 1, calls: 0, missed: 0 });
+    expect(voices(ctx).map((v) => v.chatId)).toEqual([222]);
+  });
+});
+
 describe('runTick: errors never stop the ladder', () => {
   it('a failed Telegram send is tried again the next minute, not 20 minutes later', async () => {
     const ctx = setup();

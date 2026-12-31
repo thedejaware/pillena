@@ -33,6 +33,7 @@ export async function confirmDoses(doseIds: string[], via: ConfirmChannel, deps:
       confirmedAt: next.confirmedAt ?? at,
       late: next.late ?? false,
     });
+    if (!updated) continue; // the medicine was deleted at this moment; the others still count
     confirmed.push(updated);
     if (updated.late) late.push(updated);
   }

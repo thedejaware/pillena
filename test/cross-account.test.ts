@@ -170,6 +170,7 @@ const COVERED_ROUTES = [
   'GET /people/:id/medicines',
   'POST /people/:id/medicines',
   'PATCH /medicines/:id',
+  'DELETE /medicines/:id',
   'GET /medicines/:id/schedules',
   'POST /medicines/:id/schedules',
   'PATCH /schedules/:id',
@@ -201,6 +202,7 @@ describe("B attacks A's ids: 404 and A is unchanged", () => {
     { route: 'GET /people/:id/medicines', method: 'GET', path: () => `/people/${a.person.id}/medicines` },
     { route: 'POST /people/:id/medicines', method: 'POST', path: () => `/people/${a.person.id}/medicines`, body: { nickname: 'planted' } },
     { route: 'PATCH /medicines/:id', method: 'PATCH', path: () => `/medicines/${a.medicine.id}`, body: { nickname: 'planted', active: false } },
+    { route: 'DELETE /medicines/:id', method: 'DELETE', path: () => `/medicines/${a.medicine.id}` },
     { route: 'GET /medicines/:id/schedules', method: 'GET', path: () => `/medicines/${a.medicine.id}/schedules` },
     {
       route: 'POST /medicines/:id/schedules',
@@ -231,6 +233,13 @@ describe("B attacks A's ids: 404 and A is unchanged", () => {
     expect((await call('GET', `/people/${a.person.id}/medicines`, { token: 'a' })).status).toBe(200);
     expect((await call('GET', `/medicines/${a.medicine.id}/schedules`, { token: 'a' })).status).toBe(200);
     expect((await call('GET', `/doses/${a.dose.id}/events`, { token: 'a' })).status).toBe(200);
+  });
+
+  it('A deletes its own medicine and nothing of B changes', async () => {
+    const before = snapshot(b.account.id);
+    expect((await call('DELETE', `/medicines/${a.medicine.id}`, { token: 'a' })).status).toBe(200);
+    expect(await a.acct.getMedicine(a.medicine.id)).toBeNull();
+    expect(snapshot(b.account.id)).toBe(before);
   });
 
   it('every id route of admin.ts is in the attack list', () => {

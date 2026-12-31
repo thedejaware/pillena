@@ -217,6 +217,7 @@ export class MemoryRepo implements Repo {
   async insertDoses(doses: NewDose[]) {
     let n = 0;
     for (const d of doses) {
+      if (!this.schedules.has(d.scheduleId)) continue;
       const exists = [...this.doses.values()].some(
         (x) => x.scheduleId === d.scheduleId && x.dueAt.getTime() === d.dueAt.getTime(),
       );
@@ -257,7 +258,9 @@ export class MemoryRepo implements Repo {
     return ids.map((id) => this.doses.get(id)).filter((d): d is Dose => !!d).map(clone);
   }
   async updateDose(id: string, patch: DosePatch) {
-    const d = { ...must(this.doses.get(id), 'dose'), ...clone(patch), id };
+    const old = this.doses.get(id);
+    if (!old) return null;
+    const d = { ...old, ...clone(patch), id };
     this.doses.set(id, d);
     return clone(d);
   }
@@ -312,6 +315,7 @@ export class MemoryRepo implements Repo {
 
   // ----- events -----
   async addEvent(e: { accountId: string; doseId?: string | null; type: EventType; payload?: unknown }) {
+    if (e.doseId && this.doses.get(e.doseId)?.accountId !== e.accountId) return;
     this.events.push({
       id: this.nextEventId++,
       accountId: e.accountId,
@@ -454,6 +458,18 @@ class MemoryAccountRepo implements AccountRepo {
     this.r.medicines.set(id, m);
     return clone(m);
   }
+  async deleteMedicine(id: string) {
+    if (!this.mine(this.r.medicines.get(id))) return false;
+    const { schedules, doses } = this.r;
+    for (const [key, s] of schedules) if (s.medicineId === id) schedules.delete(key);
+    for (const [key, x] of doses) {
+      if (x.medicineId !== id) continue;
+      this.r.events = this.r.events.filter((e) => e.doseId !== key);
+      doses.delete(key);
+    }
+    this.r.medicines.delete(id);
+    return true;
+  }
 
   // ----- schedules -----
   async listSchedules(medicineId: string) {
@@ -508,6 +524,10 @@ class MemoryAccountRepo implements AccountRepo {
   // ----- events and usage -----
   async listEvents(doseId: string) {
     return this.r.events.filter((e) => e.accountId === this.accountId && e.doseId === doseId).map(clone);
+  }
+  async calledDoseIds(from: Date, to: Date) {
+    const calls = this.r.events.filter((e) => e.accountId === this.accountId && e.type === 'call_started' && e.createdAt >= from && e.createdAt < to);
+    return calls.flatMap((e) => (e.doseId ? [e.doseId] : []));
   }
   async addEvent(e: { doseId?: string | null; type: EventType; payload?: unknown }) {
     await this.r.addEvent({ accountId: this.accountId, ...e });

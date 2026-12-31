@@ -45,6 +45,16 @@ describe('Today', () => {
     expect(screen.getByText('step 2 of 4')).toBeInTheDocument();
     expect(screen.getByText(/no call minutes left/i)).toBeInTheDocument();
   });
+  it('a missed dose without a phone call does not talk about a call', async () => {
+    const missed = { ...base, status: 'missed', missedReason: 'no_answer', stepIndex: 3 };
+    const list = [
+      { ...missed, id: 'm1', localDue: '09:00', called: false },
+      { ...missed, id: 'm2', localDue: '10:00', called: true },
+    ];
+    render(<Today api={{ get: vi.fn(async () => list), ...noMemory } as unknown as Api} />);
+    expect(await screen.findByText('Missed: no answer to the messages.')).toBeInTheDocument();
+    expect(screen.getByText('Missed: no answer to the messages and the call.')).toBeInTheDocument();
+  });
   it('asks the server for the chosen date', async () => {
     const api = fakeApi();
     render(<Today api={api} />);

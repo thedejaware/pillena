@@ -216,6 +216,11 @@ export interface AccountRepo {
   getMedicine(id: string): Promise<Medicine | null>;
   createMedicine(input: NewMedicine): Promise<Medicine>;
   updateMedicine(id: string, patch: MedicinePatch): Promise<Medicine | null>;
+  /**
+   * Deletes the medicine with its schedules, doses and the doses' events.
+   * Reminders stay: one can cover other medicines too, and a call reminder holds used call minutes.
+   */
+  deleteMedicine(id: string): Promise<boolean>;
   listSchedules(medicineId: string): Promise<ScheduleRow[]>;
   getSchedule(id: string): Promise<ScheduleRow | null>;
   createSchedule(input: NewSchedule): Promise<ScheduleRow>;
@@ -225,6 +230,8 @@ export interface AccountRepo {
   listDosesBetween(from: Date, to: Date): Promise<Dose[]>;
   getDose(id: string): Promise<Dose | null>;
   listEvents(doseId: string): Promise<EventRow[]>;
+  /** Doses with a phone call that started in [from, to). */
+  calledDoseIds(from: Date, to: Date): Promise<string[]>;
   addEvent(e: { doseId?: string | null; type: EventType; payload?: unknown }): Promise<void>;
   /** With `personId`: only events whose payload names that person. */
   countEventsSince(type: EventType, since: Date, personId?: string): Promise<number>;
@@ -273,14 +280,18 @@ export interface Repo {
   consumeLinkToken(token: string, chatId: number, now: Date): Promise<LinkTarget | null>;
 
   // doses
-  /** Inserts, silently skipping (scheduleId, dueAt) pairs that already exist. Returns how many were new. */
+  /**
+   * Inserts, silently skipping (scheduleId, dueAt) pairs that already exist. Returns how many were new.
+   * Pass the doses of one schedule per call: if it was deleted a moment ago, nothing is added and the answer is 0.
+   */
   insertDoses(doses: NewDose[]): Promise<number>;
   /** status = pending AND dueAt <= now, oldest first. */
   listPendingDosesDue(now: Date): Promise<Dose[]>;
   /** dueAt in [from, to), ordered by dueAt. */
   listDosesBetween(from: Date, to: Date): Promise<Dose[]>;
   getDoses(ids: string[]): Promise<Dose[]>;
-  updateDose(id: string, patch: DosePatch): Promise<Dose>;
+  /** null when the dose is gone (its medicine or person was deleted a moment ago). */
+  updateDose(id: string, patch: DosePatch): Promise<Dose | null>;
   /** Deletes pending doses of a schedule with dueAt > after and stepIndex = 0 (used when a schedule changes). */
   deleteFuturePendingDoses(scheduleId: string, after: Date): Promise<number>;
 
@@ -293,6 +304,7 @@ export interface Repo {
   callSecondsSince(accountId: string, since: Date): Promise<number>;
 
   // log
+  /** An event of a dose that is gone is dropped, without an error. */
   addEvent(e: { accountId: string; doseId?: string | null; type: EventType; payload?: unknown }): Promise<void>;
   listEvents(doseId: string): Promise<EventRow[]>;
 }

@@ -135,6 +135,20 @@ describe('generateDoses', () => {
     expect(warnings.length).toBe(1);
   });
 
+  it('a medicine deleted while doses are made gets none, and the others still get theirs', async () => {
+    const { repo, deps } = setup('2026-12-05T00:00:00Z');
+    const { acct, medicine } = await seed(repo, ['08:00']);
+    const other = await seed(repo, ['08:00']);
+    const list = repo.listActiveScheduleContexts.bind(repo);
+    repo.listActiveScheduleContexts = async () => {
+      const contexts = await list();
+      await acct.deleteMedicine(medicine.id);
+      return contexts;
+    };
+    expect(await generateDoses(deps)).toBe(2);
+    expect([...repo.doses.values()].map((d) => d.medicineId)).toEqual([other.medicine.id, other.medicine.id]);
+  });
+
   it('skips a person with a bad timezone with a warning', async () => {
     const { repo, deps, warnings } = setup('2026-12-05T00:00:00Z');
     await seed(repo, ['08:00'], 'Not/AZone');
