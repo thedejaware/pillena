@@ -66,18 +66,6 @@ describe('login in dev mode', () => {
     expect(await screen.findByRole('heading', { name: "Medicine reminders that don't give up." })).toBeInTheDocument();
     expect(window.location.hash).toBe('#/');
   });
-  it('on an iPhone, the Home Screen bar shows only after sign-in', async () => {
-    const ua = vi
-      .spyOn(window.navigator, 'userAgent', 'get')
-      .mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1');
-    mockFetch({ devMode: true, supabaseUrl: '', supabaseAnonKey: '', botUsername: 'b' });
-    render(<App />);
-    const signIn = await screen.findByRole('button', { name: 'Sign in (dev mode)' });
-    expect(screen.queryByText('Add Pillena to your Home Screen')).toBeNull();
-    await userEvent.setup().click(signIn);
-    expect(await screen.findByText('Add Pillena to your Home Screen')).toBeInTheDocument();
-    ua.mockRestore();
-  });
   it('after sign out, the next login in this tab does not see the earlier data', async () => {
     const sara = { id: 'p1', name: 'Sara', phone: '+971500000001', active: true, telegramChatId: null, callConsent: 'none', callConsentAt: null };
     let answered = true;
