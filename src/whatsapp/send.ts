@@ -7,6 +7,8 @@ export interface WhatsAppChannel {
   kind: 'whatsapp';
   userId: string;
   lastMessageAt: Date | null;
+  /** The saved number of a person; alert contacts have none. Only for Meta's test number (see client.ts). */
+  phone?: string;
 }
 
 /** 24 hours, minus 2 minutes: a send can take a minute with its retries and must not arrive too late. */
@@ -21,7 +23,7 @@ export async function sendWhatsApp(to: WhatsAppChannel, note: Note, deps: Deps, 
   if (!client) throw new Error('WhatsApp is off');
   if (to.lastMessageAt && deps.now().getTime() - to.lastMessageAt.getTime() < WINDOW_MS) {
     try {
-      return await client.send(to.userId, asNormalMessage(note), ref && `${ref}:n`);
+      return await client.send(to.userId, asNormalMessage(note), ref && `${ref}:n`, to.phone);
     } catch (e) {
       if (!(e instanceof WhatsAppError) || e.code !== WINDOW_CLOSED) throw e;
       // WhatsApp counts differently and is right. Remember it, and send the template now.
@@ -30,5 +32,5 @@ export async function sendWhatsApp(to: WhatsAppChannel, note: Note, deps: Deps, 
       });
     }
   }
-  await client.send(to.userId, asTemplate(note), ref && `${ref}:t`);
+  await client.send(to.userId, asTemplate(note), ref && `${ref}:t`, to.phone);
 }

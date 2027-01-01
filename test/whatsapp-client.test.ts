@@ -76,6 +76,37 @@ describe('HttpWhatsAppClient: what it sends', () => {
   });
 });
 
+describe("HttpWhatsAppClient: Meta's test number, which only knows phone numbers", () => {
+  const PHONE = '+971 50 000 0001';
+
+  it('"not on the allowed list" (131030): the same message goes once more, to the phone number', async () => {
+    const { c, calls, sleeps } = client([refused(131030), ok()]);
+    await c.send(USER, { kind: 'text', body: 'hi' }, 'rm:1:1:n', PHONE);
+    expect(sleeps).toEqual([]);
+    const { recipient, ...first } = body(calls[0]!);
+    expect(recipient).toBe(USER);
+    expect(calls.map(body)[1]).toEqual({ ...first, to: '971500000001' });
+  });
+
+  it('the phone number is used for no other reason: not when the first send works, and not for another error', async () => {
+    for (const first of [ok(), refused(131026), refused(131047)]) {
+      const { c, calls } = client([first]);
+      await failure(c.send(USER, { kind: 'text', body: 'hi' }, undefined, PHONE));
+      expect(calls).toHaveLength(1);
+      expect(body(calls[0]!)).not.toHaveProperty('to');
+    }
+  });
+
+  it('without a phone number, or when the phone is not on the list either, it fails with the code', async () => {
+    const without = client([refused(131030)]);
+    expect(await failure(without.c.send(USER, { kind: 'text', body: 'hi' }))).toMatchObject({ code: 131030, retryable: false });
+    expect(without.calls).toHaveLength(1);
+    const both = client([refused(131030), refused(131030)]);
+    expect(await failure(both.c.send(USER, { kind: 'text', body: 'hi' }, undefined, PHONE))).toMatchObject({ code: 131030 });
+    expect(both.calls).toHaveLength(2);
+  });
+});
+
 describe('HttpWhatsAppClient: time limit and retries, the same as Telegram', () => {
   it('has the same limits', () => {
     expect(WHATSAPP_TIMEOUT_MS).toBe(TELEGRAM_TIMEOUT_MS);

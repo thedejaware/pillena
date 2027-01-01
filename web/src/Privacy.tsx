@@ -53,7 +53,8 @@ export function Privacy({ whatsapp }: { whatsapp?: boolean }) {
         {whatsapp && (
           <li>
             <strong>WhatsApp (Meta)</strong>: reminders and alerts that go to people who choose WhatsApp. An alert holds the name and the medicine nickname
-            of the person it is about, also when that person uses Telegram.
+            of the person it is about, also when that person uses Telegram. While we test with WhatsApp's test number, we can also send the phone number of a person who
+            chose WhatsApp, to deliver the message.
           </li>
         )}
         <li>

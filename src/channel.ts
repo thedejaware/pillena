@@ -4,7 +4,7 @@ import type { Note } from './whatsapp/messages.js';
 import { sendWhatsApp, type WhatsAppChannel } from './whatsapp/send.js';
 
 export type Channel = { kind: 'telegram'; chatId: number } | WhatsAppChannel;
-type Linked = WhatsappLink & { telegramChatId: number | null };
+type Linked = WhatsappLink & { telegramChatId: number | null; phone?: string };
 
 /**
  * Where messages for this person or contact go; null when they are not linked. Linking WhatsApp removes the Telegram
@@ -12,8 +12,8 @@ type Linked = WhatsappLink & { telegramChatId: number | null };
  */
 export function channelOf(row: Linked, deps: Pick<Deps, 'whatsapp'>): Channel | null {
   if (row.telegramChatId !== null) return { kind: 'telegram', chatId: row.telegramChatId };
-  if (deps.whatsapp && row.whatsappUserId) return { kind: 'whatsapp', userId: row.whatsappUserId, lastMessageAt: row.whatsappLastMessageAt ?? null };
-  return null;
+  if (!deps.whatsapp || !row.whatsappUserId) return null;
+  return { kind: 'whatsapp', userId: row.whatsappUserId, lastMessageAt: row.whatsappLastMessageAt ?? null, phone: row.phone };
 }
 
 /** People on WhatsApp are never called, also not while WhatsApp is switched off. */

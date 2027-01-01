@@ -12,6 +12,11 @@ const LANGUAGE = 'en';
 
 /** More than 24 hours since the person's last message: only a template is allowed. */
 export const WINDOW_CLOSED = 131047;
+/**
+ * Only from Meta's test number: the receiver is not on its short list of confirmed phones. The list holds phone
+ * numbers, so a user id can be refused although the phone is on it.
+ */
+const NOT_ON_TEST_LIST = 131030;
 /** Meta codes that mean "try later". They can come with HTTP status 400. */
 const BUSY_CODES = new Set([2, 4, 80007, 130429, 131000, 131016, 131056, 131057, 133004]);
 
@@ -56,11 +61,22 @@ export class HttpWhatsAppClient implements WhatsAppClient {
     this.sleep = opts.sleep ?? realSleep;
   }
 
-  async send(userId: string, message: WhatsAppMessage, ref?: string): Promise<void> {
+  async send(userId: string, message: WhatsAppMessage, ref?: string, phone?: string): Promise<void> {
+    try {
+      return await this.sendTo({ recipient: userId }, message, ref);
+    } catch (e) {
+      if (!phone || !(e instanceof WhatsAppError) || e.code !== NOT_ON_TEST_LIST) throw e;
+    }
+    // A saved number can be typed wrong, so it is never the first choice. Here it is safe: the test number sends only to
+    // phones that the owner confirmed, never to a stranger.
+    await this.sendTo({ to: phone.replace(/\D/g, '') }, message, ref);
+  }
+
+  private async sendTo(receiver: { recipient: string } | { to: string }, message: WhatsAppMessage, ref?: string): Promise<void> {
     const body = JSON.stringify({
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
-      recipient: userId,
+      ...receiver,
       ...content(message),
       ...(ref ? { biz_opaque_callback_data: ref } : {}),
     });

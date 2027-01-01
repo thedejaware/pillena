@@ -92,17 +92,17 @@ export class FakeTelegram implements TelegramClient {
 }
 
 export class FakeWhatsApp implements WhatsAppClient {
-  sent: { userId: string; message: WhatsAppMessage; ref?: string }[] = [];
+  sent: { userId: string; message: WhatsAppMessage; ref?: string; phone?: string }[] = [];
   /** Set to make the next send throw. */
   failNext: Error | null = null;
 
-  async send(userId: string, message: WhatsAppMessage, ref?: string) {
+  async send(userId: string, message: WhatsAppMessage, ref?: string, phone?: string) {
     if (this.failNext) {
       const e = this.failNext;
       this.failNext = null;
       throw e;
     }
-    this.sent.push({ userId, message, ref });
+    this.sent.push({ userId, message, ref, phone });
   }
 }
 

@@ -136,6 +136,18 @@ describe('a person on WhatsApp: the reminders', () => {
     expect(ctx.whatsapp.sent[0]!.message).toMatchObject({ kind: 'buttons', buttons: [{ id: `tk:${r!.id}` }, { id: `lt:${r!.id}` }] });
   });
 
+  it('a reminder carries the saved phone number of the person, as a normal message and as a template; an alert has none', async () => {
+    for (const lastMin of [-60, null]) {
+      const ctx = setup();
+      await onWhatsApp(ctx, { lastMin });
+      await contact(ctx, ME);
+      await generateDoses(ctx.deps);
+      await run(ctx, 0, 60);
+      expect(to(ctx, MUM).map((s) => s.phone)).toEqual(['+971500000001', '+971500000001', '+971500000001']);
+      expect(to(ctx, ME).map((s) => s.phone)).toEqual([undefined]);
+    }
+  });
+
   it('Taken stops the reminders and opens the 24 hours again', async () => {
     const ctx = setup();
     await onWhatsApp(ctx, { lastMin: null });

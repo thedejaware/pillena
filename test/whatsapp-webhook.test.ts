@@ -187,6 +187,14 @@ describe('linking', () => {
     expect(await acct.getPerson(row.id)).toMatchObject({ whatsappUserId: OTHER, telegramChatId: null, callConsent: 'none', callConsentAt: null });
   });
 
+  it("the answer carries the sender's own number from the event, not the saved one; it is not stored", async () => {
+    const { row, code } = await linkNew();
+    await send(text(OTHER, code));
+    await send({ ...text(OTHER, linkText('nope')), from: undefined });
+    expect(whatsapp.sent.map((s) => s.phone)).toEqual(['971500000000', undefined]);
+    expect((await acct.getPerson(row.id))!.phone).toBe('+971500000009');
+  });
+
   it('a failed answer does not undo the link', async () => {
     const { row, code } = await linkNew();
     whatsapp.failNext = new Error('down');

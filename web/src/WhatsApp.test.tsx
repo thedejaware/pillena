@@ -174,6 +174,7 @@ describe('privacy page', () => {
     expect(text).toContain('people who choose WhatsApp');
     // The alert contact chose WhatsApp, the person may be on Telegram: their name goes to Meta too.
     expect(text).toContain('also when that person uses Telegram');
+    expect(text).toContain('also send the phone number');
   });
 
   it('#/privacy follows the server', async () => {

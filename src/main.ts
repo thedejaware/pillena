@@ -41,9 +41,9 @@ async function main() {
     };
     const whatsapp = new FakeWhatsApp();
     const origWhatsApp = whatsapp.send.bind(whatsapp);
-    whatsapp.send = async (userId, message, ref) => {
+    whatsapp.send = async (userId, message, ref, phone) => {
       log.info('[dev] WhatsApp message', { userId, ref, ...message });
-      return origWhatsApp(userId, message, ref);
+      return origWhatsApp(userId, message, ref, phone);
     };
     const origCall = caller.startCall.bind(caller);
     caller.startCall = async (input) => {

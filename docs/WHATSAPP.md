@@ -33,6 +33,13 @@ WhatsApp can report a failure minutes after it took the message.
 When WhatsApp does not answer at all, families that use only Telegram notice nothing. In a family that has an alert
 contact on WhatsApp, the missed alert can come some minutes later, also on Telegram.
 
+### With Meta's test number
+
+It sends only to the few phones that you confirmed under Meta app → WhatsApp → API setup, and it can refuse WhatsApp's user
+id with error 131030 although the phone is on that list. Pillena then sends the same message once more, to the phone
+number: for an answer, the number that wrote; for a reminder, the number saved under People. Alert contacts have no saved
+number, so an alert to a contact on WhatsApp may not arrive with the test number. With a real number none of this is used.
+
 ### What is stored
 
 WhatsApp's own id of the person (text, for this business only) and the time of their last message. Not the phone number,
@@ -69,6 +76,9 @@ settings are there but the database file did not run, WhatsApp stays off, with a
 6. **Webhook.** Meta app → WhatsApp → Configuration: callback URL `https://<your-domain>/whatsapp/webhook`, verify token =
    `WHATSAPP_VERIFY_TOKEN`. Then subscribe to the field **messages**. Do this right after step 5: Meta checks the
    address at once, and links do not work before it.
+   Saving this is not always enough: the WhatsApp account must also be subscribed to the app. If messages show two ticks
+   but nothing reaches the server, send a `POST` to `<WhatsApp Business Account ID>/subscribed_apps` in Meta's Graph API
+   Explorer (permission `whatsapp_business_management`).
 7. **First test, with your own phone.** Link yourself under Alerts, then Settings → **Send me a test message**. Link
    yourself under People, add a medicine, press **Taken** once, and let one dose go to the missed alert. Wait a day
    without writing, and check that a reminder comes as a template.

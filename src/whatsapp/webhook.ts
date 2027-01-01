@@ -29,6 +29,8 @@ export function verifySignature(rawBody: Uint8Array, header: string | undefined,
 
 interface WaMessage {
   id?: string;
+  /** The sender's phone number. WhatsApp does not always send it. */
+  from?: string;
   /** Missing only on system messages. */
   from_user_id?: string;
   /** Unix seconds, as text. */
@@ -150,35 +152,42 @@ async function handleMessage(m: WaMessage, value: WaValue, deps: Deps): Promise<
 
   const text = m.type === 'text' ? (m.text?.body ?? '') : '';
   const token = parseLinkText(text);
-  if (token) return link(token, userId, at ?? deps.now(), deps);
-  if (isStop(text)) return stop(userId, deps);
+  const from: Sender = { userId, phone: m.from };
+  if (token) return link(token, from, at ?? deps.now(), deps);
+  if (isStop(text)) return stop(from, deps);
   const tapped = m.button?.payload ?? m.interactive?.button_reply?.id;
-  if (tapped) await handleTap(tapped, userId, deps);
+  if (tapped) await handleTap(tapped, from, deps);
+}
+
+/** Who wrote. The phone number (not always there) is only for the answer; it is never stored or logged. */
+interface Sender {
+  userId: string;
+  phone?: string;
 }
 
 /** An answer to something the person just did. What they did stays done when the answer fails. */
-async function reply(userId: string, body: string, deps: Deps): Promise<void> {
-  await deps.whatsapp!.send(userId, { kind: 'text', body }).catch((e: unknown) => deps.log.warn('whatsapp answer failed', { error: errText(e) }));
+async function reply(from: Sender, body: string, deps: Deps): Promise<void> {
+  await deps.whatsapp!.send(from.userId, { kind: 'text', body }, undefined, from.phone).catch((e: unknown) => deps.log.warn('whatsapp answer failed', { error: errText(e) }));
 }
 
-async function link(token: string, userId: string, at: Date, deps: Deps): Promise<void> {
+async function link(token: string, from: Sender, at: Date, deps: Deps): Promise<void> {
   const { repo } = deps;
   let target;
   try {
-    target = await repo.consumeWhatsappLinkToken(token, userId, at, deps.now());
+    target = await repo.consumeWhatsappLinkToken(token, from.userId, at, deps.now());
   } catch (e) {
     if (!(e instanceof AlreadyLinkedError)) throw e;
-    return reply(userId, WA_ALREADY_LINKED, deps);
+    return reply(from, WA_ALREADY_LINKED, deps);
   }
-  if (!target) return reply(userId, LINK_INVALID, deps);
-  await reply(userId, target.kind === 'person' ? WA_LINKED_PERSON : WA_LINKED_ALERT, deps);
+  if (!target) return reply(from, LINK_INVALID, deps);
+  await reply(from, target.kind === 'person' ? WA_LINKED_PERSON : WA_LINKED_ALERT, deps);
   await logQuietly({ accountId: target.accountId, type: 'wa_linked', payload: { kind: target.kind, id: target.id } }, deps);
 }
 
-async function stop(userId: string, deps: Deps): Promise<void> {
-  const gone = await deps.repo.unlinkWhatsappUser(userId);
+async function stop(from: Sender, deps: Deps): Promise<void> {
+  const gone = await deps.repo.unlinkWhatsappUser(from.userId);
   if (gone.length === 0) return;
-  await reply(userId, WA_STOPPED, deps);
+  await reply(from, WA_STOPPED, deps);
   for (const t of gone) await logQuietly({ accountId: t.accountId, type: 'wa_unlinked', payload: { kind: t.kind, id: t.id } }, deps);
 }
 
@@ -188,37 +197,37 @@ async function logQuietly(e: Parameters<Deps['repo']['addEvent']>[0], deps: Deps
 }
 
 /** Taken / Later. WhatsApp cannot change a sent message, so the answer is a new short one. */
-async function handleTap(data: string, userId: string, deps: Deps): Promise<void> {
+async function handleTap(data: string, from: Sender, deps: Deps): Promise<void> {
   const { repo } = deps;
   const parsed = parseCallback(data);
   // Call consent is asked and given on Telegram only.
   if (!parsed || (parsed.kind !== 'taken' && parsed.kind !== 'later')) return;
   const reminder = await repo.getReminder(parsed.reminderId);
   // Only the person who got the reminder may press its buttons.
-  if (!reminder || reminder.channel !== 'whatsapp' || reminder.whatsappUserId !== userId) return;
+  if (!reminder || reminder.channel !== 'whatsapp' || reminder.whatsappUserId !== from.userId) return;
 
   // A deleted medicine takes its doses with it; the reminder still names them.
   const doses = await repo.getDoses(reminder.doseIds);
   const doseIds = doses.map((d) => d.id);
-  if (doseIds.length === 0) return reply(userId, MEDICINE_REMOVED, deps);
+  if (doseIds.length === 0) return reply(from, MEDICINE_REMOVED, deps);
 
   if (parsed.kind === 'later') {
     if (!doses.some((d) => d.status === 'pending')) {
-      return reply(userId, doses.every((d) => d.status === 'taken') ? WA_ALREADY_TAKEN : WA_REMINDERS_ENDED, deps);
+      return reply(from, doses.every((d) => d.status === 'taken') ? WA_ALREADY_TAKEN : WA_REMINDERS_ENDED, deps);
     }
     const wait = await confirmCallbackWait(doseIds, deps);
-    await reply(userId, laterAnswer(wait), deps);
+    await reply(from, laterAnswer(wait), deps);
     return logQuietly({ accountId: reminder.accountId, doseId: doseIds[0]!, type: 'wa_button', payload: { kind: 'later' } }, deps);
   }
 
   const { confirmed } = await confirmDoses(doseIds, 'whatsapp', deps);
-  if (confirmed.length === 0) return reply(userId, WA_ALREADY_TAKEN, deps);
+  if (confirmed.length === 0) return reply(from, WA_ALREADY_TAKEN, deps);
   const person = await repo.getPerson(reminder.personId);
   const nicknames: string[] = [];
   for (const d of confirmed) {
     const medicine = await repo.getMedicine(d.medicineId);
     if (medicine) nicknames.push(medicine.nickname);
   }
-  await reply(userId, waTakenText(nicknames, deps.now(), person?.timezone ?? deps.config.defaultTimezone), deps);
+  await reply(from, waTakenText(nicknames, deps.now(), person?.timezone ?? deps.config.defaultTimezone), deps);
   for (const d of confirmed) await logQuietly({ accountId: d.accountId, doseId: d.id, type: 'wa_button', payload: { kind: 'taken' } }, deps);
 }

@@ -422,8 +422,9 @@ export interface WhatsAppClient {
   /**
    * Resolves when WhatsApp took the message. That does not mean it was delivered: a failure can come later to the
    * webhook, with the same `ref`.
+   * `phone` is used only with Meta's test number, which may not know the user id (see client.ts).
    */
-  send(userId: string, message: WhatsAppMessage, ref?: string): Promise<void>;
+  send(userId: string, message: WhatsAppMessage, ref?: string, phone?: string): Promise<void>;
 }
 
 /** ElevenLabs Agents outbound call through the imported Twilio number. */
