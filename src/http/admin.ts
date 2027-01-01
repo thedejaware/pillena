@@ -232,10 +232,12 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
 
   // ----- linking -----
   /** The channel the family chose. Without a body it is Telegram. */
-  const linkChannel = async (c: Context): Promise<'telegram' | 'whatsapp'> => {
+  const linkChannel = async (c: Context<AdminEnv>): Promise<'telegram' | 'whatsapp'> => {
     if (!(await c.req.text())) return 'telegram';
     const { channel } = await body(c, z.object({ channel: z.enum(['telegram', 'whatsapp']).default('telegram') }));
-    if (channel === 'whatsapp' && !whatsappOn) throw new HttpError(400, 'WhatsApp is not on.');
+    // For now only the super admin account: Meta's test number reaches only a few confirmed phones, so for another family
+    // linking WhatsApp would end their Telegram reminders and bring nothing. App.tsx hides the choice in the same way.
+    if (channel === 'whatsapp' && !(whatsappOn && (await c.get('isSuperAdmin')()))) throw new HttpError(400, 'WhatsApp is not on.');
     return channel;
   };
   const makeLink = async (repo: AccountRepo, kind: 'person' | 'alert_contact', id: string, channel: 'telegram' | 'whatsapp') => {

@@ -137,6 +137,62 @@ describe('WhatsApp off: nothing about it is shown', () => {
   });
 });
 
+describe('WhatsApp on, but for now only for the super admin account', () => {
+  const me = { ...account(0), isSuperAdmin: false };
+  async function logIn(user: ReturnType<typeof userEvent.setup>) {
+    await user.click((await screen.findAllByRole('link', { name: 'Log in' }))[0]!);
+    await user.click(await screen.findByRole('button', { name: 'Sign in (dev mode)' }));
+  }
+  async function open(isSuperAdmin: boolean) {
+    me.isSuperAdmin = isSuperAdmin;
+    const byPath: Record<string, unknown> = {
+      ...answers,
+      '/people': [people[2]],
+      '/alert-contacts': [contacts[1]],
+      '/public-config': { devMode: true, supabaseUrl: '', supabaseAnonKey: '', botUsername: 'b', whatsapp: true },
+      '/me': me,
+    };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(byPath[url.replace('/api', '')] ?? []))));
+    render(<App />);
+    const user = userEvent.setup();
+    await logIn(user);
+    return user;
+  }
+
+  it('the super admin has the choice under People and under Alerts', async () => {
+    const user = await open(true);
+    for (const [page, name] of [['People', 'Nora'], ['Alerts', 'Tala']] as const) {
+      await user.click(await screen.findByRole('link', { name: page }));
+      await card(name);
+      expect(await screen.findByRole('button', { name: 'Link WhatsApp' })).toBeInTheDocument();
+    }
+  });
+
+  it('another family reads nothing about WhatsApp on any page', async () => {
+    const user = await open(false);
+    for (const [page, text] of [['People', 'Nora'], ['Alerts', 'Tala'], ['Settings', 'Free (Telegram only)']] as const) {
+      await user.click(await screen.findByRole('link', { name: page }));
+      await screen.findByText(text);
+      await new Promise((r) => setTimeout(r, 5));
+      expect(document.body.textContent).not.toMatch(/whatsapp/i);
+    }
+  });
+
+  it('after the super admin signs out, the next family in this tab does not see it', async () => {
+    const user = await open(true);
+    await user.click(await screen.findByRole('link', { name: 'People' }));
+    await screen.findByRole('button', { name: 'Link WhatsApp' });
+    await user.click(screen.getByRole('link', { name: 'Settings' }));
+    await user.click(await screen.findByRole('button', { name: 'Sign out' }));
+    me.isSuperAdmin = false;
+    await logIn(user);
+    await user.click(await screen.findByRole('link', { name: 'People' }));
+    await card('Nora');
+    await new Promise((r) => setTimeout(r, 5));
+    expect(document.body.textContent).not.toMatch(/whatsapp/i);
+  });
+});
+
 describe('texts that name the channel', () => {
   it('schedules: WhatsApp messages and no word about a call for a person on WhatsApp; Telegram and the call as before for the other', async () => {
     const first = render(<PersonDetail api={fakeApi({ minutes: 30 })} personId="p1" />);

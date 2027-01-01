@@ -3,6 +3,10 @@
 WhatsApp works next to Telegram. Each person and each alert contact uses **one** of the two.
 Without the settings below, WhatsApp is off: no button, no text on the web page, no message.
 
+**For now only the super admin account (`ADMIN_EMAIL`) can link WhatsApp.** Other families see only Telegram, because
+Meta's test number reaches only a few confirmed phones. To open it for everyone when your own number and the templates are
+ready: remove the admin check in `linkChannel` (`src/http/admin.ts`) and in `web/src/App.tsx`.
+
 ## What it does
 
 - **Link:** People or Alerts → **Link WhatsApp** → the person opens the link and presses **Send**. The link holds a
@@ -72,7 +76,8 @@ settings are there but the database file did not run, WhatsApp stays off, with a
    about health information first.
 4. **Templates.** Create all templates below and wait until each one is **Approved**. Check that the category is still
    **Utility**: Meta can change it to Marketing.
-5. **Settings.** Set the five names on the server and restart it. Link buttons for WhatsApp now show for everyone.
+5. **Settings.** Set the five names on the server and restart it. Link buttons for WhatsApp now show for the super
+   admin account.
 6. **Webhook.** Meta app → WhatsApp → Configuration: callback URL `https://<your-domain>/whatsapp/webhook`, verify token =
    `WHATSAPP_VERIFY_TOKEN`. Then subscribe to the field **messages**. Do this right after step 5: Meta checks the
    address at once, and links do not work before it.

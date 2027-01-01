@@ -22,7 +22,8 @@ let app: ReturnType<typeof adminRoutes>;
 
 async function setup(on = true) {
   repo = new MemoryRepo();
-  const [sa, sb] = [await seedAccount(repo), await seedAccount(repo)];
+  // a = the super admin's account, b = any other family.
+  const [sa, sb] = [await seedAccount(repo, { email: testConfig().adminEmail }), await seedAccount(repo)];
   [a, b] = [sa.repo, sb.repo];
   telegram = new FakeTelegram();
   whatsapp = new FakeWhatsApp();
@@ -90,6 +91,16 @@ describe('making a link', () => {
     const q = await a.createPerson({ name: 'Mum', phone: '+971501234567' });
     expect((await call('POST', `/people/${q.id}/link`, { channel: 'whatsapp' })).status).toBe(400);
     expect(repo.linkTokens.size).toBe(0);
+  });
+
+  it('for now only the super admin account can link WhatsApp: another family gets no code, and its Telegram link works as before', async () => {
+    const p = await b.createPerson({ name: 'Gran', phone: '+971501234567' });
+    const c = await b.createAlertContact({ name: 'Me' });
+    for (const path of [`/people/${p.id}/link`, `/alert-contacts/${c.id}/link`]) {
+      expect((await call('POST', path, { channel: 'whatsapp' }, 'b')).status).toBe(400);
+      expect(repo.linkTokens.size).toBe(0);
+    }
+    for (const body of [undefined, { channel: 'telegram' }]) expect((await json(call('POST', `/people/${p.id}/link`, body, 'b'))).url).toContain('https://t.me/');
   });
 
   it("another family's person or contact is not found, and no code is made", async () => {

@@ -173,10 +173,26 @@ export function App() {
       .catch((e) => setLoadError(messageOf(e)));
   }, [api, setToken]);
 
+  // For now only the super admin account can link WhatsApp; the server refuses the others (linkChannel in admin.ts).
+  const [whatsappForMe, setWhatsappForMe] = useState(false);
+  const whatsappOn = config?.whatsapp === true;
+  useEffect(() => {
+    setWhatsappForMe(false);
+    if (!token || !whatsappOn) return;
+    let current = true;
+    api.me().then(
+      (m) => current && setWhatsappForMe(m?.isSuperAdmin === true),
+      () => {}, // without an answer the pages show only Telegram
+    );
+    return () => {
+      current = false;
+    };
+  }, [api, token, whatsappOn]);
+
   if (loadError) return <p role="alert" className="error pad">{loadError}</p>;
   if (!config) return <p className="pad muted">Loading…</p>;
-  const whatsapp = config.whatsapp === true;
-  if (hash === '#/privacy') return <Privacy whatsapp={whatsapp} />;
+  // The privacy page names WhatsApp for everyone: data goes there as soon as it is on.
+  if (hash === '#/privacy') return <Privacy whatsapp={whatsappOn} />;
   const client = supabase.current;
   if (client && hash === '#/reset') {
     return <ResetPassword supabase={client} onDone={() => (window.location.hash = token ? '#/overview' : '#/login')} />;
@@ -202,9 +218,9 @@ export function App() {
   const personMatch = /^#\/people\/(.+)$/.exec(hash);
   let screen;
   if (personMatch) screen = <PersonDetail api={api} personId={personMatch[1]!} />;
-  else if (hash === '#/people') screen = <People api={api} whatsapp={whatsapp} />;
-  else if (hash === '#/alerts') screen = <Alerts api={api} whatsapp={whatsapp} />;
-  else if (hash === '#/settings') screen = <Settings api={api} onSignOut={signOut} whatsapp={whatsapp} />;
+  else if (hash === '#/people') screen = <People api={api} whatsapp={whatsappForMe} />;
+  else if (hash === '#/alerts') screen = <Alerts api={api} whatsapp={whatsappForMe} />;
+  else if (hash === '#/settings') screen = <Settings api={api} onSignOut={signOut} whatsapp={whatsappForMe} />;
   else screen = <Today api={api} />;
   // Unknown addresses (and the old #/today) open Overview, so mark it as current for them too.
   const known = ['#/people', '#/alerts', '#/settings'];
