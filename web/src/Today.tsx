@@ -189,7 +189,7 @@ export function Today({ api, initialDate }: { api: Api; initialDate?: string }) 
                     {d.status === 'missed' && d.missedReason && <p>{`Missed: ${missedText(d.missedReason, d.called)}.`}</p>}
                     {d.confirmedVia && (
                       <p>
-                        confirmed by {d.confirmedVia === 'telegram' ? 'Telegram' : 'phone call'}
+                        confirmed by {d.confirmedVia === 'telegram' ? 'Telegram' : d.confirmedVia === 'whatsapp' ? 'WhatsApp' : 'phone call'}
                         {d.confirmedLocal ? ` at ${d.confirmedLocal}` : ''}
                         {d.late ? ' (late)' : ''}
                       </p>

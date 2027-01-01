@@ -175,7 +175,8 @@ export function App() {
 
   if (loadError) return <p role="alert" className="error pad">{loadError}</p>;
   if (!config) return <p className="pad muted">Loading…</p>;
-  if (hash === '#/privacy') return <Privacy />;
+  const whatsapp = config.whatsapp === true;
+  if (hash === '#/privacy') return <Privacy whatsapp={whatsapp} />;
   const client = supabase.current;
   if (client && hash === '#/reset') {
     return <ResetPassword supabase={client} onDone={() => (window.location.hash = token ? '#/overview' : '#/login')} />;
@@ -201,9 +202,9 @@ export function App() {
   const personMatch = /^#\/people\/(.+)$/.exec(hash);
   let screen;
   if (personMatch) screen = <PersonDetail api={api} personId={personMatch[1]!} />;
-  else if (hash === '#/people') screen = <People api={api} />;
-  else if (hash === '#/alerts') screen = <Alerts api={api} />;
-  else if (hash === '#/settings') screen = <Settings api={api} onSignOut={signOut} />;
+  else if (hash === '#/people') screen = <People api={api} whatsapp={whatsapp} />;
+  else if (hash === '#/alerts') screen = <Alerts api={api} whatsapp={whatsapp} />;
+  else if (hash === '#/settings') screen = <Settings api={api} onSignOut={signOut} whatsapp={whatsapp} />;
   else screen = <Today api={api} />;
   // Unknown addresses (and the old #/today) open Overview, so mark it as current for them too.
   const known = ['#/people', '#/alerts', '#/settings'];

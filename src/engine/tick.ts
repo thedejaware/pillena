@@ -1,12 +1,12 @@
 /**
  * The every-minute job. Looks at all pending doses that are due, decides the next ladder step
- * for each, groups them per person, and sends the Telegram voice notes, starts the call,
+ * for each, groups them per person, and sends the messages (Telegram or WhatsApp), starts the call,
  * or marks the dose missed and alerts the contacts.
- * A failed Telegram message is tried again every minute, up to TELEGRAM_MINUTE_TRIES times; then
+ * A failed message is tried again every minute, up to TELEGRAM_MINUTE_TRIES times; then
  * the step counts as sent, so the call and the alert still come. Other errors never block the ladder.
  */
 import { DateTime } from 'luxon';
-import { groupDueWork, type DueWork } from '../domain/group.js';
+import { groupDueWork, type DueWork, type WorkKind } from '../domain/group.js';
 import { markStepSent, nextAction, type Action, type DoseState } from '../domain/ladder.js';
 import {
   BUTTON_LATER,
@@ -14,11 +14,14 @@ import {
   callVariables,
   laterCallback,
   missedAlertText,
-  type CallOutcome,
   reminderText,
   takenCallback,
 } from '../domain/messages.js';
+import { channelOf, neverCalled, type Channel } from '../channel.js';
 import type { Deps, Dose, Medicine, Person, ScheduleRow } from '../types.js';
+import { missedNote, reminderNote } from '../whatsapp/messages.js';
+import { sendWhatsApp } from '../whatsapp/send.js';
+import { callOutcome, linkedContacts, resendAlerts, sendAlert, type Alert } from './alerts.js';
 import { sendBlockEndNotices, sendBlockNotices } from './blockNotice.js';
 import { generateDoses } from './generate.js';
 
@@ -62,14 +65,32 @@ class Cache {
   }
 }
 
-export async function runTick(deps: Deps): Promise<TickResult> {
+/**
+ * With WhatsApp on, the minute job runs as two parts that never wait for each other: when WhatsApp does not answer, one
+ * message takes a minute, and the Telegram messages and calls of the other families must not be late because of it.
+ */
+type Lane = Channel['kind'];
+
+/** Which part does this step: everything that sends on WhatsApp is in the WhatsApp part. */
+async function laneOf(kind: WorkKind, person: Person, deps: Deps): Promise<Lane> {
+  if (kind === 'call') return 'telegram';
+  if (kind === 'send_telegram') return channelOf(person, deps)?.kind ?? 'telegram';
+  return (await linkedContacts(person.accountId, deps)).some((c) => c.channel.kind === 'whatsapp') ? 'whatsapp' : 'telegram';
+}
+
+/** Doses that one of the two parts is working on now. */
+const inWork = new Set<string>();
+
+/** Without `lane`: both parts, one after the other. */
+export async function runTick(deps: Deps, lane?: Lane): Promise<TickResult> {
   const { repo, log } = deps;
   const now = deps.now();
   const result: TickResult = { sent: 0, calls: 0, missed: 0 };
 
   // Runs first, because the dose part returns early when nothing is due. Never throws.
-  await sendBlockNotices(deps).catch((e: unknown) => log.error('Block notices failed', { error: errText(e) }));
-  await sendBlockEndNotices(deps).catch((e: unknown) => log.error('Block end notes failed', { error: errText(e) }));
+  await sendBlockNotices(deps, lane).catch((e: unknown) => log.error('Block notices failed', { error: errText(e) }));
+  await sendBlockEndNotices(deps, lane).catch((e: unknown) => log.error('Block end notes failed', { error: errText(e) }));
+  if (deps.whatsapp && lane !== 'telegram') await resendAlerts(deps).catch((e: unknown) => log.error('Alert retries failed', { error: errText(e) }));
 
   const doses = await repo.listPendingDosesDue(now);
   if (doses.length === 0) return result;
@@ -99,20 +120,30 @@ export async function runTick(deps: Deps): Promise<TickResult> {
     const action = nextAction(toState(dose), schedule.ladder, now, {
       callsOn: account.callMinutesPerMonth > 0,
       callMinutesLeft,
-      callConsent: person.callConsent === 'yes',
+      callConsent: person.callConsent === 'yes' && !neverCalled(person),
     });
     ctxs.set(dose.id, { dose, schedule, medicine, person, action, callsOn: account.callMinutesPerMonth > 0 });
     work.push({ doseId: dose.id, personId: person.id, action });
   }
 
   for (const group of groupDueWork(work)) {
+    let mine: string[] = [];
     try {
-      // A tick can take minutes. Leave out doses whose medicine was deleted since it started.
-      const left = new Set((await repo.getDoses(group.doseIds)).map((d) => d.id));
-      const members = group.doseIds.filter((id) => left.has(id)).map((id) => ctxs.get(id)!);
+      // A tick can take minutes, so look again. The person can have moved to another channel or sent STOP.
+      const person = await repo.getPerson(group.personId);
+      if (!person?.active) continue;
+      if (lane && (await laneOf(group.kind, person, deps)) !== lane) continue;
+      if (group.kind === 'call' && (person.callConsent !== 'yes' || neverCalled(person))) continue; // the next tick decides again
+      // When a person just changed channel, both parts can think that a dose is theirs. Only one may act on it.
+      mine = group.doseIds.filter((id) => !inWork.has(id));
+      for (const id of mine) inWork.add(id);
+      // Leave out doses that were taken, whose medicine was deleted, or whose step was done by the other part, since the tick started.
+      const fresh = await repo.getDoses(mine);
+      const left = new Set(fresh.filter((d) => d.status === 'pending' && d.stepIndex === ctxs.get(d.id)!.dose.stepIndex).map((d) => d.id));
+      const members = mine.filter((id) => left.has(id)).map((id) => ({ ...ctxs.get(id)!, person }));
       if (members.length === 0) continue;
       if (group.kind === 'send_telegram') {
-        await sendTelegram(members, deps);
+        await sendReminder(members, deps);
         result.sent += members.length;
       } else if (group.kind === 'call') {
         await startCall(members, deps);
@@ -123,6 +154,8 @@ export async function runTick(deps: Deps): Promise<TickResult> {
       }
     } catch (e) {
       log.error('Group failed', { personId: group.personId, kind: group.kind, error: errText(e) });
+    } finally {
+      for (const id of mine) inWork.delete(id);
     }
   }
   return result;
@@ -143,13 +176,14 @@ async function advanceLadder(members: DoseCtx[], deps: Deps): Promise<void> {
   }
 }
 
-async function sendTelegram(members: DoseCtx[], deps: Deps): Promise<void> {
+/** The reminder message, on Telegram or on WhatsApp: the same steps, the same rules when it fails. */
+async function sendReminder(members: DoseCtx[], deps: Deps): Promise<void> {
   const { repo, telegram, log } = deps;
   const person = members[0]!.person;
   const doseIds = members.map((m) => m.dose.id);
-  const chatId = person.telegramChatId;
+  const channel = channelOf(person, deps);
 
-  if (chatId === null) {
+  if (!channel) {
     log.warn('Person is not linked to Telegram; skipping to the next step', { personId: person.id });
     for (const { dose } of members) await repo.addEvent({ accountId: dose.accountId, doseId: dose.id, type: 'tg_skipped_unlinked' });
     await advanceLadder(members, deps);
@@ -169,22 +203,32 @@ async function sendTelegram(members: DoseCtx[], deps: Deps): Promise<void> {
       accountId: person.accountId,
       personId: person.id,
       doseIds,
-      channel: 'telegram',
-      telegramChatId: chatId,
+      channel: channel.kind,
+      ...(channel.kind === 'telegram' ? { telegramChatId: channel.chatId } : { whatsappUserId: channel.userId }),
     });
-    const sent = await telegram.sendMessage(chatId, reminderText(person.name, nicknames, attempt, telegramCount, callEnabled), {
-      buttons: [
-        [
-          { text: BUTTON_TAKEN, callbackData: takenCallback(reminder.id) },
-          { text: BUTTON_LATER, callbackData: laterCallback(reminder.id) },
+    if (channel.kind === 'telegram') {
+      const sent = await telegram.sendMessage(channel.chatId, reminderText(person.name, nicknames, attempt, telegramCount, callEnabled), {
+        buttons: [
+          [
+            { text: BUTTON_TAKEN, callbackData: takenCallback(reminder.id) },
+            { text: BUTTON_LATER, callbackData: laterCallback(reminder.id) },
+          ],
         ],
-      ],
-      html: true,
-    });
-    delivered = true;
-    await repo.updateReminder(reminder.id, { telegramMessageId: sent.messageId });
+        html: true,
+      });
+      delivered = true;
+      await repo.updateReminder(reminder.id, { telegramMessageId: sent.messageId });
+    } else {
+      await sendWhatsApp(channel, reminderNote(person.name, nicknames, attempt, reminder.id), deps, `rm:${reminder.id}:${attempt}`);
+      delivered = true;
+    }
     for (const { dose } of members) {
-      await repo.addEvent({ accountId: dose.accountId, doseId: dose.id, type: 'tg_sent', payload: { reminderId: reminder.id, attempt } });
+      await repo.addEvent({
+        accountId: dose.accountId,
+        doseId: dose.id,
+        type: channel.kind === 'telegram' ? 'tg_sent' : 'wa_sent',
+        payload: { reminderId: reminder.id, attempt },
+      });
     }
     log.info('Reminder sent', { doseIds, medicines: nicknames, attempt });
   } catch (e) {
@@ -196,11 +240,11 @@ async function sendTelegram(members: DoseCtx[], deps: Deps): Promise<void> {
       return;
     }
     for (const { dose } of members) {
-      await repo.addEvent({ accountId: dose.accountId, doseId: dose.id, type: 'error', payload: { step: 'telegram', attempt: dose.stepIndex + 1, message } });
+      await repo.addEvent({ accountId: dose.accountId, doseId: dose.id, type: 'error', payload: { step: channel.kind, attempt: dose.stepIndex + 1, message } });
     }
     // Leave the others as they are: the next tick (one minute later) tries them again.
-    const moveOn = failsForGood(e) ? members : await outOfMinuteTries(members, deps);
-    log.error('Telegram send failed', {
+    const moveOn = failsForGood(e) ? members : await outOfMinuteTries(members, channel.kind, deps);
+    log.error(channel.kind === 'telegram' ? 'Telegram send failed' : 'WhatsApp send failed', {
       personId: person.id,
       error: message,
       next: moveOn.length === members.length ? 'next step' : 'try again next minute',
@@ -216,14 +260,14 @@ async function sendTelegram(members: DoseCtx[], deps: Deps): Promise<void> {
  * first failure is TELEGRAM_MINUTE_TRIES minutes old. The time rule matters when Telegram is down:
  * a tick then takes longer than a minute, and the call must not come later because of that.
  */
-async function outOfMinuteTries(members: DoseCtx[], deps: Deps): Promise<DoseCtx[]> {
+async function outOfMinuteTries(members: DoseCtx[], step: 'telegram' | 'whatsapp', deps: Deps): Promise<DoseCtx[]> {
   const now = deps.now().getTime();
   const out: DoseCtx[] = [];
   for (const m of members) {
     const attempt = m.dose.stepIndex + 1;
     const fails = (await deps.repo.listEvents(m.dose.id)).filter((ev) => {
       const p = ev.payload as { step?: unknown; attempt?: unknown } | null;
-      return ev.type === 'error' && p?.step === 'telegram' && p.attempt === attempt;
+      return ev.type === 'error' && p?.step === step && p.attempt === attempt;
     });
     const firstAt = Math.min(...fails.map((ev) => ev.createdAt.getTime()));
     if (fails.length >= TELEGRAM_MINUTE_TRIES || now - firstAt >= TELEGRAM_MINUTE_TRIES * 60_000) out.push(m);
@@ -254,19 +298,8 @@ async function startCall(members: DoseCtx[], deps: Deps): Promise<void> {
   await advanceLadder(members, deps);
 }
 
-/** Reads the dose's events: was there a call, and what did the person say? */
-async function callOutcome(doseId: string, deps: Deps): Promise<CallOutcome> {
-  const events = await deps.repo.listEvents(doseId);
-  if (!events.some((e) => e.type === 'call_started')) return 'not_called';
-  const last = [...events].reverse().find((e) => e.type === 'call_webhook');
-  const result = (last?.payload as { result?: string } | null)?.result;
-  if (result === 'no') return 'no';
-  if (result === 'unclear') return 'unclear';
-  return 'not_answered';
-}
-
 async function markMissed(members: DoseCtx[], deps: Deps): Promise<void> {
-  const { repo, telegram, log } = deps;
+  const { repo, log } = deps;
   const person = members[0]!.person;
   const first = members[0]!;
   const reason = first.action.type === 'mark_missed' ? first.action.reason : 'no_answer';
@@ -284,17 +317,25 @@ async function markMissed(members: DoseCtx[], deps: Deps): Promise<void> {
   const nicknames = distinctMedicines(members).map((m) => m.nickname);
   const missedLine = (alertsSent: number) =>
     log.info('Dose missed', { doseIds: members.map((m) => m.dose.id), medicines: nicknames, reason, alertsSent });
-  const text = missedAlertText(person.name, nicknames, earliest, person.timezone, reason, call);
-  const contacts = (await repo.listAlertContacts(person.accountId)).filter((c) => c.telegramChatId !== null);
+  const alert: Alert = {
+    kind: 'missed',
+    accountId: person.accountId,
+    personId: person.id,
+    doseIds: members.map((m) => m.dose.id),
+    text: missedAlertText(person.name, nicknames, earliest, person.timezone, reason, call),
+    note: missedNote(person.name, nicknames, earliest, person.timezone, reason, call),
+  };
+  // Telegram first: it must not wait when WhatsApp does not answer.
+  const contacts = (await linkedContacts(person.accountId, deps)).sort((a, b) => Number(a.channel.kind === 'whatsapp') - Number(b.channel.kind === 'whatsapp'));
   if (contacts.length === 0) {
     log.warn('Dose missed but no alert contact is linked to Telegram', { personId: person.id });
     missedLine(0);
     return;
   }
   const notified: string[] = [];
-  for (const c of contacts) {
+  for (const { contact: c, channel } of contacts) {
     try {
-      await telegram.sendMessage(c.telegramChatId!, text);
+      await sendAlert(c, channel, alert, deps);
       notified.push(c.id);
     } catch (e) {
       log.error('Alert failed', { contactId: c.id, error: errText(e) });
@@ -312,24 +353,28 @@ export interface SchedulerOptions {
   generateMs?: number;
 }
 
-/** Starts the two timers. A tick never overlaps the previous one. */
+/** Starts the timers. A tick never overlaps the previous one of the same part. */
 export function startScheduler(deps: Deps, opts: SchedulerOptions = {}): { stop(): void } {
   const tickMs = opts.tickMs ?? 60_000;
   const generateMs = opts.generateMs ?? 60 * 60_000;
-  let ticking = false;
+  const ticking = new Set<Lane | undefined>();
   let generating = false;
   let stopped = false;
 
-  const tick = async () => {
-    if (ticking || stopped) return;
-    ticking = true;
+  const tickPart = async (lane?: Lane) => {
+    if (ticking.has(lane) || stopped) return;
+    ticking.add(lane);
     try {
-      await runTick(deps);
+      await runTick(deps, lane);
     } catch (e) {
       deps.log.error('Tick failed', { error: errText(e) });
     } finally {
-      ticking = false;
+      ticking.delete(lane);
     }
+  };
+  const tick = async () => {
+    if (deps.whatsapp) await Promise.all([tickPart('telegram'), tickPart('whatsapp')]);
+    else await tickPart();
   };
   const generate = async () => {
     if (generating || stopped) return;
@@ -337,6 +382,8 @@ export function startScheduler(deps: Deps, opts: SchedulerOptions = {}): { stop(
     try {
       const n = await generateDoses(deps);
       if (n > 0) deps.log.info('Doses generated', { count: n });
+      // WhatsApp repeats an event for at most 7 days.
+      if (deps.whatsapp) await deps.repo.forgetOldWhatsappRows(new Date(deps.now().getTime() - 8 * 24 * 3600_000));
     } catch (e) {
       deps.log.error('Generate failed', { error: errText(e) });
     } finally {

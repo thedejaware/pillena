@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { messageOf, type Api } from './api';
 import { ConfirmDelete } from './ConfirmDelete';
-import { LinkTelegram } from './LinkTelegram';
+import { CHANNEL_NAME, LinkPhone, LinkState, linkedChannel } from './LinkPhone';
 import type { Person } from './types';
 
 interface Form {
@@ -25,10 +25,11 @@ function consentText(p: Person): string {
 }
 
 function RemovePerson({ person, onRemove, onCancel }: { person: Person; onRemove(): Promise<void>; onCancel(): void }) {
+  const channel = linkedChannel(person);
   return (
     <ConfirmDelete button={`Remove ${person.name}`} onConfirm={onRemove} onCancel={onCancel}>
       <p>
-        This deletes {person.name} with all medicines, schedules{person.telegramChatId !== null ? ', dose history and the Telegram link' : ' and dose history'}. It cannot be undone.
+        This deletes {person.name} with all medicines, schedules{channel ? `, dose history and the ${CHANNEL_NAME[channel]} link` : ' and dose history'}. It cannot be undone.
       </p>
       {person.active && <p className="hint">To stop the reminders only for a while, use Pause.</p>}
     </ConfirmDelete>
@@ -75,7 +76,7 @@ function PersonForm({ initial, onSave, onCancel }: { initial: Form; onSave(f: Fo
   );
 }
 
-export function People({ api }: { api: Api }) {
+export function People({ api, whatsapp }: { api: Api; whatsapp?: boolean }) {
   const [people, setPeople] = useState<Person[] | null>(() => api.peek<Person[]>('/people') ?? null);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<string | 'new' | null>(null);
@@ -134,14 +135,15 @@ export function People({ api }: { api: Api }) {
           <div className="card stack" key={p.id}>
             <div className="row">
               <strong className="grow">{p.name}</strong>
-              <span className="muted">{p.telegramChatId !== null ? 'Telegram linked' : 'Not linked'}</span>
+              <LinkState row={p} />
             </div>
             <div className="muted">
               {p.phone}
               {p.active ? '' : ' · paused'}
             </div>
-            <div className="muted">{consentText(p)}</div>
-            {p.telegramChatId === null && <div className="muted">Not on Telegram: Pillena can't ask, so it never calls.</div>}
+            {/* On WhatsApp there is nothing to ask: the note at the link buttons says that Pillena never calls there. */}
+            {linkedChannel(p) !== 'whatsapp' && <div className="muted">{consentText(p)}</div>}
+            {linkedChannel(p) === null && <div className="muted">Not on Telegram: Pillena can't ask, so it never calls.</div>}
             {p.telegramChatId !== null && p.callConsent !== 'yes' && (
               <div className="row wrap">
                 <button type="button" className="secondary" onClick={() => void askAgain(p.id)}>
@@ -183,7 +185,7 @@ export function People({ api }: { api: Api }) {
               )}
             </div>
             {removing === p.id && <RemovePerson person={p} onRemove={() => remove(p.id)} onCancel={() => setRemoving(null)} />}
-            <LinkTelegram api={api} path={`/people/${p.id}/link`} linked={p.telegramChatId !== null} />
+            <LinkPhone api={api} path={`/people/${p.id}/link`} linked={linkedChannel(p)} whatsapp={whatsapp} note="Pillena never calls people on WhatsApp." />
           </div>
         ),
       )}

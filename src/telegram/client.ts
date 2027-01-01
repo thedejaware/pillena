@@ -32,7 +32,7 @@ export class TelegramError extends Error {
 }
 
 /** A short, safe reason for a network failure: "timed out" or a code like ECONNRESET. Never the URL. */
-function networkReason(e: unknown): string {
+export function networkReason(e: unknown): string {
   if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')) return 'timed out';
   const code = (e as { cause?: { code?: unknown } } | null)?.cause?.code;
   return typeof code === 'string' && /^[A-Z0-9_]{2,40}$/.test(code) ? code : 'unknown';

@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { DAILY } from '../domain/days.js';
 import { SEED_PLANS } from '../plans.js';
+import { AlreadyLinkedError } from '../types.js';
 import type {
   Account,
   AccountRepo,
@@ -30,6 +31,9 @@ import type {
   ScheduleContext,
   SchedulePatch,
   ScheduleRow,
+  NewWhatsappAlert,
+  WhatsappAlert,
+  WhatsappLink,
 } from '../types.js';
 
 interface LinkToken {
@@ -64,6 +68,9 @@ export class MemoryRepo implements Repo {
   reminders = new Map<number, Reminder>();
   events: EventRow[] = [];
   linkTokens = new Map<string, LinkToken>();
+  whatsappEvents = new Map<string, Date>();
+  whatsappAlerts = new Map<number, WhatsappAlert>();
+  private nextWhatsappAlertId = 1;
   private nextReminderId = 1;
   private nextEventId = 1;
 
@@ -124,7 +131,7 @@ export class MemoryRepo implements Repo {
     for (const [id, row] of this.people) if (gone(row)) targets.add(id);
     for (const [id, row] of this.alertContacts) if (gone(row)) targets.add(id);
     for (const [token, t] of this.linkTokens) if (targets.has(t.id)) this.linkTokens.delete(token);
-    for (const map of [this.reminders, this.doses, this.schedules, this.medicines, this.people, this.alertContacts, this.carers] as Map<
+    for (const map of [this.whatsappAlerts, this.reminders, this.doses, this.schedules, this.medicines, this.people, this.alertContacts, this.carers] as Map<
       string | number,
       { accountId: string }
     >[]) {
@@ -173,6 +180,7 @@ export class MemoryRepo implements Repo {
         throw new Error('chat already linked in this account');
       }
       p.telegramChatId = chatId;
+      this.clearWhatsapp(p);
       return { kind: 'person', id: p.id, name: p.name, accountId: p.accountId };
     }
     const a = this.alertContacts.get(t.id);
@@ -181,7 +189,83 @@ export class MemoryRepo implements Repo {
       throw new Error('chat already linked in this account');
     }
     a.telegramChatId = chatId;
+    this.clearWhatsapp(a);
     return { kind: 'alert_contact', id: a.id, name: a.name, accountId: a.accountId };
+  }
+
+  // ----- WhatsApp -----
+  private clearWhatsapp(row: WhatsappLink) {
+    delete row.whatsappUserId;
+    delete row.whatsappLastMessageAt;
+  }
+  /** Every person and alert contact linked to this WhatsApp user, in all accounts. */
+  private whatsappLinks(userId: string) {
+    return [
+      ...[...this.people.values()].map((row) => ({ kind: 'person' as const, row })),
+      ...[...this.alertContacts.values()].map((row) => ({ kind: 'alert_contact' as const, row })),
+    ].filter(({ row }) => row.whatsappUserId === userId);
+  }
+  async consumeWhatsappLinkToken(token: string, userId: string, messageAt: Date, now: Date): Promise<LinkTarget | null> {
+    const t = this.linkTokens.get(token);
+    if (!t) return null;
+    this.linkTokens.delete(token);
+    if (t.expiresAt <= now) return null;
+    const person = t.kind === 'person' ? this.people.get(t.id) : undefined;
+    const row = person ?? (t.kind === 'alert_contact' ? this.alertContacts.get(t.id) : undefined);
+    if (!row) return null;
+    if (this.whatsappLinks(userId).some((l) => l.kind === t.kind && l.row.id !== row.id && l.row.accountId === row.accountId)) throw new AlreadyLinkedError();
+    row.whatsappUserId = userId;
+    row.whatsappLastMessageAt = messageAt;
+    row.telegramChatId = null;
+    if (person) Object.assign(person, { callConsent: 'none', callConsentAt: null, callConsentAskedAt: null });
+    return { kind: t.kind, id: row.id, name: row.name, accountId: row.accountId };
+  }
+  async touchWhatsappUser(userId: string, at: Date) {
+    for (const { row } of this.whatsappLinks(userId)) {
+      if (!row.whatsappLastMessageAt || row.whatsappLastMessageAt < at) row.whatsappLastMessageAt = at;
+    }
+  }
+  async closeWhatsappWindow(userId: string) {
+    for (const { row } of this.whatsappLinks(userId)) row.whatsappLastMessageAt = null;
+  }
+  async unlinkWhatsappUser(userId: string) {
+    const gone = this.whatsappLinks(userId);
+    for (const { row } of gone) this.clearWhatsapp(row);
+    return gone.map(({ kind, row }): LinkTarget => ({ kind, id: row.id, name: row.name, accountId: row.accountId }));
+  }
+  async changeWhatsappUser(oldId: string, newId: string) {
+    const taken = new Set(this.whatsappLinks(newId).map((l) => `${l.kind}|${l.row.accountId}`));
+    const links = this.whatsappLinks(oldId);
+    for (const r of this.reminders.values()) if (r.whatsappUserId === oldId) r.whatsappUserId = newId;
+    const free = links.filter((l) => !taken.has(`${l.kind}|${l.row.accountId}`));
+    for (const { row } of free) row.whatsappUserId = newId;
+    if (free.length < links.length) throw new AlreadyLinkedError();
+  }
+  async hasWhatsappEvent(key: string) {
+    return this.whatsappEvents.has(key);
+  }
+  async saveWhatsappEvent(key: string) {
+    if (!this.whatsappEvents.has(key)) this.whatsappEvents.set(key, this.now());
+  }
+  async createWhatsappAlert(input: NewWhatsappAlert) {
+    const row: WhatsappAlert = { id: this.nextWhatsappAlertId++, ...clone(input), tries: 1, retryAt: null, createdAt: this.now() };
+    this.whatsappAlerts.set(row.id, row);
+    return clone(row);
+  }
+  async getWhatsappAlert(id: number) {
+    const row = this.whatsappAlerts.get(id);
+    return row ? clone(row) : null;
+  }
+  async updateWhatsappAlert(id: number, patch: Partial<Pick<WhatsappAlert, 'tries' | 'retryAt'>>) {
+    const row = this.whatsappAlerts.get(id);
+    if (row) Object.assign(row, patch);
+  }
+  async listWhatsappAlertsDue(now: Date) {
+    return [...this.whatsappAlerts.values()].filter((a) => a.retryAt !== null && a.retryAt <= now).map(clone);
+  }
+  async forgetOldWhatsappRows(before: Date) {
+    for (const [key, at] of this.whatsappEvents) if (at < before) this.whatsappEvents.delete(key);
+    for (const [id, row] of this.whatsappAlerts) if (row.createdAt < before) this.whatsappAlerts.delete(id);
   }
 
   // ----- medicines -----
@@ -285,6 +369,7 @@ export class MemoryRepo implements Repo {
       channel: input.channel,
       telegramChatId: input.telegramChatId ?? null,
       telegramMessageId: input.telegramMessageId ?? null,
+      ...(input.whatsappUserId ? { whatsappUserId: input.whatsappUserId } : {}),
       conversationId: input.conversationId ?? null,
       callSeconds: null,
       createdAt: this.now(),
@@ -395,6 +480,7 @@ class MemoryAccountRepo implements AccountRepo {
       doses.delete(key);
     }
     for (const [key, x] of reminders) if (x.personId === id) reminders.delete(key);
+    for (const [key, x] of this.r.whatsappAlerts) if (x.personId === id) this.r.whatsappAlerts.delete(key);
     for (const [key, t] of linkTokens) if (t.kind === 'person' && t.id === id) linkTokens.delete(key);
     this.r.people.delete(id);
     return true;
@@ -418,6 +504,7 @@ class MemoryAccountRepo implements AccountRepo {
   }
   async deleteAlertContact(id: string) {
     if (!this.mine(this.r.alertContacts.get(id))) return false;
+    for (const [key, x] of this.r.whatsappAlerts) if (x.contactId === id) this.r.whatsappAlerts.delete(key);
     this.r.alertContacts.delete(id);
     return true;
   }

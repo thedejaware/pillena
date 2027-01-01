@@ -18,6 +18,8 @@ import type {
   TextToSpeech,
   VoiceCaller,
   VoiceSource,
+  WhatsAppClient,
+  WhatsAppMessage,
 } from './types.js';
 
 let accountCounter = 0;
@@ -86,6 +88,21 @@ export class FakeTelegram implements TelegramClient {
   }
   async answerCallbackQuery(callbackQueryId: string, text?: string) {
     this.sent.push({ kind: 'answer', callbackQueryId, text });
+  }
+}
+
+export class FakeWhatsApp implements WhatsAppClient {
+  sent: { userId: string; message: WhatsAppMessage; ref?: string }[] = [];
+  /** Set to make the next send throw. */
+  failNext: Error | null = null;
+
+  async send(userId: string, message: WhatsAppMessage, ref?: string) {
+    if (this.failNext) {
+      const e = this.failNext;
+      this.failNext = null;
+      throw e;
+    }
+    this.sent.push({ userId, message, ref });
   }
 }
 

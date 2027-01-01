@@ -5,8 +5,8 @@ export const MIN_TELEGRAM = 3;
 export const MAX_TELEGRAM = 10;
 
 /** One line that explains what happens after a dose is due. A family without calls reads nothing about calls. */
-export function planSummary(l: Ladder, callsOn = true): string {
-  const first = `${l.telegramCount} Telegram messages, ${l.stepWaitMinutes} min apart`;
+export function planSummary(l: Ladder, callsOn = true, channel = 'Telegram'): string {
+  const first = `${l.telegramCount} ${channel} messages, ${l.stepWaitMinutes} min apart`;
   if (!callsOn) return first;
   return l.callEnabled ? `${first}, then a call at +${l.telegramCount * l.stepWaitMinutes} min` : `${first}, no call`;
 }
@@ -33,6 +33,11 @@ export const EVENT_LABEL: Record<string, string> = {
   tg_skipped_unlinked: 'Telegram skipped: person not linked',
   tg_button: 'Button tapped in Telegram',
   tg_linked: 'Telegram linked',
+  wa_sent: 'WhatsApp message sent',
+  wa_button: 'Button tapped in WhatsApp',
+  wa_linked: 'WhatsApp linked',
+  wa_unlinked: 'WhatsApp link ended with STOP',
+  wa_failed: 'WhatsApp did not deliver the message',
   call_started: 'Call started',
   call_failed: 'Call failed',
   call_webhook: 'Call finished',

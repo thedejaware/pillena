@@ -16,6 +16,8 @@ import type {
   ReminderPatch,
   ScheduleRow,
   SchedulePatch,
+  WhatsappAlert,
+  WhatsappLink,
 } from '../types.js';
 import { DAILY, type DayRule } from '../domain/days.js';
 import type { Schedule } from '../domain/schedule.js';
@@ -39,9 +41,15 @@ function pick(patch: object, map: Record<string, string>, conv: Record<string, (
   return out;
 }
 
+/** Nothing for a person who is not on WhatsApp, and for rows from before the WhatsApp migration. */
+function whatsappLinkFromRow(r: Row): WhatsappLink {
+  return r.whatsapp_user_id == null ? {} : { whatsappUserId: r.whatsapp_user_id, whatsappLastMessageAt: dateOrNull(r.whatsapp_last_message_at) };
+}
+
 // ---------- people ----------
 export function personFromRow(r: Row): Person {
   return {
+    ...whatsappLinkFromRow(r),
     id: r.id,
     accountId: r.family_id,
     name: r.name,
@@ -61,13 +69,15 @@ export function personPatchToRow(p: PersonPatch): Row {
       name: 'name',
       phone: 'phone',
       telegramChatId: 'telegram_chat_id',
+      whatsappUserId: 'whatsapp_user_id',
+      whatsappLastMessageAt: 'whatsapp_last_message_at',
       timezone: 'timezone',
       active: 'active',
       callConsent: 'call_consent',
       callConsentAt: 'call_consent_at',
       callConsentAskedAt: 'call_consent_asked_at',
     },
-    { callConsentAt: isoOrNull, callConsentAskedAt: isoOrNull },
+    { callConsentAt: isoOrNull, callConsentAskedAt: isoOrNull, whatsappLastMessageAt: isoOrNull },
   );
 }
 
@@ -104,7 +114,13 @@ export function carerFromRow(r: Row): Carer {
 
 // ---------- alert contacts ----------
 export function alertContactFromRow(r: Row): AlertContact {
-  return { id: r.id, accountId: r.family_id, name: r.name, telegramChatId: r.telegram_chat_id == null ? null : Number(r.telegram_chat_id) };
+  return {
+    ...whatsappLinkFromRow(r),
+    id: r.id,
+    accountId: r.family_id,
+    name: r.name,
+    telegramChatId: r.telegram_chat_id == null ? null : Number(r.telegram_chat_id),
+  };
 }
 
 // ---------- medicines ----------
@@ -242,6 +258,7 @@ export function reminderFromRow(r: Row): Reminder {
     channel: r.channel,
     telegramChatId: r.telegram_chat_id == null ? null : Number(r.telegram_chat_id),
     telegramMessageId: r.telegram_message_id == null ? null : Number(r.telegram_message_id),
+    ...(r.whatsapp_user_id == null ? {} : { whatsappUserId: r.whatsapp_user_id }),
     conversationId: r.conversation_id ?? null,
     callSeconds: r.call_seconds ?? null,
     createdAt: new Date(r.created_at),
@@ -254,6 +271,21 @@ export function reminderPatchToRow(p: ReminderPatch): Row {
     conversationId: 'conversation_id',
     callSeconds: 'call_seconds',
   });
+}
+
+// ---------- WhatsApp alerts ----------
+export function whatsappAlertFromRow(r: Row): WhatsappAlert {
+  return {
+    id: Number(r.id),
+    accountId: r.family_id,
+    contactId: r.contact_id,
+    personId: r.person_id,
+    doseIds: r.dose_ids,
+    kind: r.kind,
+    tries: r.tries,
+    retryAt: dateOrNull(r.retry_at),
+    createdAt: new Date(r.created_at),
+  };
 }
 
 // ---------- events ----------

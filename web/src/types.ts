@@ -13,6 +13,8 @@ export interface PublicConfig {
   supabaseUrl: string;
   supabaseAnonKey: string;
   botUsername: string;
+  /** Only there when the server has WhatsApp on. */
+  whatsapp?: boolean;
 }
 
 export interface Person {
@@ -20,6 +22,7 @@ export interface Person {
   name: string;
   phone: string;
   telegramChatId: number | null;
+  whatsappLinked?: boolean;
   timezone: string;
   active: boolean;
   callConsent: 'none' | 'asked' | 'yes' | 'no';
@@ -55,6 +58,7 @@ export interface AlertContact {
   id: string;
   name: string;
   telegramChatId: number | null;
+  whatsappLinked?: boolean;
 }
 
 export interface DoseItem {

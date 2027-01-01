@@ -1,5 +1,8 @@
-/** Tells the super admin, by Telegram, that a new account was made. Information only: no buttons. */
+/** Tells the super admin that a new account was made. Information only: no buttons. */
+import { sendPlain } from '../channel.js';
+import { linkedContacts } from '../engine/alerts.js';
 import type { Account, Carer, Deps } from '../types.js';
+import { newAccountNote } from '../whatsapp/messages.js';
 
 export async function notifyNewAccount(account: Account, carer: Carer, provider: 'email' | 'google', deps: Deps): Promise<void> {
   const admin = await deps.repo.findOwnerByEmail(deps.config.adminEmail);
@@ -7,17 +10,17 @@ export async function notifyNewAccount(account: Account, carer: Carer, provider:
     deps.log.warn('new account notice: no super admin account', { accountId: account.id });
     return;
   }
-  const chats = (await deps.repo.listAlertContacts(admin.account.id)).flatMap((a) => (a.telegramChatId === null ? [] : [a.telegramChatId]));
-  if (chats.length === 0) {
+  const contacts = await linkedContacts(admin.account.id, deps);
+  if (contacts.length === 0) {
     deps.log.warn('new account notice: no linked alert contact', { accountId: account.id });
     return;
   }
   const text = `New Pillena account: ${carer.email} (${provider === 'google' ? 'Google' : 'email'}).`;
-  for (const chatId of chats) {
+  for (const { channel } of contacts) {
     try {
-      await deps.telegram.sendMessage(chatId, text);
+      await sendPlain(channel, { text, note: newAccountNote(provider) }, deps);
     } catch {
-      deps.log.error('new account notice: Telegram send failed', { accountId: account.id });
+      deps.log.error(`new account notice: ${channel.kind === 'telegram' ? 'Telegram' : 'WhatsApp'} send failed`, { accountId: account.id });
     }
   }
 }

@@ -5,6 +5,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { adminRoutes } from './http/admin.js';
 import { notifyNewAccount } from './accounts/notify.js';
 import { telegramRoutes } from './telegram/webhook.js';
+import { whatsappRoutes } from './whatsapp/webhook.js';
 import { elevenLabsRoutes } from './elevenlabs/webhook.js';
 import type { Deps } from './types.js';
 
@@ -27,6 +28,7 @@ export function buildApp(deps: Deps, hooks: AppHooks, opts: { webRoot?: string }
   );
 
   app.route('/', telegramRoutes(deps));
+  app.route('/', whatsappRoutes(deps));
   app.route('/', elevenLabsRoutes(deps));
   app.route('/api', adminRoutes(deps, { ...hooks, onNewAccount: (account, carer, provider) => notifyNewAccount(account, carer, provider, deps) }));
   app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));

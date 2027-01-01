@@ -47,6 +47,17 @@ describe('mappers', () => {
     });
   });
 
+  it('WhatsApp columns: the user id stays text; a row from before the migration has none', () => {
+    const id = 'AE.13491208655302741918';
+    const at = '2026-12-05T05:00:00+00:00';
+    const base = { id: 'p', name: 'x', phone: '1', telegram_chat_id: null, timezone: 'UTC', active: true };
+    expect(personFromRow({ ...base, whatsapp_user_id: id, whatsapp_last_message_at: at })).toMatchObject({ whatsappUserId: id, whatsappLastMessageAt: new Date(at) });
+    expect(alertContactFromRow({ ...base, whatsapp_user_id: id, whatsapp_last_message_at: null })).toMatchObject({ whatsappUserId: id });
+    expect(reminderFromRow({ id: '1', channel: 'whatsapp', whatsapp_user_id: id, created_at: at })).toMatchObject({ channel: 'whatsapp', whatsappUserId: id });
+    expect(personFromRow(base).whatsappUserId ?? null).toBeNull();
+    expect(personFromRow(base).whatsappLastMessageAt ?? null).toBeNull();
+  });
+
   it('person: consent dates become Dates', () => {
     expect(
       personFromRow({

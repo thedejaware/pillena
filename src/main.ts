@@ -11,13 +11,15 @@ import { SupabaseRepo } from './repo/supabase.js';
 import { HttpTelegramClient, registerWebhook } from './telegram/client.js';
 import { ElevenLabsCaller, ElevenLabsTts } from './elevenlabs/client.js';
 import { SupabaseAuthAdmin, SupabaseAuthVerifier } from './http/auth.js';
-import { FakeAuth, FakeAuthAdmin, FakeCaller, FakeTelegram, FakeTts, consoleLog } from './fakes.js';
+import { HttpWhatsAppClient } from './whatsapp/client.js';
+import { FakeAuth, FakeAuthAdmin, FakeCaller, FakeTelegram, FakeTts, FakeWhatsApp, consoleLog } from './fakes.js';
 import { DEV_USERS, seedDemo } from './dev-seed.js';
 import type { Deps } from './types.js';
 
 async function main() {
-  const { config, secrets } = loadEnv(process.env);
+  const { config, secrets, warnings } = loadEnv(process.env);
   const log = consoleLog;
+  for (const w of warnings) log.warn(w);
   let deps: Deps;
 
   if (config.devMode || !secrets) {
@@ -37,13 +39,19 @@ async function main() {
       log.info('[dev] Telegram message', { chatId, text });
       return origMsg(chatId, text, opts);
     };
+    const whatsapp = new FakeWhatsApp();
+    const origWhatsApp = whatsapp.send.bind(whatsapp);
+    whatsapp.send = async (userId, message, ref) => {
+      log.info('[dev] WhatsApp message', { userId, ref, ...message });
+      return origWhatsApp(userId, message, ref);
+    };
     const origCall = caller.startCall.bind(caller);
     caller.startCall = async (input) => {
       log.info('[dev] Phone call', { to: input.toNumber, ...input.dynamicVariables });
       return origCall(input);
     };
-    deps = { repo, telegram, caller, tts: new FakeTts(), auth: new FakeAuth(DEV_USERS(config.adminEmail)), authAdmin: new FakeAuthAdmin(), config, log, now: () => new Date() };
-    log.warn('DEV MODE: fake Telegram, calls and storage. Data is lost on restart.');
+    deps = { repo, telegram, whatsapp, caller, tts: new FakeTts(), auth: new FakeAuth(DEV_USERS(config.adminEmail)), authAdmin: new FakeAuthAdmin(), config, log, now: () => new Date() };
+    log.warn('DEV MODE: fake Telegram, WhatsApp, calls and storage. Data is lost on restart.');
   } else {
     const supabase = createClient(config.supabaseUrl, secrets.supabaseServiceKey, {
       auth: { persistSession: false, autoRefreshToken: false },
@@ -52,9 +60,18 @@ async function main() {
     const plan = await supabase.from('plans').select('id').eq('id', config.newAccountPlan).maybeSingle();
     if (plan.error) throw new Error(`Could not check NEW_ACCOUNT_PLAN: ${plan.error.message}`);
     if (!plan.data) throw new Error(`NEW_ACCOUNT_PLAN "${config.newAccountPlan}" is not a plan`);
+    const repo = new SupabaseRepo(supabase);
+    if (config.whatsapp && (await repo.whatsappTablesMissing())) {
+      log.error('WhatsApp stays off: run the migration supabase/migrations/20270101000000_whatsapp.sql first, then restart');
+      config.whatsapp = null;
+    }
     deps = {
-      repo: new SupabaseRepo(supabase),
+      repo,
       telegram: new HttpTelegramClient({ token: secrets.telegramBotToken }),
+      whatsapp:
+        config.whatsapp && secrets.whatsappAccessToken
+          ? new HttpWhatsAppClient({ accessToken: secrets.whatsappAccessToken, phoneNumberId: config.whatsapp.phoneNumberId })
+          : null,
       caller: new ElevenLabsCaller({
         apiKey: secrets.elevenLabsApiKey,
         agentId: secrets.elevenLabsAgentId,

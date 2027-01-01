@@ -1,8 +1,10 @@
 /** Reads settings from environment variables (Railway variables or .env). */
 import { DateTime } from 'luxon';
-import type { AppConfig } from './types.js';
+import type { AppConfig, WhatsAppConfig } from './types.js';
 
 export interface Secrets {
+  /** null = WhatsApp is off. */
+  whatsappAccessToken: string | null;
   telegramBotToken: string;
   supabaseServiceKey: string;
   elevenLabsApiKey: string;
@@ -42,11 +44,53 @@ function common(env: Env) {
   return { defaultTimezone, callFromNumber, newAccountPlan };
 }
 
+/** All five or none. The value is a check of the form, to find a wrong paste early. */
+const WHATSAPP = {
+  WHATSAPP_ACCESS_TOKEN: /^\S+$/,
+  WHATSAPP_PHONE_NUMBER_ID: /^\d+$/,
+  WHATSAPP_NUMBER: /^\+?[0-9][0-9 ()-]{5,24}$/,
+  WHATSAPP_APP_SECRET: /^\S+$/,
+  WHATSAPP_VERIFY_TOKEN: /^[A-Za-z0-9_-]{16,}$/,
+} as const;
+
+/**
+ * WhatsApp is optional. A half or wrong setup keeps it off with a warning (names only, never values),
+ * because it must not stop the Telegram reminders.
+ */
+function loadWhatsApp(env: Env): { whatsapp: WhatsAppConfig | null; accessToken: string | null; warnings: string[] } {
+  const keys = Object.keys(WHATSAPP) as (keyof typeof WHATSAPP)[];
+  const get = (k: keyof typeof WHATSAPP) => env[k]?.trim() ?? '';
+  const off = (warnings: string[]) => ({ whatsapp: null, accessToken: null, warnings });
+  const missing = keys.filter((k) => !get(k));
+  if (missing.length === keys.length) return off([]);
+  if (missing.length > 0) return off([`WhatsApp stays off. Not set: ${missing.join(', ')}`]);
+  const wrong = keys.filter((k) => !WHATSAPP[k].test(get(k)));
+  if (wrong.length > 0) return off([`WhatsApp stays off. Wrong form: ${wrong.join(', ')}`]);
+  return {
+    whatsapp: {
+      number: get('WHATSAPP_NUMBER').replace(/\D/g, ''),
+      phoneNumberId: get('WHATSAPP_PHONE_NUMBER_ID'),
+      appSecret: get('WHATSAPP_APP_SECRET'),
+      verifyToken: get('WHATSAPP_VERIFY_TOKEN'),
+    },
+    accessToken: get('WHATSAPP_ACCESS_TOKEN'),
+    warnings: [],
+  };
+}
+
+/** Made-up values: dev mode uses a fake WhatsApp and never reads the real settings. */
+const DEV_WHATSAPP: WhatsAppConfig = {
+  number: '15550100000',
+  phoneNumberId: 'dev-phone-number-id',
+  appSecret: 'dev-whatsapp-app-secret',
+  verifyToken: 'dev-whatsapp-verify-word',
+};
+
 /**
  * Production: every variable in REQUIRED must be set (the error lists the missing names, never values).
  * Dev mode (DEV_MODE=1, never with NODE_ENV=production): no accounts needed; fakes are used.
  */
-export function loadEnv(env: Env): { config: AppConfig; secrets: Secrets | null } {
+export function loadEnv(env: Env): { config: AppConfig; secrets: Secrets | null; warnings: string[] } {
   const devMode = env.DEV_MODE === '1' || env.DEV_MODE === 'true';
   if (devMode && env.NODE_ENV === 'production') {
     throw new Error('DEV_MODE must not be on in production (NODE_ENV=production).');
@@ -56,7 +100,9 @@ export function loadEnv(env: Env): { config: AppConfig; secrets: Secrets | null 
   if (devMode) {
     const port = env.PORT || '3000';
     return {
+      warnings: [],
       config: {
+        whatsapp: DEV_WHATSAPP,
         devMode: true,
         publicBaseUrl: (env.PUBLIC_BASE_URL || `http://localhost:${port}`).replace(/\/+$/, ''),
         adminEmail: (env.ADMIN_EMAIL || 'dev@localhost').toLowerCase(),
@@ -79,8 +125,11 @@ export function loadEnv(env: Env): { config: AppConfig; secrets: Secrets | null 
     throw new Error('TELEGRAM_WEBHOOK_SECRET must be at least 16 characters of A-Z, a-z, 0-9, _ or -.');
   }
 
+  const wa = loadWhatsApp(env);
   return {
+    warnings: wa.warnings,
     config: {
+      whatsapp: wa.whatsapp,
       devMode: false,
       publicBaseUrl: get('PUBLIC_BASE_URL').replace(/\/+$/, ''),
       adminEmail: get('ADMIN_EMAIL').toLowerCase(),
@@ -92,6 +141,7 @@ export function loadEnv(env: Env): { config: AppConfig; secrets: Secrets | null 
       ...base,
     },
     secrets: {
+      whatsappAccessToken: wa.accessToken,
       telegramBotToken: get('TELEGRAM_BOT_TOKEN'),
       supabaseServiceKey: get('SUPABASE_SERVICE_KEY'),
       elevenLabsApiKey: get('ELEVENLABS_API_KEY'),

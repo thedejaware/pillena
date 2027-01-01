@@ -3,7 +3,8 @@ import { Logo } from './Logo';
 
 export const PRIVACY_EMAIL = 'hello@pillena.com';
 
-export function Privacy() {
+/** `whatsapp`: the server has WhatsApp on. Off: the page says nothing about it, because no data goes there. */
+export function Privacy({ whatsapp }: { whatsapp?: boolean }) {
   return (
     <main className="login stack">
       <h1 className="login-logo">
@@ -22,6 +23,15 @@ export function Privacy() {
           If a person agrees to calls, Telegram sends us their phone number once. We only check that it is the saved number. We do not store a number that is
           different.
         </li>
+        {whatsapp && (
+          <>
+            <li>For people who choose WhatsApp: WhatsApp's own ID for the person and the time of their last message to Pillena.</li>
+            <li>
+              When someone writes to Pillena on WhatsApp, WhatsApp also sends us their profile name and sometimes their phone number. We do not store them, and we
+              do not store the messages. For 8 days we keep a code for each message, so that we do not answer it twice. The code does not show who wrote.
+            </li>
+          </>
+        )}
         <li>Medicine nicknames, schedules and dose history.</li>
         <li>Call records: how long a call was and how it ended.</li>
       </ul>
@@ -40,6 +50,12 @@ export function Privacy() {
         <li>
           <strong>Telegram</strong>: reminders and alerts.
         </li>
+        {whatsapp && (
+          <li>
+            <strong>WhatsApp (Meta)</strong>: reminders and alerts that go to people who choose WhatsApp. An alert holds the name and the medicine nickname
+            of the person it is about, also when that person uses Telegram.
+          </li>
+        )}
         <li>
           <strong>Twilio</strong>: phone calls.
         </li>
@@ -58,6 +74,7 @@ export function Privacy() {
       <p>
         Use the "Delete my account" button in Settings. Or email <a href={`mailto:${PRIVACY_EMAIL}`}>{PRIVACY_EMAIL}</a>.
       </p>
+      {whatsapp && <p>To stop the WhatsApp messages, send STOP to Pillena on WhatsApp.</p>}
 
       <h3>Contact</h3>
       <p>

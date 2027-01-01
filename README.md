@@ -127,6 +127,7 @@ Optional:
 | `DEFAULT_TIMEZONE` | `Asia/Dubai` | Timezone for new people and for the web page's views |
 | `CALL_FROM_NUMBER` | — | Your Twilio number; the bot shows it when a person links, so they save it |
 | `NEW_ACCOUNT_PLAN` | `free` | Plan id (a row in the `plans` table) of every new account. `free` is Telegram only |
+| `WHATSAPP_…` (five names) | — | WhatsApp next to Telegram: [docs/WHATSAPP.md](docs/WHATSAPP.md). Not set = off |
 
 Your Twilio number and its keys are not Pillena variables. You import the number into ElevenLabs once,
 and ElevenLabs makes the calls through it.

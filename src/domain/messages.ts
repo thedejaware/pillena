@@ -46,9 +46,12 @@ const WEEKDAY = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
  * `nextStart` is "YYYY-MM-DD"; shown as "Sat 26/12".
  */
 export function blockEndText(nickname: string, nextStart: string, breakDays: number): string {
-  const d = DateTime.fromISO(nextStart, { zone: 'utc' });
-  const when = `${WEEKDAY[d.weekday - 1]} ${d.toFormat('dd/MM')}`;
-  return `Today was the last day of your ${boldNicknames([nickname])} block. The next block starts on ${when}, after a ${breakDays}-day break.`;
+  return `Today was the last day of your ${boldNicknames([nickname])} block. The next block starts on ${blockDate(nextStart)}, after a ${breakDays}-day break.`;
+}
+/** "2026-12-26" → "Sat 26/12". */
+export function blockDate(isoDate: string): string {
+  const d = DateTime.fromISO(isoDate, { zone: 'utc' });
+  return `${WEEKDAY[d.weekday - 1]} ${d.toFormat('dd/MM')}`;
 }
 
 export const BUTTON_TAKEN = 'Taken ✅';
@@ -147,6 +150,11 @@ const CALL_TEXT: Record<CallOutcome, string> = {
   not_called: 'no answer to the messages',
 };
 
+/** Why a dose counts as missed, in words. */
+export function missedWhy(reason: string, call: CallOutcome): string {
+  return reason === 'no_answer' ? CALL_TEXT[call] : (REASON_TEXT[reason] ?? reason);
+}
+
 export function missedAlertText(
   personName: string,
   nicknames: string[],
@@ -155,8 +163,7 @@ export function missedAlertText(
   reason: string,
   call: CallOutcome = 'not_answered',
 ): string {
-  const why = reason === 'no_answer' ? CALL_TEXT[call] : (REASON_TEXT[reason] ?? reason);
-  return `⚠️ ${personName} has not confirmed ${joinNicknames(nicknames)} (due ${localTime(dueAt, timezone)}). Reason: ${why}.`;
+  return `⚠️ ${personName} has not confirmed ${joinNicknames(nicknames)} (due ${localTime(dueAt, timezone)}). Reason: ${missedWhy(reason, call)}.`;
 }
 
 /** Sent after a missed alert when the person still taps Taken (or says yes). No he/she: gender is unknown. */

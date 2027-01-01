@@ -2,11 +2,22 @@ import { useCallback, useEffect, useState } from 'react';
 import { messageOf, type Api, type Me } from './api';
 import { ConfirmDelete } from './ConfirmDelete';
 import { daysSummary } from './days';
+import { linkedChannel } from './LinkPhone';
 import { planSummary, scheduleSummary } from './plan';
 import { ScheduleEditor } from './ScheduleEditor';
 import type { DayRule, Ladder, Medicine, Person, Schedule, ScheduleRow } from './types';
 
-function MedicineCard({ api, med, reload, onDelete, callsOn }: { api: Api; med: Medicine; reload(): Promise<void>; onDelete(): Promise<void>; callsOn: boolean }) {
+interface CardProps {
+  api: Api;
+  med: Medicine;
+  reload(): Promise<void>;
+  onDelete(): Promise<void>;
+  callsOn: boolean;
+  /** "Telegram" or "WhatsApp". */
+  channel: string;
+}
+
+function MedicineCard({ api, med, reload, onDelete, callsOn, channel }: CardProps) {
   const [schedules, setSchedules] = useState<ScheduleRow[]>(() => api.peek<ScheduleRow[]>(`/medicines/${med.id}/schedules`) ?? []);
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [error, setError] = useState('');
@@ -84,11 +95,11 @@ function MedicineCard({ api, med, reload, onDelete, callsOn }: { api: Api; med: 
       <h3>Schedules</h3>
       {schedules.map((s) =>
         editing === s.id ? (
-          <ScheduleEditor key={s.id} initial={s} callsOn={callsOn} onSave={(sc, l, d) => saveSchedule(s.id, sc, l, d)} onCancel={() => setEditing(null)} />
+          <ScheduleEditor key={s.id} initial={s} callsOn={callsOn} channel={channel} onSave={(sc, l, d) => saveSchedule(s.id, sc, l, d)} onCancel={() => setEditing(null)} />
         ) : (
           <div className="subcard stack" key={s.id}>
             <div>{s.days.kind === 'daily' ? scheduleSummary(s.schedule) : `${daysSummary(s.days)} · ${scheduleSummary(s.schedule)}`}</div>
-            <div className="muted">{planSummary(s.ladder, callsOn)}</div>
+            <div className="muted">{planSummary(s.ladder, callsOn, channel)}</div>
             <div className="row wrap">
               <button type="button" className="secondary" onClick={() => setEditing(s.id)}>
                 Edit
@@ -108,7 +119,7 @@ function MedicineCard({ api, med, reload, onDelete, callsOn }: { api: Api; med: 
         ),
       )}
       {editing === 'new' ? (
-        <ScheduleEditor callsOn={callsOn} onSave={(sc, l, d) => saveSchedule('new', sc, l, d)} onCancel={() => setEditing(null)} />
+        <ScheduleEditor callsOn={callsOn} channel={channel} onSave={(sc, l, d) => saveSchedule('new', sc, l, d)} onCancel={() => setEditing(null)} />
       ) : (
         <button type="button" className="secondary" onClick={() => setEditing('new')}>
           Add schedule
@@ -166,12 +177,13 @@ export function PersonDetail({ api, personId }: { api: Api; personId: string }) 
     }
   }
 
+  const onWhatsApp = person !== null && linkedChannel(person) === 'whatsapp';
   return (
     <section className="stack">
       <a href="#/people">← People</a>
       <h1>{person ? `${person.name}: medicines` : 'Medicines'}</h1>
       {meds.map((m) => (
-        <MedicineCard key={m.id} api={api} med={m} reload={load} onDelete={() => remove(m.id)} callsOn={callsOn} />
+        <MedicineCard key={m.id} api={api} med={m} reload={load} onDelete={() => remove(m.id)} callsOn={callsOn && !onWhatsApp} channel={onWhatsApp ? 'WhatsApp' : 'Telegram'} />
       ))}
       {/* Above the form: below it, the tab bar can hide the text on a phone. */}
       {error && (

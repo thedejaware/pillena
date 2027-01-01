@@ -54,7 +54,18 @@ export interface NewAccount {
 
 // ---------- Entities ----------
 
-export interface Person {
+/**
+ * Where messages go. Missing or null = not on WhatsApp. At most one of Telegram and WhatsApp is used (see channel.ts).
+ * Rows read before the WhatsApp migration do not have these fields.
+ */
+export interface WhatsappLink {
+  /** WhatsApp's own id for this user, as text (e.g. "AE.1349…"). It is not their phone number. */
+  whatsappUserId?: string | null;
+  /** Their last message to us. For 24 hours after it WhatsApp allows normal messages; later only templates. */
+  whatsappLastMessageAt?: Date | null;
+}
+
+export interface Person extends WhatsappLink {
   id: string;
   accountId: string;
   name: string;
@@ -112,22 +123,24 @@ export interface Dose {
   missedReason: MissedReason | null;
 }
 
-export interface AlertContact {
+export interface AlertContact extends WhatsappLink {
   id: string;
   accountId: string;
   name: string;
   telegramChatId: number | null;
 }
 
-/** One Telegram message or one phone call that covers one or more doses. */
+/** One message or one phone call that covers one or more doses. */
 export interface Reminder {
   id: number;
   accountId: string;
   personId: string;
   doseIds: string[];
-  channel: 'telegram' | 'call';
+  channel: 'telegram' | 'call' | 'whatsapp';
   telegramChatId: number | null;
   telegramMessageId: number | null;
+  /** Who got it (WhatsApp only). Only this user may press its buttons. */
+  whatsappUserId?: string | null;
   /** ElevenLabs conversation id (call only). */
   conversationId: string | null;
   /** Filled by the post-call webhook (call only). */
@@ -135,7 +148,30 @@ export interface Reminder {
   createdAt: Date;
 }
 
+/**
+ * One WhatsApp alert to one contact. WhatsApp can say "not delivered" minutes after it took the message,
+ * so the alert is remembered and sent again. It holds only ids; the text is made new each time.
+ */
+export interface WhatsappAlert {
+  id: number;
+  accountId: string;
+  contactId: string;
+  personId: string;
+  doseIds: string[];
+  kind: 'missed' | 'late_taken';
+  /** How many times it was sent. */
+  tries: number;
+  /** When to send it again. null = nothing to do. */
+  retryAt: Date | null;
+  createdAt: Date;
+}
+
 export type EventType =
+  | 'wa_sent'
+  | 'wa_button'
+  | 'wa_linked'
+  | 'wa_unlinked'
+  | 'wa_failed'
   | 'tg_sent'
   | 'tg_skipped_unlinked'
   | 'tg_button'
@@ -179,7 +215,8 @@ export type NewDose = Pick<Dose, 'accountId' | 'scheduleId' | 'medicineId' | 'pe
 export type DosePatch = Partial<Omit<Dose, 'id' | 'accountId' | 'scheduleId' | 'medicineId' | 'personId' | 'dueAt'>>;
 
 export type NewReminder = Pick<Reminder, 'accountId' | 'personId' | 'doseIds' | 'channel'> &
-  Partial<Pick<Reminder, 'telegramChatId' | 'telegramMessageId' | 'conversationId'>>;
+  Partial<Pick<Reminder, 'telegramChatId' | 'telegramMessageId' | 'conversationId' | 'whatsappUserId'>>;
+export type NewWhatsappAlert = Pick<WhatsappAlert, 'accountId' | 'contactId' | 'personId' | 'doseIds' | 'kind'>;
 export type ReminderPatch = Partial<Pick<Reminder, 'telegramChatId' | 'telegramMessageId' | 'conversationId' | 'callSeconds'>>;
 
 export type LinkTarget = { kind: 'person' | 'alert_contact'; id: string; name: string; accountId: string };
@@ -188,6 +225,14 @@ export interface ScheduleContext {
   schedule: ScheduleRow;
   medicine: Medicine;
   person: Person;
+}
+
+/** This WhatsApp user is already linked to another person (or alert contact) of the same family. */
+export class AlreadyLinkedError extends Error {
+  constructor() {
+    super('WhatsApp user already linked in this account');
+    this.name = 'AlreadyLinkedError';
+  }
 }
 
 // ---------- Ports ----------
@@ -274,10 +319,37 @@ export interface Repo {
 
   // Telegram linking with one-time codes (t.me/<bot>?start=<token>)
   /**
-   * Saves chatId on the target and clears the token. null if unknown or expired. Single use.
+   * Saves chatId on the target and clears the token. null if unknown or expired. Single use. Ends a WhatsApp link.
    * Throws when the chat is already linked to another person (or alert contact) of the same account.
    */
   consumeLinkToken(token: string, chatId: number, now: Date): Promise<LinkTarget | null>;
+
+  // WhatsApp. Called only when WhatsApp is on, because these need the WhatsApp migration.
+  /**
+   * The same one-time code, sent to us on WhatsApp. Saves the user id and ends the Telegram link and the call
+   * consent in the same step: consent was given in that Telegram chat, and WhatsApp must never lead to a call.
+   * Throws AlreadyLinkedError when this user is already linked to another person (or alert contact) of the same account.
+   */
+  consumeWhatsappLinkToken(token: string, userId: string, messageAt: Date, now: Date): Promise<LinkTarget | null>;
+  /** This user wrote to us at `at`. Saved on all their links; an older time never replaces a newer one. */
+  touchWhatsappUser(userId: string, at: Date): Promise<void>;
+  /** WhatsApp says the 24 hours are over: from now on templates, until they write again. */
+  closeWhatsappWindow(userId: string): Promise<void>;
+  /** Ends every link of this user, in all accounts, and returns what was linked. */
+  unlinkWhatsappUser(userId: string): Promise<LinkTarget[]>;
+  /** They changed their phone number, so WhatsApp gave them a new id. Throws AlreadyLinkedError on a clash. */
+  changeWhatsappUser(oldId: string, newId: string): Promise<void>;
+  /** Was this event handled before? WhatsApp can send the same event again for 7 days. */
+  hasWhatsappEvent(key: string): Promise<boolean>;
+  /** Remembers that it is handled. Saving it twice is fine. */
+  saveWhatsappEvent(key: string): Promise<void>;
+  createWhatsappAlert(input: NewWhatsappAlert): Promise<WhatsappAlert>;
+  getWhatsappAlert(id: number): Promise<WhatsappAlert | null>;
+  updateWhatsappAlert(id: number, patch: Partial<Pick<WhatsappAlert, 'tries' | 'retryAt'>>): Promise<void>;
+  /** retryAt <= now, oldest first. */
+  listWhatsappAlertsDue(now: Date): Promise<WhatsappAlert[]>;
+  /** Deletes event keys and alert rows made before `before`. */
+  forgetOldWhatsappRows(before: Date): Promise<void>;
 
   // doses
   /**
@@ -339,6 +411,21 @@ export interface TelegramClient {
   answerCallbackQuery(callbackQueryId: string, text?: string): Promise<void>;
 }
 
+export type WhatsAppMessage =
+  | { kind: 'text'; body: string }
+  | { kind: 'buttons'; body: string; buttons: { id: string; title: string }[] }
+  /** Approved at Meta. The only kind allowed more than 24 hours after the person's last message. */
+  | { kind: 'template'; name: string; params: string[]; buttonIds?: string[] };
+
+/** WhatsApp Cloud API, only what we use. */
+export interface WhatsAppClient {
+  /**
+   * Resolves when WhatsApp took the message. That does not mean it was delivered: a failure can come later to the
+   * webhook, with the same `ref`.
+   */
+  send(userId: string, message: WhatsAppMessage, ref?: string): Promise<void>;
+}
+
 /** ElevenLabs Agents outbound call through the imported Twilio number. */
 export interface VoiceCaller {
   startCall(input: { toNumber: string; dynamicVariables: Record<string, string> }): Promise<{ conversationId: string }>;
@@ -365,7 +452,19 @@ export interface Logger {
   error(msg: string, data?: Record<string, unknown>): void;
 }
 
+export interface WhatsAppConfig {
+  /** Pillena's WhatsApp number, digits only, for the wa.me link. */
+  number: string;
+  phoneNumberId: string;
+  /** Signs every webhook. */
+  appSecret: string;
+  /** The word Meta sends once, when the webhook address is set. */
+  verifyToken: string;
+}
+
 export interface AppConfig {
+  /** null or missing = WhatsApp is off and not shown. */
+  whatsapp?: WhatsAppConfig | null;
   devMode: boolean;
   /** Public https base URL of the service, e.g. https://pillena.up.railway.app */
   publicBaseUrl: string;
@@ -387,6 +486,8 @@ export interface AppConfig {
 export interface Deps {
   repo: Repo;
   telegram: TelegramClient;
+  /** null or missing = WhatsApp is off. Set together with config.whatsapp. */
+  whatsapp?: WhatsAppClient | null;
   caller: VoiceCaller;
   tts: TextToSpeech;
   auth: AuthVerifier;

@@ -8,11 +8,16 @@ interface Props {
   initial?: { schedule: Schedule; ladder: Ladder; days?: DayRule };
   onSave(schedule: Schedule, ladder: Ladder, days: DayRule): Promise<void>;
   onCancel(): void;
-  /** False when the family's plan has no calls: the form then says nothing about calls, and the server saves the call as off. */
+  /**
+   * False when the family's plan has no calls (the server then saves the call as off) or the person is on WhatsApp:
+   * the form says nothing about calls.
+   */
   callsOn?: boolean;
+  /** Where the person gets the messages. */
+  channel?: string;
 }
 
-export function ScheduleEditor({ initial, onSave, onCancel, callsOn = true }: Props) {
+export function ScheduleEditor({ initial, onSave, onCancel, callsOn = true, channel = 'Telegram' }: Props) {
   const s = initial?.schedule;
   const [kind, setKind] = useState<'fixed' | 'interval'>(s?.kind ?? 'fixed');
   const [times, setTimes] = useState<string[]>(s?.kind === 'fixed' ? s.times : ['09:00']);
@@ -200,7 +205,7 @@ export function ScheduleEditor({ initial, onSave, onCancel, callsOn = true }: Pr
       <fieldset className="stack">
         <legend>If she does not answer</legend>
         <div className="row">
-          <span className="grow">Telegram messages</span>
+          <span className="grow">{`${channel} messages`}</span>
           <button type="button" className="secondary square" aria-label="Fewer messages" disabled={ladder.telegramCount <= MIN_TELEGRAM} onClick={() => setCount(ladder.telegramCount - 1)}>
             −
           </button>
@@ -226,7 +231,7 @@ export function ScheduleEditor({ initial, onSave, onCancel, callsOn = true }: Pr
             Phone call at the end
           </label>
         )}
-        {Number.isFinite(waitMinutes) && <p className="plan">{planSummary({ ...ladder, stepWaitMinutes: waitMinutes }, callsOn)}</p>}
+        {Number.isFinite(waitMinutes) && <p className="plan">{planSummary({ ...ladder, stepWaitMinutes: waitMinutes }, callsOn, channel)}</p>}
       </fieldset>
 
       {errors.length > 0 && (

@@ -3,7 +3,7 @@ import { messageOf, type Api, type Me } from './api';
 import { Icon } from './Icon';
 import type { Person } from './types';
 
-export function Settings({ api, onSignOut }: { api: Api; onSignOut?: () => void }) {
+export function Settings({ api, onSignOut, whatsapp }: { api: Api; onSignOut?: () => void; whatsapp?: boolean }) {
   const [usage, setUsage] = useState(() => api.peek<{ callMinutesUsed: number; callMinutesLimit: number }>('/usage') ?? null);
   const [account, setAccount] = useState<Me['account'] | null>(() => api.peek<Me>('/me')?.account ?? null);
   const [people, setPeople] = useState<Person[] | null>(() => {
@@ -94,7 +94,7 @@ export function Settings({ api, onSignOut }: { api: Api; onSignOut?: () => void 
             <div className="set-row set-line">
               <div className="grow">
                 <p className="hint">Plan</p>
-                <p className="set-title">{`${account.plan.name}${account.plan.callsEnabled ? '' : ' (Telegram only)'}`}</p>
+                <p className="set-title">{`${account.plan.name}${account.plan.callsEnabled ? '' : whatsapp ? ' (no calls)' : ' (Telegram only)'}`}</p>
               </div>
               <span className="chip taken set-chip">
                 <Icon name="check" size={16} /> Active
@@ -120,9 +120,11 @@ export function Settings({ api, onSignOut }: { api: Api; onSignOut?: () => void 
               })
             }
           >
-            <Icon name="send" /> Send me a Telegram test
+            <Icon name="send" /> {whatsapp ? 'Send me a test message' : 'Send me a Telegram test'}
           </button>
-          {account && account.callMinutesPerMonth === 0 && <p className="hint">Calls are not on for this family yet. Reminders and alerts work on Telegram.</p>}
+          {account && account.callMinutesPerMonth === 0 && (
+            <p className="hint">{`Calls are not on for this family yet. Reminders and alerts work on Telegram${whatsapp ? ' and WhatsApp' : ''}.`}</p>
+          )}
           {account && account.callMinutesPerMonth !== 0 && people && (
             <>
               {agreed.length > 0 ? (

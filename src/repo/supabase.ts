@@ -27,7 +27,10 @@ import type {
   ScheduleContext,
   SchedulePatch,
   ScheduleRow,
+  NewWhatsappAlert,
+  WhatsappAlert,
 } from '../types.js';
+import { AlreadyLinkedError } from '../types.js';
 import {
   accountFromRow,
   alertContactFromRow,
@@ -44,6 +47,7 @@ import {
   reminderPatchToRow,
   schedulePatchToRow,
   scheduleFromRow,
+  whatsappAlertFromRow,
   type Row,
 } from './mappers.js';
 
@@ -243,7 +247,7 @@ export class SupabaseRepo implements Repo {
         .update({ telegram_chat_id: chatId, telegram_link_token: null, telegram_link_expires_at: null })
         .eq('telegram_link_token', token)
         .gt('telegram_link_expires_at', now.toISOString())
-        .select('id, name, family_id');
+        .select();
       if (error?.code === UNIQUE_VIOLATION) {
         // The chat is already linked in this account. The failed UPDATE kept the token, so burn it (like the memory repo).
         await this.burnToken(token);
@@ -251,11 +255,121 @@ export class SupabaseRepo implements Repo {
       }
       check(error, 'consumeLinkToken');
       const hit = (data as Row[] | null)?.[0];
-      if (hit) return { kind, id: hit.id, name: hit.name, accountId: hit.family_id };
+      if (hit) {
+        // Its own update, only when needed: before the WhatsApp migration these columns do not exist.
+        // Until it runs, both are set and Telegram wins (channel.ts), so no message goes out twice.
+        if (hit.whatsapp_user_id != null) await this.clearWhatsapp(LINK_TABLES[kind], 'id', hit.id);
+        return { kind, id: hit.id, name: hit.name, accountId: hit.family_id };
+      }
     }
     // Unknown or expired. Burn an expired token so it cannot linger.
     await this.burnToken(token);
     return null;
+  }
+
+  // ----- WhatsApp -----
+  /** True when the database says that the WhatsApp migration did not run. Another error does not count. */
+  async whatsappTablesMissing(): Promise<boolean> {
+    const { error } = await this.db.from('whatsapp_alerts').select('id').limit(1);
+    return error?.code === 'PGRST205' || error?.code === '42P01';
+  }
+
+  private async clearWhatsapp(table: string, column: string, value: string): Promise<Row[]> {
+    return many(this.db.from(table).update({ whatsapp_user_id: null, whatsapp_last_message_at: null }).eq(column, value).select(), 'clearWhatsapp');
+  }
+
+  async consumeWhatsappLinkToken(token: string, userId: string, messageAt: Date, now: Date): Promise<LinkTarget | null> {
+    for (const kind of ['person', 'alert_contact'] as const) {
+      // One conditional UPDATE, as for Telegram: single use, and the old link and the consent end in the same step.
+      const { data, error } = await this.db
+        .from(LINK_TABLES[kind])
+        .update({
+          whatsapp_user_id: userId,
+          whatsapp_last_message_at: messageAt.toISOString(),
+          telegram_chat_id: null,
+          telegram_link_token: null,
+          telegram_link_expires_at: null,
+          ...(kind === 'person' ? { call_consent: 'none', call_consent_at: null, call_consent_asked_at: null } : {}),
+        })
+        .eq('telegram_link_token', token)
+        .gt('telegram_link_expires_at', now.toISOString())
+        .select('id, name, family_id');
+      if (error?.code === UNIQUE_VIOLATION) {
+        await this.burnToken(token);
+        throw new AlreadyLinkedError();
+      }
+      check(error, 'consumeWhatsappLinkToken');
+      const hit = (data as Row[] | null)?.[0];
+      if (hit) return { kind, id: hit.id, name: hit.name, accountId: hit.family_id };
+    }
+    await this.burnToken(token);
+    return null;
+  }
+  async touchWhatsappUser(userId: string, at: Date): Promise<void> {
+    const iso = at.toISOString();
+    for (const table of Object.values(LINK_TABLES)) {
+      const { error } = await this.db
+        .from(table)
+        .update({ whatsapp_last_message_at: iso })
+        .eq('whatsapp_user_id', userId)
+        .or(`whatsapp_last_message_at.is.null,whatsapp_last_message_at.lt."${iso}"`);
+      check(error, 'touchWhatsappUser');
+    }
+  }
+  async closeWhatsappWindow(userId: string): Promise<void> {
+    for (const table of Object.values(LINK_TABLES)) {
+      const { error } = await this.db.from(table).update({ whatsapp_last_message_at: null }).eq('whatsapp_user_id', userId);
+      check(error, 'closeWhatsappWindow');
+    }
+  }
+  async unlinkWhatsappUser(userId: string): Promise<LinkTarget[]> {
+    const gone: LinkTarget[] = [];
+    for (const kind of ['person', 'alert_contact'] as const) {
+      const rows = await this.clearWhatsapp(LINK_TABLES[kind], 'whatsapp_user_id', userId);
+      gone.push(...rows.map((r) => ({ kind, id: r.id, name: r.name, accountId: r.family_id })));
+    }
+    return gone;
+  }
+  async changeWhatsappUser(oldId: string, newId: string): Promise<void> {
+    // A refused link in one table must not stop the others: the buttons of sent reminders have to work.
+    let refused = false;
+    for (const table of ['reminders', ...Object.values(LINK_TABLES)]) {
+      const { error } = await this.db.from(table).update({ whatsapp_user_id: newId }).eq('whatsapp_user_id', oldId);
+      if (error?.code === UNIQUE_VIOLATION) refused = true;
+      else check(error, 'changeWhatsappUser');
+    }
+    if (refused) throw new AlreadyLinkedError();
+  }
+  async hasWhatsappEvent(key: string): Promise<boolean> {
+    return (await one(this.db.from('whatsapp_events').select('id').eq('id', key).maybeSingle(), 'hasWhatsappEvent')) !== null;
+  }
+  async saveWhatsappEvent(key: string): Promise<void> {
+    const { error } = await this.db.from('whatsapp_events').upsert({ id: key }, { onConflict: 'id', ignoreDuplicates: true });
+    check(error, 'saveWhatsappEvent');
+  }
+  async createWhatsappAlert(input: NewWhatsappAlert): Promise<WhatsappAlert> {
+    const row = { family_id: input.accountId, contact_id: input.contactId, person_id: input.personId, dose_ids: input.doseIds, kind: input.kind };
+    return whatsappAlertFromRow((await one(this.db.from('whatsapp_alerts').insert(row).select().single(), 'createWhatsappAlert'))!);
+  }
+  async getWhatsappAlert(id: number): Promise<WhatsappAlert | null> {
+    const r = await one(this.db.from('whatsapp_alerts').select().eq('id', id).maybeSingle(), 'getWhatsappAlert');
+    return r ? whatsappAlertFromRow(r) : null;
+  }
+  async updateWhatsappAlert(id: number, patch: Partial<Pick<WhatsappAlert, 'tries' | 'retryAt'>>): Promise<void> {
+    const row: Row = {};
+    if (patch.tries !== undefined) row.tries = patch.tries;
+    if (patch.retryAt !== undefined) row.retry_at = patch.retryAt?.toISOString() ?? null;
+    const { error } = await this.db.from('whatsapp_alerts').update(row).eq('id', id);
+    check(error, 'updateWhatsappAlert');
+  }
+  async listWhatsappAlertsDue(now: Date): Promise<WhatsappAlert[]> {
+    return (await many(this.db.from('whatsapp_alerts').select().lte('retry_at', now.toISOString()).order('id'), 'listWhatsappAlertsDue')).map(whatsappAlertFromRow);
+  }
+  async forgetOldWhatsappRows(before: Date): Promise<void> {
+    for (const table of ['whatsapp_events', 'whatsapp_alerts']) {
+      const { error } = await this.db.from(table).delete().lt('created_at', before.toISOString());
+      check(error, 'forgetOldWhatsappRows');
+    }
   }
 
   private async burnToken(token: string): Promise<void> {
@@ -327,6 +441,7 @@ export class SupabaseRepo implements Repo {
     if (input.telegramChatId !== undefined) row.telegram_chat_id = input.telegramChatId;
     if (input.telegramMessageId !== undefined) row.telegram_message_id = input.telegramMessageId;
     if (input.conversationId !== undefined) row.conversation_id = input.conversationId;
+    if (input.whatsappUserId !== undefined) row.whatsapp_user_id = input.whatsappUserId;
     const r = await one(this.db.from('reminders').insert(row).select().single(), 'createReminder');
     return reminderFromRow(r!);
   }

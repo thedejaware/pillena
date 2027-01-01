@@ -4,6 +4,8 @@
  * - "Tomorrow your <medicine> starts again." — sent at 20:00 the evening before a new block.
  */
 import { DateTime } from 'luxon';
+import { channelOf, sendPlain, type Channel } from '../channel.js';
+import { cycleEndNote, cycleStartNote } from '../whatsapp/messages.js';
 import { isTakingDay, nextDateString, nextTakingDay } from '../domain/days.js';
 import { blockEndText, blockStartText } from '../domain/messages.js';
 import type { Deps } from '../types.js';
@@ -16,11 +18,12 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * tomorrow starts a block, send one heads-up and remember tomorrow's date so it is sent once.
  * Never throws; a failed send is retried on the next tick. Returns how many were sent.
  */
-export async function sendBlockNotices(deps: Deps): Promise<number> {
-  const { repo, telegram, log } = deps;
+export async function sendBlockNotices(deps: Deps, only?: Channel['kind']): Promise<number> {
+  const { repo, log } = deps;
   let sent = 0;
   for (const { schedule, medicine, person } of await repo.listActiveScheduleContexts()) {
-    if (schedule.days.kind !== 'cycle' || person.telegramChatId === null) continue;
+    const channel = channelOf(person, deps);
+    if (schedule.days.kind !== 'cycle' || !channel || (only && channel.kind !== only)) continue;
     const local = DateTime.fromJSDate(deps.now(), { zone: person.timezone });
     if (!local.isValid || local.hour < NOTICE_HOUR) continue;
     const today = local.toISODate()!;
@@ -35,7 +38,7 @@ export async function sendBlockNotices(deps: Deps): Promise<number> {
       continue;
     }
     try {
-      await telegram.sendMessage(person.telegramChatId, blockStartText(medicine.nickname), { html: true });
+      await sendPlain(channel, { text: blockStartText(medicine.nickname), html: true, note: cycleStartNote(medicine.nickname) }, deps);
     } catch (e) {
       log.error('Block notice failed', { scheduleId: schedule.id, error: errText(e) });
       // Undo, so the next tick tries again.
@@ -55,13 +58,14 @@ export async function sendBlockNotices(deps: Deps): Promise<number> {
  * within a minute of the last answer. The event on the last dose is saved first, so it is never sent twice;
  * a failed send is logged and not retried. Never throws. Returns how many were sent.
  */
-export async function sendBlockEndNotices(deps: Deps): Promise<number> {
-  const { repo, telegram, log } = deps;
+export async function sendBlockEndNotices(deps: Deps, only?: Channel['kind']): Promise<number> {
+  const { repo, log } = deps;
   let sent = 0;
   for (const { schedule, medicine, person } of await repo.listActiveScheduleContexts()) {
     try {
       const days = schedule.days;
-      if (days.kind !== 'cycle' || person.telegramChatId === null) continue;
+      const channel = channelOf(person, deps);
+      if (days.kind !== 'cycle' || !channel || (only && channel.kind !== only)) continue;
       const local = DateTime.fromJSDate(deps.now(), { zone: person.timezone });
       if (!local.isValid) continue;
       const today = local.toISODate()!;
@@ -77,7 +81,8 @@ export async function sendBlockEndNotices(deps: Deps): Promise<number> {
       if (!nextStart) continue;
       await repo.addEvent({ accountId: person.accountId, doseId: last.id, type: 'block_end_notice', payload: { scheduleId: schedule.id, nextStart } });
       try {
-        await telegram.sendMessage(person.telegramChatId, blockEndText(medicine.nickname, nextStart, days.offDays), { html: true });
+        const note = cycleEndNote(medicine.nickname, nextStart, days.offDays);
+        await sendPlain(channel, { text: blockEndText(medicine.nickname, nextStart, days.offDays), html: true, note }, deps);
         log.info('Block end note sent', { scheduleId: schedule.id, medicine: medicine.nickname, nextStart });
         sent++;
       } catch (e) {

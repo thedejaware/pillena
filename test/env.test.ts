@@ -74,6 +74,60 @@ describe('loadEnv: NEW_ACCOUNT_PLAN', () => {
   });
 });
 
+describe('loadEnv: WhatsApp', () => {
+  const wa = {
+    WHATSAPP_ACCESS_TOKEN: 'wa-token-value',
+    WHATSAPP_PHONE_NUMBER_ID: '1000000001',
+    WHATSAPP_NUMBER: '+1 555 010 0000',
+    WHATSAPP_APP_SECRET: 'wa-app-secret-value',
+    WHATSAPP_VERIFY_TOKEN: 'wa_verify_word_12345',
+  };
+
+  it('not set: off, without a warning', () => {
+    const { config, secrets, warnings } = loadEnv(full);
+    expect(config.whatsapp).toBeNull();
+    expect(secrets!.whatsappAccessToken).toBeNull();
+    expect(warnings).toEqual([]);
+  });
+
+  it('all set: on; the number keeps only its digits, as wa.me needs', () => {
+    const { config, secrets, warnings } = loadEnv({ ...full, ...wa });
+    expect(config.whatsapp).toEqual({ number: '15550100000', phoneNumberId: '1000000001', appSecret: 'wa-app-secret-value', verifyToken: 'wa_verify_word_12345' });
+    expect(secrets!.whatsappAccessToken).toBe('wa-token-value');
+    expect(warnings).toEqual([]);
+  });
+
+  it('half set: stays off and names what is missing, never a value; Telegram still starts', () => {
+    const { WHATSAPP_APP_SECRET: _a, WHATSAPP_NUMBER: _b, ...half } = wa;
+    const { config, secrets, warnings } = loadEnv({ ...full, ...half });
+    expect(config.whatsapp).toBeNull();
+    expect(secrets!.whatsappAccessToken).toBeNull();
+    expect(secrets!.telegramBotToken).toBe('123:abc');
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/WHATSAPP_NUMBER, WHATSAPP_APP_SECRET/);
+    expect(warnings[0]).not.toContain('WHATSAPP_VERIFY_TOKEN');
+    expect(warnings[0]).not.toContain('value');
+  });
+
+  it.each([
+    ['WHATSAPP_NUMBER', 'call me'],
+    ['WHATSAPP_PHONE_NUMBER_ID', '../me'],
+    ['WHATSAPP_VERIFY_TOKEN', 'short'],
+  ])('a wrong %s: stays off and names it', (key, value) => {
+    const { config, warnings } = loadEnv({ ...full, ...wa, [key]: value });
+    expect(config.whatsapp).toBeNull();
+    expect(warnings.join()).toContain(key);
+    expect(warnings.join()).not.toContain(value);
+  });
+
+  it('dev mode: always on with made-up values, also when real ones are set', () => {
+    for (const env of [{ DEV_MODE: '1' }, { DEV_MODE: '1', ...wa }]) {
+      const { config } = loadEnv(env);
+      expect(config.whatsapp).toMatchObject({ phoneNumberId: 'dev-phone-number-id', appSecret: 'dev-whatsapp-app-secret' });
+    }
+  });
+});
+
 describe('loadEnv: CALL_FROM_NUMBER', () => {
   it('is optional: missing or empty gives null', () => {
     expect(loadEnv(full).config.callFromNumber).toBeNull();

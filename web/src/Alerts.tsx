@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { messageOf, type Api } from './api';
-import { LinkTelegram } from './LinkTelegram';
+import { LinkPhone, LinkState, linkedChannel } from './LinkPhone';
 import type { AlertContact } from './types';
 
-export function Alerts({ api }: { api: Api }) {
+export function Alerts({ api, whatsapp }: { api: Api; whatsapp?: boolean }) {
   const [contacts, setContacts] = useState<AlertContact[]>(() => api.peek<AlertContact[]>('/alert-contacts') ?? []);
   const [name, setName] = useState('');
   const [error, setError] = useState('');
@@ -20,12 +20,12 @@ export function Alerts({ api }: { api: Api }) {
   return (
     <section className="stack">
       <h1>Alerts</h1>
-      <p className="hint">These people get a Telegram message when a dose is missed.</p>
+      <p className="hint">These people get a {whatsapp ? 'message on WhatsApp or Telegram' : 'Telegram message'} when a dose is missed.</p>
       {contacts.map((c) => (
         <div className="card stack" key={c.id}>
           <div className="row">
             <strong className="grow">{c.name}</strong>
-            <span className="muted">{c.telegramChatId !== null ? 'Telegram linked' : 'Not linked'}</span>
+            <LinkState row={c} />
           </div>
           <div className="row wrap">
             <button
@@ -40,7 +40,7 @@ export function Alerts({ api }: { api: Api }) {
               Remove
             </button>
           </div>
-          <LinkTelegram api={api} path={`/alert-contacts/${c.id}/link`} linked={c.telegramChatId !== null} />
+          <LinkPhone api={api} path={`/alert-contacts/${c.id}/link`} linked={linkedChannel(c)} whatsapp={whatsapp} />
         </div>
       ))}
       {/* Above the form: below it, the tab bar can hide the text on a phone. */}

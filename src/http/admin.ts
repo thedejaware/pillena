@@ -8,7 +8,10 @@ import { validateSchedule } from '../domain/schedule.js';
 import { localTime } from '../domain/messages.js';
 import { DAILY, validateDayRule, type DayRule } from '../domain/days.js';
 import { dosesOnDay } from '../engine/generate.js';
-import type { Account, AccountRepo, Deps, LadderConfig, NewDose, Schedule, ScheduleContext } from '../types.js';
+import { linkedContacts } from '../engine/alerts.js';
+import { neverCalled, sendPlain } from '../channel.js';
+import { linkText, testNote } from '../whatsapp/messages.js';
+import type { Account, AccountRepo, AlertContact, Deps, LadderConfig, NewDose, Person, Schedule, ScheduleContext } from '../types.js';
 import { deleteAccountHandler, sessionMiddleware,type SessionEnv, type SessionHooks } from './session.js';
 
 type AdminEnv = SessionEnv;
@@ -119,7 +122,12 @@ const ladderFor = (account: Account, ladder: LadderConfig): LadderConfig => (acc
 
 export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
   const { config } = deps;
+  const whatsappOn = Boolean(config.whatsapp && deps.whatsapp);
   const app = new Hono<AdminEnv>();
+
+  /** A person or contact for the website. It needs to know that WhatsApp is linked, not the user id or the last message. */
+  const forWeb = <T extends Person | AlertContact>({ whatsappUserId: _id, whatsappLastMessageAt: _at, ...row }: T) =>
+    whatsappOn ? { ...row, whatsappLinked: row.telegramChatId === null && Boolean(_id) } : row;
 
   app.onError((err, c) => {
     if (err instanceof HttpError) {
@@ -135,6 +143,7 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
       supabaseUrl: config.supabaseUrl,
       supabaseAnonKey: config.supabaseAnonKey,
       botUsername: config.telegramBotUsername,
+      ...(whatsappOn ? { whatsapp: true } : {}),
     }),
   );
 
@@ -159,7 +168,7 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
   app.delete('/account', deleteAccountHandler(deps));
 
   // ----- people -----
-  app.get('/people', async (c) => c.json(await c.get('repo').listPeople()));
+  app.get('/people', async (c) => c.json((await c.get('repo').listPeople()).map(forWeb)));
   app.post('/people', async (c) => {
     const repo = c.get('repo');
     const input = await body(c, newPerson);
@@ -170,7 +179,7 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
       phone: input.phone,
       timezone: input.timezone ?? c.get('account').timezone,
     });
-    return c.json(person, 201);
+    return c.json(forWeb(person), 201);
   });
   app.patch('/people/:id', async (c) => {
     const repo = c.get('repo');
@@ -195,7 +204,7 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
         for (const s of await repo.listSchedules(m.id)) await hooks.onScheduleChanged(s.id);
       }
     }
-    return c.json((await repo.getPerson(id)) ?? updated);
+    return c.json(forWeb((await repo.getPerson(id)) ?? updated));
   });
 
   app.delete('/people/:id', async (c) => {
@@ -222,32 +231,43 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
   });
 
   // ----- linking -----
-  const makeLink = async (repo: AccountRepo, kind: 'person' | 'alert_contact', id: string) => {
+  /** The channel the family chose. Without a body it is Telegram. */
+  const linkChannel = async (c: Context): Promise<'telegram' | 'whatsapp'> => {
+    if (!(await c.req.text())) return 'telegram';
+    const { channel } = await body(c, z.object({ channel: z.enum(['telegram', 'whatsapp']).default('telegram') }));
+    if (channel === 'whatsapp' && !whatsappOn) throw new HttpError(400, 'WhatsApp is not on.');
+    return channel;
+  };
+  const makeLink = async (repo: AccountRepo, kind: 'person' | 'alert_contact', id: string, channel: 'telegram' | 'whatsapp') => {
     const token = randomBytes(16).toString('base64url');
     const expiresAt = new Date(deps.now().getTime() + 24 * 3600_000);
     found((await repo.setLinkToken({ kind, id }, token, expiresAt)) || null, kind === 'person' ? 'Person' : 'Alert contact');
-    return { url: `https://t.me/${config.telegramBotUsername}?start=${token}`, expiresAt: expiresAt.toISOString() };
+    const url =
+      channel === 'whatsapp'
+        ? `https://wa.me/${config.whatsapp!.number}?text=${encodeURIComponent(linkText(token))}`
+        : `https://t.me/${config.telegramBotUsername}?start=${token}`;
+    return { url, expiresAt: expiresAt.toISOString() };
   };
   app.post('/people/:id/link', async (c) => {
     const repo = c.get('repo');
     const id = c.req.param('id');
     found(await repo.getPerson(id), 'Person');
-    return c.json(await makeLink(repo, 'person', id));
+    return c.json(await makeLink(repo, 'person', id, await linkChannel(c)));
   });
   app.post('/alert-contacts/:id/link', async (c) => {
     const repo = c.get('repo');
     const id = c.req.param('id');
     found(await repo.getAlertContact(id), 'Alert contact');
-    return c.json(await makeLink(repo, 'alert_contact', id));
+    return c.json(await makeLink(repo, 'alert_contact', id, await linkChannel(c)));
   });
 
   // ----- alert contacts -----
-  app.get('/alert-contacts', async (c) => c.json(await c.get('repo').listAlertContacts()));
+  app.get('/alert-contacts', async (c) => c.json((await c.get('repo').listAlertContacts()).map(forWeb)));
   app.post('/alert-contacts', async (c) => {
     const repo = c.get('repo');
     const input = await body(c, z.object({ name }));
     if ((await repo.listAlertContacts()).length >= LIMITS.alertContacts) throw new HttpError(400, `You can have at most ${LIMITS.alertContacts} alert contacts.`);
-    return c.json(await repo.createAlertContact({ name: input.name }), 201);
+    return c.json(forWeb(await repo.createAlertContact({ name: input.name })), 201);
   });
   app.delete('/alert-contacts/:id', async (c) => {
     found((await c.get('repo').deleteAlertContact(c.req.param('id'))) || null, 'Alert contact');
@@ -461,13 +481,12 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
     // Counted before sending, so a failed send is a press too.
     await repo.addEvent({ type: 'test_telegram' });
     let sent = 0;
-    for (const a of await repo.listAlertContacts()) {
-      if (a.telegramChatId === null) continue;
+    for (const { channel } of await linkedContacts(repo.accountId, deps)) {
       try {
-        await deps.telegram.sendMessage(a.telegramChatId, 'Pillena test ✅ Telegram works.');
+        await sendPlain(channel, { text: 'Pillena test ✅ Telegram works.', note: testNote() }, deps);
         sent++;
       } catch (err) {
-        throw new HttpError(502, `Telegram failed: ${err instanceof Error ? err.message : String(err)}`);
+        throw new HttpError(502, `${channel.kind === 'telegram' ? 'Telegram' : 'WhatsApp'} failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
     return c.json({ sent });
@@ -478,7 +497,7 @@ export function adminRoutes(deps: Deps, hooks: AdminHooks): Hono<AdminEnv> {
     const input = await body(c, z.object({ personId: z.string().min(1) }));
     const person = found(await repo.getPerson(input.personId), 'Person');
     if (!account.plan.callsEnabled) throw new HttpError(400, 'Calls are not on for this family.');
-    if (person.callConsent !== 'yes') throw new HttpError(400, 'This person has not agreed to calls yet.');
+    if (person.callConsent !== 'yes' || neverCalled(person)) throw new HttpError(400, 'This person has not agreed to calls yet.');
     const now = DateTime.fromJSDate(deps.now(), { zone: account.timezone });
     const monthSeconds = await repo.callSecondsSince(now.startOf('month').toJSDate());
     if (monthSeconds >= account.callMinutesPerMonth * 60) throw new HttpError(400, 'No call minutes left this month.');

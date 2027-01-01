@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { seedAccount } from '../src/fakes.js';
-import type { Account, AccountRepo, Repo } from '../src/types.js';
+import { AlreadyLinkedError, type Account, type AccountRepo, type Repo } from '../src/types.js';
 
 export interface RepoHarness {
   repo: Repo;
@@ -322,6 +322,161 @@ export function runRepoContract(name: string, makeRepo: () => Promise<RepoHarnes
         await acct.setLinkToken({ kind: 'person', id: p.id }, 'ctok-second', d('2026-12-05T10:00:00Z'));
         expect(await repo.consumeLinkToken('ctok-first', 555007, d('2026-12-05T09:00:00Z'))).toBeNull();
         expect(await repo.consumeLinkToken('ctok-second', 555007, d('2026-12-05T09:00:00Z'))).not.toBeNull();
+      });
+    });
+
+    describe('WhatsApp', () => {
+      const EXP = d('2026-12-05T10:00:00Z');
+      const NOW = d('2026-12-05T09:00:00Z');
+      const SENT = d('2026-12-05T08:59:00Z');
+      // Random, because a test database can hold rows of an earlier run that stopped halfway.
+      const user = () => `AE.${Math.random().toString().slice(2)}`;
+      const person = (a: AccountRepo, name = 'Contract W') => a.createPerson({ name, phone: '+971500000030' });
+      async function link(a: AccountRepo, target: { kind: 'person' | 'alert_contact'; id: string }, userId: string) {
+        const token = `wtok-${Math.random().toString(36).slice(2)}`;
+        await a.setLinkToken(target, token, EXP);
+        return repo.consumeWhatsappLinkToken(token, userId, SENT, NOW);
+      }
+
+      it('linking stores the user id as text with the message time, works once, and ends the Telegram link and the call consent', async () => {
+        const u = user();
+        const p = await person(acct);
+        await acct.updatePerson(p.id, { telegramChatId: 888030, callConsent: 'yes', callConsentAt: NOW, callConsentAskedAt: NOW });
+        await acct.setLinkToken({ kind: 'person', id: p.id }, 'wtok-once', EXP);
+        expect(await repo.consumeWhatsappLinkToken('wtok-once', u, SENT, NOW)).toEqual({ kind: 'person', id: p.id, name: 'Contract W', accountId: account.id });
+        expect(await acct.getPerson(p.id)).toMatchObject({
+          whatsappUserId: u,
+          whatsappLastMessageAt: SENT,
+          telegramChatId: null,
+          callConsent: 'none',
+          callConsentAt: null,
+          callConsentAskedAt: null,
+        });
+        expect(await repo.consumeWhatsappLinkToken('wtok-once', u, SENT, NOW)).toBeNull();
+      });
+
+      it('links an alert contact; an expired or unknown code links nobody', async () => {
+        const u = user();
+        const c = await acct.createAlertContact({ name: 'Contract WA' });
+        expect(await link(acct, { kind: 'alert_contact', id: c.id }, u)).toMatchObject({ kind: 'alert_contact', id: c.id, accountId: account.id });
+        expect(await acct.getAlertContact(c.id)).toMatchObject({ whatsappUserId: u, telegramChatId: null });
+        const p = await person(acct);
+        await acct.setLinkToken({ kind: 'person', id: p.id }, 'wtok-old', NOW);
+        expect(await repo.consumeWhatsappLinkToken('wtok-old', user(), SENT, NOW)).toBeNull();
+        expect(await repo.consumeWhatsappLinkToken('wtok-unknown', user(), SENT, NOW)).toBeNull();
+        expect((await acct.getPerson(p.id))!.whatsappUserId ?? null).toBeNull();
+      });
+
+      it('linking Telegram again ends the WhatsApp link', async () => {
+        const p = await person(acct);
+        await link(acct, { kind: 'person', id: p.id }, user());
+        await acct.setLinkToken({ kind: 'person', id: p.id }, 'wtok-back', EXP);
+        expect(await repo.consumeLinkToken('wtok-back', 888031, NOW)).toMatchObject({ id: p.id });
+        const after = (await acct.getPerson(p.id))!;
+        expect(after.telegramChatId).toBe(888031);
+        expect(after.whatsappUserId ?? null).toBeNull();
+      });
+
+      it('one WhatsApp user: two families are fine, two people in one family are refused with AlreadyLinkedError', async () => {
+        const u = user();
+        const other = await seedAccount(repo);
+        const a = await person(acct);
+        const b = await person(other.repo);
+        expect(await link(acct, { kind: 'person', id: a.id }, u)).toMatchObject({ accountId: account.id });
+        expect(await link(other.repo, { kind: 'person', id: b.id }, u)).toMatchObject({ accountId: other.account.id });
+        const a2 = await person(acct, 'Contract W2');
+        await expect(link(acct, { kind: 'person', id: a2.id }, u)).rejects.toBeInstanceOf(AlreadyLinkedError);
+        expect((await acct.getPerson(a2.id))!.whatsappUserId ?? null).toBeNull();
+      });
+
+      it('remembers the last message time of a user everywhere, never goes back, and can forget it', async () => {
+        const u = user();
+        const other = await seedAccount(repo);
+        const a = await person(acct);
+        const c = await other.repo.createAlertContact({ name: 'Contract WA' });
+        const stranger = await person(acct, 'Contract W3');
+        await link(acct, { kind: 'person', id: a.id }, u);
+        await link(other.repo, { kind: 'alert_contact', id: c.id }, u);
+        await link(acct, { kind: 'person', id: stranger.id }, user());
+        const later = d('2026-12-05T12:00:00Z');
+        await repo.touchWhatsappUser(u, later);
+        await repo.touchWhatsappUser(u, d('2026-12-05T11:00:00Z'));
+        expect((await acct.getPerson(a.id))!.whatsappLastMessageAt).toEqual(later);
+        expect((await other.repo.getAlertContact(c.id))!.whatsappLastMessageAt).toEqual(later);
+        expect((await acct.getPerson(stranger.id))!.whatsappLastMessageAt).toEqual(SENT);
+        await repo.closeWhatsappWindow(u);
+        expect((await acct.getPerson(a.id))!.whatsappLastMessageAt ?? null).toBeNull();
+        await repo.touchWhatsappUser(u, later);
+        expect((await acct.getPerson(a.id))!.whatsappLastMessageAt).toEqual(later);
+      });
+
+      it('unlinking ends every link of this user and returns them; other users stay', async () => {
+        const u = user();
+        const a = await person(acct);
+        const c = await acct.createAlertContact({ name: 'Contract WA' });
+        const stays = await person(acct, 'Contract W4');
+        await link(acct, { kind: 'person', id: a.id }, u);
+        await link(acct, { kind: 'alert_contact', id: c.id }, u);
+        await link(acct, { kind: 'person', id: stays.id }, user());
+        const gone = await repo.unlinkWhatsappUser(u);
+        expect(gone.map((t) => t.id).sort()).toEqual([a.id, c.id].sort());
+        expect((await acct.getPerson(a.id))!.whatsappUserId ?? null).toBeNull();
+        expect((await acct.getAlertContact(c.id))!.whatsappUserId ?? null).toBeNull();
+        expect((await acct.getPerson(stays.id))!.whatsappUserId).toBeTruthy();
+        expect(await repo.unlinkWhatsappUser(u)).toEqual([]);
+      });
+
+      it('a new user id (changed phone number) replaces the old one in links and sent reminders', async () => {
+        const [old, fresh] = [user(), user()];
+        const a = await person(acct);
+        await link(acct, { kind: 'person', id: a.id }, old);
+        const r = await repo.createReminder({ accountId: account.id, personId: a.id, doseIds: [], channel: 'whatsapp', whatsappUserId: old });
+        expect(r).toMatchObject({ channel: 'whatsapp', whatsappUserId: old, telegramChatId: null });
+        await repo.changeWhatsappUser(old, fresh);
+        expect((await acct.getPerson(a.id))!.whatsappUserId).toBe(fresh);
+        expect((await repo.getReminder(r.id))!.whatsappUserId).toBe(fresh);
+      });
+
+      it('a handled event is remembered until it is old; saving it twice is fine', async () => {
+        const key = `contract-${Math.random()}`;
+        expect(await repo.hasWhatsappEvent(key)).toBe(false);
+        await repo.saveWhatsappEvent(key);
+        await repo.saveWhatsappEvent(key);
+        await repo.forgetOldWhatsappRows(new Date(Date.now() - 3600_000));
+        expect(await repo.hasWhatsappEvent(key)).toBe(true);
+        await repo.forgetOldWhatsappRows(new Date(Date.now() + 3600_000));
+        expect(await repo.hasWhatsappEvent(key)).toBe(false);
+      });
+
+      it('an alert row waits for its time, and goes away with its contact or person', async () => {
+        const s = await seed();
+        const c = await acct.createAlertContact({ name: 'Contract WA' });
+        await repo.insertDoses([newDose(s, '2026-12-05T04:00:00Z')]);
+        const [dose] = await acct.listDosesBetween(d('2026-12-05T00:00:00Z'), d('2026-12-06T00:00:00Z'));
+        const make = () => repo.createWhatsappAlert({ accountId: account.id, contactId: c.id, personId: s.person.id, doseIds: [dose!.id], kind: 'missed' });
+        const row = await make();
+        expect(row).toMatchObject({ accountId: account.id, contactId: c.id, personId: s.person.id, doseIds: [dose!.id], kind: 'missed', tries: 1, retryAt: null });
+        const due = async (at: Date) => (await repo.listWhatsappAlertsDue(at)).filter((x) => x.accountId === account.id).map((x) => x.id);
+        expect(await due(NOW)).toEqual([]);
+        await repo.updateWhatsappAlert(row.id, { retryAt: NOW });
+        expect(await due(SENT)).toEqual([]);
+        expect(await due(NOW)).toEqual([row.id]);
+        await repo.updateWhatsappAlert(row.id, { tries: 2, retryAt: null });
+        expect(await repo.getWhatsappAlert(row.id)).toMatchObject({ tries: 2, retryAt: null });
+        await acct.deleteAlertContact(c.id);
+        expect(await repo.getWhatsappAlert(row.id)).toBeNull();
+
+        const c2 = await acct.createAlertContact({ name: 'Contract WB' });
+        const row2 = await repo.createWhatsappAlert({ accountId: account.id, contactId: c2.id, personId: s.person.id, doseIds: [dose!.id], kind: 'late_taken' });
+        await acct.deletePerson(s.person.id);
+        expect(await repo.getWhatsappAlert(row2.id)).toBeNull();
+      });
+
+      it('a dose can be confirmed by WhatsApp', async () => {
+        const s = await seed();
+        await repo.insertDoses([newDose(s, '2026-12-05T04:00:00Z')]);
+        const [dose] = await acct.listDosesBetween(d('2026-12-05T00:00:00Z'), d('2026-12-06T00:00:00Z'));
+        expect(await repo.updateDose(dose!.id, { status: 'taken', confirmedVia: 'whatsapp', confirmedAt: NOW })).toMatchObject({ confirmedVia: 'whatsapp' });
       });
     });
 

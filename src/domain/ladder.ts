@@ -17,7 +17,7 @@ export interface LadderConfig {
 export const DEFAULT_LADDER: LadderConfig = { telegramCount: 3, stepWaitMinutes: 20, callEnabled: true };
 
 export type StepKind = 'telegram' | 'call';
-export type ConfirmChannel = 'telegram' | 'call';
+export type ConfirmChannel = 'telegram' | 'call' | 'whatsapp';
 export type MissedReason = 'no_answer' | 'no_call_minutes' | 'no_call_consent' | 'calls_off';
 
 export interface DoseState {
